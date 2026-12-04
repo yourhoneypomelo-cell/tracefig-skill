@@ -1,7 +1,34 @@
 {
+ "version": "0.1.1",
  "note": "Page presets, fonts, colours and line styles of TraceFig figures. Text is always dark; colour and dash pattern together mark the kind of a line, so the figure still reads in grey.",
  "pages": {"single": 85, "double": 180, "slide": 254},
  "max_height_mm": 240,
  "margin_mm": 4,
- "font_pt": {"label": 8, "param": 7, "edge": 7, "group": 8, "title": 10, "legend": 8.5, "min": 6.5}
+ "font_pt": {"label": 8, "param": 7, "edge": 7, "group": 8, "title": 10, "legend": 8.5, "min": 6.5},
+ "font_family": "Arial, Helvetica, 'Liberation Sans', 'Nimbus Sans', 'Noto Sans', 'Noto Sans CJK SC', 'Source Han Sans SC', 'WenQuanYi Micro Hei', 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif",
+ "text": "#0f172a",
+ "param_text": "#334155",
+ "node": {"fill": "#ffffff", "stroke": "#475569", "width": 1.05},
+ "group": {"fill": "#f8fafc", "stroke": "#b8c5d6", "width": 0.95, "panel_stroke": "#94a3b8", "panel_width": 1.0},
+ "edges": {
+  "material": {"stroke": "#0f172a", "dash": "", "width": 1.65, "label": "material flow"},
+  "energy": {"stroke": "#c2410c", "dash": "6 3", "width": 1.15, "label": "energy"},
+  "signal": {"stroke": "#1d4ed8", "dash": "2 3", "width": 1.05, "label": "signal / control"},
+  "sequence": {"stroke": "#475569", "dash": "", "width": 0.95, "label": "sequence"},
+  "dependency": {"stroke": "#86198f", "dash": "5 2 1 2", "width": 1.0, "label": "dependency"},
+  "recycle": {"stroke": "#0f766e", "dash": "8 3", "width": 1.2, "label": "recycle"},
+  "waste": {"stroke": "#7c2d12", "dash": "1.5 3", "width": 1.15, "label": "waste / outlet"}
+ },
+ "rel": {"stroke": "#64748b", "dash": "2.2 2.2", "width": 0.95},
+ "assumed": {"dash": "3 3", "label": "assumed, to be confirmed"},
+ "legend_zh": {
+  "material": "物料流",
+  "energy": "能量",
+  "signal": "信号/控制",
+  "sequence": "顺序",
+  "dependency": "依赖",
+  "recycle": "循环",
+  "waste": "废料/排出",
+  "assumed": "假定，待确认"
+ }
 }

@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """TraceFig checks for people, not for the Agent during a case run.
 
-  selftest [--keep]        synthetic cases, lifecycle tests and mutation tests in a private temporary folder
+  selftest [--keep] [--ab]  synthetic cases, lifecycle/contract tests, mutation tests, or offline A/B defect check
   preflight DIR|BUNDLE.zip  platform limits and package rules of a Skill folder or of a dry-run bundle
 
 Standard library only. Python 3.8 syntax.
@@ -325,104 +325,132 @@ def patch_problems(folder, expect):
         before = handle.read()
     with open(after_path, "rb") as handle:
         after = handle.read()
-    old = dict((e["attrs"].get("id"), e) for e in tf_edit.svg_elements(before) if e["attrs"].get("id"))
-    new = dict((e["attrs"].get("id"), e) for e in tf_edit.svg_elements(after) if e["attrs"].get("id"))
-    if expect.get("changed_text") and not any(e["text"] == expect["changed_text"] for e in new.values()):
+    before_elems = tf_edit.svg_elements(before)
+    after_elems = tf_edit.svg_elements(after)
+    old = dict((e["attrs"].get("id"), e) for e in before_elems if e["attrs"].get("id"))
+    new = dict((e["attrs"].get("id"), e) for e in after_elems if e["attrs"].get("id"))
+    if expect.get("changed_text") and not any(e["text"] == expect["changed_text"] for e in after_elems):
         problems.append("the edited text %r is not in the output" % expect["changed_text"])
     if expect.get("gone") and expect["gone"] in new:
         problems.append("%s was not deleted" % expect["gone"])
     for key in expect.get("kept_ids", []):
-        if key not in new or before[old[key]["start"]:old[key]["end"]] != after[new[key]["start"]:new[key]["end"]]:
+        if key not in old or key not in new or before[old[key]["start"]:old[key]["end"]] != after[new[key]["start"]:new[key]["end"]]:
             problems.append("%s is not byte-identical" % key)
     changed = sum(i2 - i1 for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, before, after, autojunk=False).get_opcodes()
                   if op != "equal")
-    if changed > 200:
-        problems.append("%d bytes of the supplied SVG changed, more than the requested edits need" % changed)
+    max_changed = int(expect.get("max_changed_bytes", 200))
+    if changed > max_changed:
+        problems.append("%d bytes of the supplied SVG changed, more than the allowed %d" % (changed, max_changed))
     return problems
+
+
+def run_case(case, cases, folder):
+    """Materialize, run, and assert one synthetic case in folder. Returns (ok, detail, result, outputs)."""
+    materialize(case, cases, folder)
+    start = run(folder, ["start"])
+    outputs = [start]
+    resumed = False
+    for command in case.get("commands", ["build"]):
+        if isinstance(command, dict):          # a later spec file, as an Agent writes it before the next build
+            for name, records in command.get("spec", {}).items():
+                tf_core.write_text(os.path.join(folder, "work", "tracefig", "spec", name),
+                                   "\n".join(json.dumps(r, ensure_ascii=False) for r in records) + "\n")
+            continue
+        outputs.append(run(folder, command.split()))
+        if "exports are not complete yet" in outputs[-1]["out"]:
+            # what the Agent is told to do: run the command once more, the exports resume
+            outputs.append(run(folder, command.split()))
+            resumed = True
+    result = result_of(folder)
+    expect = case.get("expect", {})
+    problems = []
+    for item in outputs:
+        if item["code"] != 0:
+            problems.append("exit %s" % item["code"])
+        if "NEXT:" not in item["out"]:
+            problems.append("an output has no NEXT line")
+        if item["out"].count("\n") > 61:
+            problems.append("an output has more than 60 lines")
+    checks_obj = {}
+    if result is None:
+        problems.append("no result.json")
+    else:
+        status = (result.get("status_meaning") or {}).get("tracefig_status")
+        if expect.get("status") and status != expect["status"]:
+            problems.append("status %s, expected %s" % (status, expect["status"]))
+        if expect.get("reported_status") is not None and result.get("status") != expect["reported_status"]:
+            problems.append("reported status %r, expected %r" % (result.get("status"), expect["reported_status"]))
+        raw_checks = result.get("compliance_checks")
+        if isinstance(raw_checks, dict):
+            checks_obj = raw_checks
+        elif isinstance(raw_checks, str):
+            checks_obj = tf_core.load_json(os.path.join(folder, "output", raw_checks), {}) or {}
+        checks = dict((c["id"], c["result"]) for c in checks_obj.get("gating", []))
+        for cid in expect.get("gating_pass", []):
+            if checks.get(cid) != "pass":
+                problems.append("%s is %s" % (cid, checks.get(cid)))
+        for cid in expect.get("gating_fail", []):
+            if checks.get(cid) != "fail":
+                problems.append("%s is %s, expected fail" % (cid, checks.get(cid)))
+        if result.get("case_id") != case["case_id"]:
+            problems.append("case_id %r" % result.get("case_id"))
+        for name in expect.get("files", []):
+            if not os.path.isfile(os.path.join(folder, "output", name)):
+                problems.append("missing output file %s" % name)
+        for name in expect.get("files_absent", []):
+            if os.path.isfile(os.path.join(folder, "output", name)):
+                problems.append("unexpected output file %s" % name)
+        audit = checks_obj.get("self_audit") or {}
+        if "conflicts" in expect and audit and audit.get("conflicts_open") != expect["conflicts"]:
+            problems.append("%s open conflicts" % audit.get("conflicts_open"))
+        if expect.get("exception_types"):
+            raw_exc = result.get("exceptions")
+            if isinstance(raw_exc, str):
+                raw_exc = tf_core.load_json(os.path.join(folder, "output", raw_exc), []) or []
+            seen_types = set(e.get("type") for e in (raw_exc if isinstance(raw_exc, list) else []) if isinstance(e, dict))
+            for etype in expect["exception_types"]:
+                if etype not in seen_types:
+                    problems.append("exceptions missing type %r (saw %s)" % (etype, sorted(seen_types)))
+    problems += layout_problems(folder, expect)
+    said = "\n".join(o["out"] for o in outputs)
+    for phrase in expect.get("output_contains", []):
+        if phrase not in said:
+            problems.append("the output does not say %r" % phrase)
+    svgs = [os.path.join(folder, "output", n) for n in expect.get("files", []) if n.endswith(".svg")]
+    drawn = "".join(tf_core.read_text(p) for p in svgs if os.path.isfile(p))
+    for phrase in expect.get("svg_contains", []):
+        if phrase not in drawn:
+            problems.append("the SVG does not contain %r" % phrase)
+    for phrase in expect.get("svg_absent_raw", []):
+        if phrase in drawn:
+            problems.append("the raw SVG unexpectedly contains %r" % phrase)
+    for name, phrases in expect.get("file_contains", {}).items():
+        path = os.path.join(folder, "output", name)
+        text = tf_core.read_text(path) if os.path.isfile(path) else ""
+        for phrase in phrases:
+            if phrase not in text:
+                problems.append("%s does not contain %r" % (name, phrase))
+    problems += patch_problems(folder, expect.get("patch"))
+    seconds = sum(o["seconds"] for o in outputs)
+    if problems and result:
+        for name, info in ((result.get("runtime") or {}).get("renderers") or {}).items():
+            tried = ", ".join("%s %s%s" % (a.get("backend"), "ok" if a.get("ok") else "failed",
+                                           " (%s)" % a["error"] if a.get("error") else "") for a in info.get("attempts", []))
+            problems.append("%s renderers: %s" % (name, tried or "none tried"))
+        problems.append("command seconds: %s" % ", ".join("%.1f" % o["seconds"] for o in outputs))
+    detail = "; ".join(problems) if problems else "status %s, %s, %.1f s%s" % (
+        (result.get("status_meaning") or {}).get("tracefig_status"),
+        " ".join("%s=%s" % kv for kv in sorted(gating(result).items())) or "checks in side file", seconds,
+        "; exports were cut by the deadline once and resumed by a second build, as NEXT said" if resumed else "")
+    return (not problems), detail, result, outputs
 
 
 def test_cases(data, root, report):
     cases = data.get("cases", [])
     for case in cases:
         folder = os.path.join(root, case["case_id"])
-        materialize(case, cases, folder)
-        start = run(folder, ["start"])
-        outputs = [start]
-        resumed = False
-        for command in case.get("commands", ["build"]):
-            if isinstance(command, dict):          # a later spec file, as an Agent writes it before the next build
-                for name, records in command.get("spec", {}).items():
-                    tf_core.write_text(os.path.join(folder, "work", "tracefig", "spec", name),
-                                       "\n".join(json.dumps(r, ensure_ascii=False) for r in records) + "\n")
-                continue
-            outputs.append(run(folder, command.split()))
-            if "exports are not complete yet" in outputs[-1]["out"]:
-                # what the Agent is told to do: run the command once more, the exports resume
-                outputs.append(run(folder, command.split()))
-                resumed = True
-        result = result_of(folder)
-        expect = case.get("expect", {})
-        problems = []
-        for item in outputs:
-            if item["code"] != 0:
-                problems.append("exit %s" % item["code"])
-            if "NEXT:" not in item["out"]:
-                problems.append("an output has no NEXT line")
-            if item["out"].count("\n") > 61:
-                problems.append("an output has more than 60 lines")
-        if result is None:
-            problems.append("no result.json")
-        else:
-            status = (result.get("status_meaning") or {}).get("tracefig_status")
-            if expect.get("status") and status != expect["status"]:
-                problems.append("status %s, expected %s" % (status, expect["status"]))
-            checks = gating(result)
-            if not checks and isinstance(result.get("compliance_checks"), str):
-                side = tf_core.load_json(os.path.join(folder, "output", result["compliance_checks"]), {}) or {}
-                checks = dict((c["id"], c["result"]) for c in side.get("gating", []))
-            for cid in expect.get("gating_pass", []):
-                if checks.get(cid) != "pass":
-                    problems.append("%s is %s" % (cid, checks.get(cid)))
-            for cid in expect.get("gating_fail", []):
-                if checks.get(cid) != "fail":
-                    problems.append("%s is %s, expected fail" % (cid, checks.get(cid)))
-            if result.get("case_id") != case["case_id"]:
-                problems.append("case_id %r" % result.get("case_id"))
-            for name in expect.get("files", []):
-                if not os.path.isfile(os.path.join(folder, "output", name)):
-                    problems.append("missing output file %s" % name)
-            audit = ((result.get("compliance_checks") or {}) if isinstance(result.get("compliance_checks"), dict) else {}).get("self_audit", {})
-            if "conflicts" in expect and audit and audit.get("conflicts_open") != expect["conflicts"]:
-                problems.append("%s open conflicts" % audit.get("conflicts_open"))
-        problems += layout_problems(folder, expect)
-        said = "\n".join(o["out"] for o in outputs)
-        for phrase in expect.get("output_contains", []):
-            if phrase not in said:
-                problems.append("the output does not say %r" % phrase)
-        svgs = [os.path.join(folder, "output", n) for n in expect.get("files", []) if n.endswith(".svg")]
-        drawn = "".join(tf_core.read_text(p) for p in svgs if os.path.isfile(p))
-        for phrase in expect.get("svg_contains", []):
-            if phrase not in drawn:
-                problems.append("the SVG does not contain %r" % phrase)
-        for name, phrases in expect.get("file_contains", {}).items():
-            path = os.path.join(folder, "output", name)
-            text = tf_core.read_text(path) if os.path.isfile(path) else ""
-            for phrase in phrases:
-                if phrase not in text:
-                    problems.append("%s does not contain %r" % (name, phrase))
-        problems += patch_problems(folder, expect.get("patch"))
-        seconds = sum(o["seconds"] for o in outputs)
-        if problems and result:
-            for name, info in ((result.get("runtime") or {}).get("renderers") or {}).items():
-                tried = ", ".join("%s %s%s" % (a.get("backend"), "ok" if a.get("ok") else "failed",
-                                               " (%s)" % a["error"] if a.get("error") else "") for a in info.get("attempts", []))
-                problems.append("%s renderers: %s" % (name, tried or "none tried"))
-            problems.append("command seconds: %s" % ", ".join("%.1f" % o["seconds"] for o in outputs))
-        report.add("case", "%s %s" % (case["case_id"], case.get("title", "")), not problems,
-                   "; ".join(problems) if problems else "status %s, %s, %.1f s%s" % (
-                       (result.get("status_meaning") or {}).get("tracefig_status"),
-                       " ".join("%s=%s" % kv for kv in sorted(gating(result).items())) or "checks in side file", seconds,
-                       "; exports were cut by the deadline once and resumed by a second build, as NEXT said" if resumed else ""))
+        ok, detail, _, _ = run_case(case, cases, folder)
+        report.add("case", "%s %s" % (case["case_id"], case.get("title", "")), ok, detail)
 
 
 def test_lifecycle(data, root, report):
@@ -559,8 +587,28 @@ def test_lifecycle(data, root, report):
         {"id": "S2", "do": "set_attr", "target": "a2", "attr": "marker-end", "old": "", "to": "url(#arrow)", "why": "test"}])
     guard_ok = (bool(bad_probs) and any("lost its arrowhead" in p for p in bad_probs)
                 and not good_probs and b'marker-end="url(#arrow)"' in new_svg and len(good_chg) == 2)
-    report.add("lifecycle", "svgop blocks arrowhead loss and accepts empty-old attribute addition", guard_ok,
-               "blocked=%s applied=%d" % (bool(bad_probs), len(good_chg)))
+    poly_svg = (b'<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="40mm" viewBox="0 0 360 140">'
+                b'<rect id="b1" x="20" y="40" width="80" height="50"/>'
+                b'<rect id="b2" x="200" y="40" width="80" height="50"/>'
+                b'<g transform="translate(0,10)">'
+                b'<path id="p1" d="M108,55 L200,55" stroke="#000"/>'
+                b'<polygon id="h1" points="100,55 110,50 110,60" fill="#000"/></g></svg>')
+    _, _, poly_bad_flip = tf_edit.patch_svg(poly_svg, [
+        {"id": "S1", "do": "set_attr", "target": "h1", "attr": "points", "to": "116,55 106,50 106,60", "why": "flip"}])
+    _, _, poly_bad_box = tf_edit.patch_svg(poly_svg, [
+        {"id": "S1", "do": "set_attr", "target": "h1", "attr": "points", "to": "208,55 198,50 198,60", "why": "overshoot"}])
+    _, _, poly_bad_short = tf_edit.patch_svg(poly_svg, [
+        {"id": "S1", "do": "set_attr", "target": "h1", "attr": "points", "to": "192,55 182,50 182,60", "why": "undershoot"}])
+    _, poly_good_chg, poly_good_probs = tf_edit.patch_svg(poly_svg, [
+        {"id": "S1", "do": "set_attr", "target": "h1", "attr": "points", "to": "200,55 190,50 190,60", "why": "reverse"}])
+    poly_guard_ok = (bool(poly_bad_flip) and any("no longer forms a valid arrowhead" in p for p in poly_bad_flip)
+                     and bool(poly_bad_box) and any("protrudes inside box" in p for p in poly_bad_box)
+                     and bool(poly_bad_short) and any("stops" in p and "short of line" in p for p in poly_bad_short)
+                     and not poly_good_probs and len(poly_good_chg) == 1)
+    report.add("lifecycle", "svgop blocks marker/polygon arrowhead loss or box-protrusion/undershoot and accepts clean reversal",
+               guard_ok and poly_guard_ok,
+               "marker=%s poly_flip=%s poly_box=%s poly_short=%s poly_ok=%s" % (
+                   guard_ok, bool(poly_bad_flip), bool(poly_bad_box), bool(poly_bad_short), not poly_good_probs))
 
     # 4c. edit-svg with extra node/edge metadata still delivers one clean patch figure (no engine/patch collision, D45)
     syn8 = next(c for c in cases if c["case_id"] == "SYN-008")
@@ -677,38 +725,370 @@ def test_lifecycle(data, root, report):
                xlsx_ok and i11_ok and desc_ok and chem_ok and tables_ok,
                "xlsx=%s, I11=%s, desc=%s, chem=%s, tables=%s" % (xlsx_ok, i11_ok, desc_ok, chem_ok, tables_ok))
 
+    # 9. fast 10-shape output_contract matrix (in-memory, zero browser)
+    cm_ok, cm_detail = test_contract_matrix()
+    report.add("lifecycle", "10-shape output_contract matrix passes parsing, status mapping and K4", cm_ok, cm_detail)
+
+    # 10. multi-figure group.fig inheritance onto nodes/subgroups/edges/params + no cross-figure B19
+    mf_units = tf_core.Units()
+    mf_units.add("P1", "material", "material.json",
+                 "Electrolyte preparation uses 0.5 M Na2SO4. The reservoir feeds the cell via pump.")
+    mf_ledger = tf_core.Ledger()
+    mf_ledger.records = [
+        {"t": "fig", "id": "F1", "name": "app", "kind": "apparatus"},
+        {"t": "fig", "id": "F2", "name": "route", "kind": "route"},
+        {"t": "group", "id": "G1", "fig": "F1", "label": "Apparatus"},
+        {"t": "group", "id": "G2", "fig": "F2", "label": "Route"},
+        {"t": "group", "id": "G2a", "parent": "G2", "label": "Prep stage"},
+        {"t": "node", "id": "N1", "group": "G1", "label": "Reservoir", "s": "P1"},
+        {"t": "node", "id": "N2", "group": "G1", "label": "Cell", "s": "P1"},
+        {"t": "edge", "id": "E1", "a": "N1", "b": "N2", "kind": "material", "s": "P1"},
+        {"t": "param", "id": "N1.Na2SO4", "of": "N1", "k": "Na2SO4", "v": "0.5", "u": "M", "s": "P1"},
+        {"t": "node", "id": "N3", "group": "G2a", "label": "Electrolyte preparation", "n": 1, "s": "P1"},
+        {"t": "node", "id": "N4", "group": "G2", "label": "Testing", "n": 2, "s": "P1"},
+        {"t": "edge", "id": "E2", "a": "N3", "b": "N4", "kind": "sequence", "s": "P1"},
+    ]
+    mf_ledger.by_id = dict((r["id"], r) for r in mf_ledger.records)
+    tf_core.run_rules(mf_ledger, mf_units)
+    f1_n = sorted(r["id"] for r in mf_ledger.members("F1", "node"))
+    f2_n = sorted(r["id"] for r in mf_ledger.members("F2", "node"))
+    f2_e = sorted(r["id"] for r in mf_ledger.members("F2", "edge"))
+    f2_g = sorted(r["id"] for r in mf_ledger.members("F2", "group"))
+    b19_cross = [f for f in mf_ledger.findings if f["rule"] == "B19"]
+    mf_ok = (f1_n == ["N1", "N2"] and f2_n == ["N3", "N4"] and f2_e == ["E2"] and f2_g == ["G2", "G2a"] and not b19_cross)
+    report.add("lifecycle", "multi-figure group.fig inherits to nodes/subgroups/edges and prevents cross-figure B19", mf_ok,
+               "F1=%s F2=%s F2_edges=%s F2_groups=%s B19=%d" % (f1_n, f2_n, f2_e, f2_g, len(b19_cross)))
+
+
+def test_contract_matrix():
+    """Verify 10 distinct output_contract shapes end-to-end through parse_contract, status_words, map_status,
+    canonical_field, and tf_out.build_result K4 gating (pure in-memory, < 50 ms)."""
+    units = tf_core.Units()
+    units.files = [{"path": "material.json", "kind": "material", "bytes": 120}]
+    units.add("P1", "material", "material.json", "Feed enters the pump and flows from the pump into the reactor at 80 °C.")
+    ledger = tf_core.Ledger()
+    ledger.records = [
+        {"t": "fig", "id": "F1", "name": "apparatus", "kind": "apparatus"},
+        {"t": "node", "id": "N1", "label": "Pump", "s": "P1"},
+        {"t": "node", "id": "N2", "label": "Reactor", "s": "P1"},
+        {"t": "edge", "id": "E1", "a": "N1", "b": "N2", "kind": "material", "s": "P1"},
+        {"t": "req", "id": "R1", "text": "Deliver apparatus figure", "status": "met", "by": ["F1"]},
+    ]
+    ledger.by_id = dict((r["id"], r) for r in ledger.records)
+    tf_core.run_rules(ledger, units)
+    figures = [{
+        "fig": "F1", "name": "apparatus", "source": "engine", "svg": None,
+        "svg_ok": True, "pdf_ok": True, "png_ok": True,
+        "page_mm": [180.0, 90.0], "dpi": 300, "labels": ["Pump", "Reactor"],
+        "layers": ["nodes", "edges"], "legend": ["material"], "version": 1,
+        "overflow": None, "smallest_text_pt": 7.5, "deterministic": True,
+        "svg_ids": ["N1", "N2", "E1"], "svg_texts": ["Pump", "Reactor"],
+        "svg_facts": {"layers": ["nodes", "edges"], "texts": 2, "ids": 3},
+        "pdf_fonts": [{"name": "Arial", "type": "TrueType", "embedded": True}],
+        "png_px": [2126, 1063], "backend": "pw", "png_tool": "pymupdf", "attempts": [],
+    }]
+    fig_checks = [[
+        {"id": "K1", "name": "svg", "result": "pass", "detail": "ok"},
+        {"id": "K2", "name": "pdf", "result": "pass", "detail": "ok"},
+        {"id": "K3", "name": "png", "result": "pass", "detail": "ok"},
+    ]]
+    published = {
+        "apparatus.svg": {"bytes": 2048, "sha256": "a" * 64},
+        "apparatus.pdf": {"bytes": 4096, "sha256": "b" * 64},
+        "apparatus.png": {"bytes": 8192, "sha256": "c" * 64},
+    }
+    paths = tf_core.Paths()
+
+    def run_shape(case_obj, changes=None):
+        contract = tf_core.parse_contract(case_obj)
+        words = tf_core.status_words(case_obj)
+        state = {
+            "case_id": case_obj.get("case_id", "SYN-CM"),
+            "contract": contract,
+            "status_words": words,
+            "started": time.time(),
+            "tools": {"python": sys.version.split()[0], "commands": {}},
+            "generation": 1, "builds": 1, "invocations": 2,
+            "change_records": [] if changes is None else changes,
+        }
+        res, sides, gates, status, unknown = tf_out.build_result(paths, state, units, ledger, figures, fig_checks, published, "")
+        k4 = next((g for g in gates if g["id"] == "K4"), {})
+        return contract, words, res, sides, k4, status, unknown
+
+    failures = []
+    # 1. JSON Schema properties + required (optional unmapped field stays None without failing K4)
+    c1 = {"case_id": "SYN-CM1", "output_contract": {
+        "type": "object",
+        "properties": {
+            "status": {"type": "string"},
+            "editable_source": {"type": "object"},
+            "export_artifact": {"type": "array"},
+            "content_map": {"type": "object"},
+            "compliance_checks": {"type": "object"},
+            "exceptions": {"type": "array"},
+            "reviewer_note": {"type": "string"},
+        },
+        "required": ["status", "editable_source", "export_artifact", "content_map", "compliance_checks", "exceptions"],
+    }}
+    _, _, res1, _, k4_1, st1, _ = run_shape(c1)
+    if k4_1.get("result") != "pass" or st1 != "complete" or "reviewer_note" not in res1:
+        failures.append("1:json_schema(%s)" % k4_1.get("detail"))
+
+    # 2. required_fields / optional wrapper
+    c2 = {"case_id": "SYN-CM2", "output_contract": {
+        "required_fields": ["status", "editable_source", "export_artifact", "content_map", "compliance_checks", "exceptions"],
+        "optional": ["before_after"],
+    }}
+    ct2, _, _, _, k4_2, st2, _ = run_shape(c2)
+    ba_f = next((f for f in ct2 if f["name"] == "before_after"), {})
+    if k4_2.get("result") != "pass" or st2 != "complete" or ba_f.get("required") is not False:
+        failures.append("2:required_fields_optional(%s)" % k4_2.get("detail"))
+
+    # 3. change_table path-typed contract
+    c3 = {"case_id": "SYN-CM3", "output_contract": {
+        "status": {"type": "string", "required": True},
+        "editable_source": {"type": "object", "required": True},
+        "export_artifact": {"type": "array", "required": True},
+        "content_map": {"type": "object", "required": True},
+        "compliance_checks": {"type": "object", "required": True},
+        "exceptions": {"type": "array", "required": True},
+        "change_table": {"type": "path", "required": True, "value": "change_table.md"},
+    }}
+    _, _, res3, sides3, k4_3, st3, _ = run_shape(c3, changes=[{"element": "N1", "change": "text", "before": "A", "after": "B"}])
+    if (k4_3.get("result") != "pass" or st3 != "complete" or res3.get("change_table") != "change_table.md"
+            or "change_table.md" not in sides3 or tf_core.canonical_field("change_table") != "change_records"):
+        failures.append("3:change_table(%s)" % k4_3.get("detail"))
+
+    # 4. Sibling challenge keys: figure, labels_check, preserved_facts, provenance_and_changes, svg_path
+    c4 = {"case_id": "SYN-CM4", "output_contract": [
+        "status", "svg_path", "figure", "preserved_facts", "labels_check", "provenance_and_changes", "exceptions",
+    ]}
+    _, _, res4, _, k4_4, st4, unk4 = run_shape(c4)
+    expected_map = {
+        "svg_path": "editable_source", "figure": "export_artifact", "preserved_facts": "content_map",
+        "labels_check": "compliance_checks", "provenance_and_changes": "change_records",
+    }
+    if (k4_4.get("result") != "pass" or st4 != "complete" or unk4
+            or any(tf_core.canonical_field(k) != v for k, v in expected_map.items())
+            or any(k not in res4 for k in expected_map)):
+        failures.append("4:sibling_keys(unk=%s,%s)" % (unk4, k4_4.get("detail")))
+
+    # 5. List-valued status enum
+    c5 = {"case_id": "SYN-CM5", "output_contract": {
+        "status": {"type": "string", "required": True, "enum": ["completed", "incomplete", "error"]},
+        "editable_source": {"type": "object", "required": True},
+        "export_artifact": {"type": "array", "required": True},
+    }}
+    _, w5, res5, _, k4_5, _, _ = run_shape(c5)
+    if (k4_5.get("result") != "pass" or w5 != ["completed", "incomplete", "error"]
+            or res5.get("status") != "completed"
+            or tf_core.map_status("partial", w5) != "incomplete"
+            or tf_core.map_status("failed", w5) != "error"):
+        failures.append("5:status_enum(w=%s,got=%s)" % (w5, res5.get("status")))
+
+    # 6. Uppercase status vocabulary COMPLETE|PARTIAL|FAILED
+    c6 = {"case_id": "SYN-CM6", "output_contract": {
+        "status": {"type": "string", "required": True, "description": "COMPLETE|PARTIAL|FAILED"},
+        "editable_source": {"type": "object", "required": True},
+    }}
+    _, w6, res6, _, k4_6, _, _ = run_shape(c6)
+    if (k4_6.get("result") != "pass" or res6.get("status") != "COMPLETE"
+            or tf_core.map_status("partial", w6) != "PARTIAL"
+            or tf_core.map_status("failed", w6) != "FAILED"):
+        failures.append("6:uppercase_status(w=%s,got=%s)" % (w6, res6.get("status")))
+
+    # 7. done|partial|blocked status vocabulary
+    c7 = {"case_id": "SYN-CM7", "output_contract": {
+        "status": {"type": "string", "required": True, "description": "done|partial|blocked"},
+        "editable_source": {"type": "object", "required": True},
+    }}
+    _, w7, res7, _, k4_7, _, _ = run_shape(c7)
+    if (k4_7.get("result") != "pass" or res7.get("status") != "done"
+            or tf_core.map_status("partial", w7) != "partial"
+            or tf_core.map_status("blocked", w7) != "blocked"):
+        failures.append("7:done_partial_blocked(w=%s,got=%s)" % (w7, res7.get("status")))
+
+    # 8. Subdirectory path figures/main.svg (+ figures/main.png and sibling figures/main.pdf)
+    c8 = {"case_id": "SYN-CM8", "output_contract": {
+        "status": {"type": "string", "required": True},
+        "editable_source": {"type": "path", "required": True, "value": "figures/main.svg"},
+        "export_artifact": {"type": "path", "required": True, "value": "figures/main.png"},
+    }}
+    _, _, res8, sides8, k4_8, st8, _ = run_shape(c8)
+    if (k4_8.get("result") != "pass" or st8 != "complete"
+            or res8.get("editable_source") != "figures/main.svg"
+            or sides8.get("figures/main.svg") != ("copy", "apparatus.svg")
+            or sides8.get("figures/main.png") != ("copy", "apparatus.png")
+            or sides8.get("figures/main.pdf") != ("copy", "apparatus.pdf")):
+        failures.append("8:subdir_path(sides=%s,%s)" % (sorted(sides8.keys()), k4_8.get("detail")))
+
+    # 9. Empty change_records and uncertainty K4 exemption
+    c9 = {"case_id": "SYN-CM9", "output_contract": {
+        "status": {"type": "string", "required": True},
+        "editable_source": {"type": "object", "required": True},
+        "change_records": {"type": "array", "required": True},
+        "uncertainty": {"type": "array", "required": True},
+        "exceptions": {"type": "array", "required": True},
+    }}
+    _, _, res9, _, k4_9, st9, _ = run_shape(c9, changes=[])
+    if (k4_9.get("result") != "pass" or st9 != "complete"
+            or res9.get("change_records") != [] or res9.get("uncertainty") != []):
+        failures.append("9:empty_exempt(%s)" % k4_9.get("detail"))
+
+    # 10. Keyword-heuristic fallback on unseen contract key names
+    c10 = {"case_id": "SYN-CM10", "output_contract": [
+        "case_id", "status", "source_svg", "rendered_preview", "evidence_inventory", "audit_report", "open_limitations",
+    ]}
+    _, _, _, _, k4_10, st10, unk10 = run_shape(c10)
+    if k4_10.get("result") != "pass" or st10 != "complete" or unk10:
+        failures.append("10:keyword_fallback(unk=%s,%s)" % (unk10, k4_10.get("detail")))
+
+    if failures:
+        return False, "%d/10 failed: %s" % (len(failures), "; ".join(failures))
+    return True, "10/10 contract shapes passed (json_schema, required_fields, change_table, sibling_keys, enum, UPPER, done|partial|blocked, subdir, empty_exempt, fallback)"
+
+
+def evaluate_mutation(mutation, cases, folder):
+    """Run one planted-defect mutation under (A) render-only baseline (no semantic/topology/port/K-gates)
+    and (B) full TraceFig compiler. Returns a result dict."""
+    case = next(c for c in cases if c["case_id"] == mutation["case"])
+    materialize(case, cases, folder)
+    tf_core.write_text(os.path.join(folder, "work", "tracefig", "spec", "99-mutation.json"),
+                       "\n".join(json.dumps(r, ensure_ascii=False) for r in mutation["records"]) + "\n")
+    paths = case_paths(folder)
+    units, _ = tf_core.index_input(paths)
+    # (A) render-only baseline: parse spec without semantic/topology/port/numeric/K-gates
+    base_ledger = tf_core.load_spec(paths)
+    expect = mutation["expect"]
+    if expect.get("check") == "K5":
+        category = "hard"
+        expected_tag = "K5 fail"
+        baseline_hit = False
+    else:
+        category = "hard" if expect["level"] in ("CONFLICT", "ERROR") else "warn"
+        expected_tag = "%s %s (%s)" % (expect["level"], expect["rule"], expect["id"])
+        baseline_hit = any(f["rule"] == expect["rule"] and f["level"] == expect["level"] and f["id"] == expect["id"]
+                           for f in base_ledger.findings)
+    # (B) full TraceFig compiler: run all rules (+ K5 requirement check when targeted)
+    ledger = tf_core.run_rules(tf_core.load_spec(paths), units)
+    extras = []
+    if expect.get("check") == "K5":
+        figures = [{"fig": f["id"], "name": f.get("name"), "svg_ok": True} for f in ledger.figs()]
+        k5, _ = tf_out.requirement_check(ledger, units, figures, [], True)
+        hit = k5["result"] == expect["result"]
+        actual_tag = "K5 %s" % k5["result"]
+        detail = "K5 %s: %s" % (k5["result"], k5["detail"][:90])
+    else:
+        found = [f for f in ledger.findings if f["rule"] == expect["rule"] and f["level"] == expect["level"] and f["id"] == expect["id"]]
+        hit = bool(found)
+        actual_tag = "%s %s" % (found[0]["level"], found[0]["rule"]) if found else "missed"
+        detail = "%s %s on %s: %s" % (expect["level"], expect["rule"], expect["id"], found[0]["msg"][:90] if found else "not reported")
+        if expect.get("withheld"):
+            rec = ledger.get(expect["id"]) or {}
+            w_ok = bool(rec.get("_value_withheld"))
+            if not w_ok:
+                hit = False
+                actual_tag += " (not withheld)"
+            extras.append("withheld=%s" % w_ok)
+        if expect.get("inferred_fig"):
+            want_fig = str(expect["inferred_fig"])
+            in_want = any(r["id"] == expect["id"] for r in ledger.members(want_fig, "edge"))
+            in_other = [f["id"] for f in ledger.figs() if f["id"] != want_fig
+                        and any(r["id"] == expect["id"] for r in ledger.members(f["id"], "edge"))]
+            inf_ok = in_want and not in_other
+            if not inf_ok:
+                hit = False
+                actual_tag += " (fig!=%s)" % want_fig
+            extras.append("fig=%s" % (want_fig if inf_ok else "wrong"))
+    if extras:
+        detail += " [%s]" % ", ".join(extras)
+    known_limit = None
+    if expect.get("known_limit_for"):
+        other = [f for f in ledger.findings if f["id"] == expect["known_limit_for"] and f["level"] in ("CONFLICT", "ERROR")]
+        status_note = "also reported" if other else "not reported, as documented"
+        detail += "; known limit on %s: %s" % (expect["known_limit_for"], status_note)
+        known_limit = {"target": expect["known_limit_for"], "reported": bool(other), "note": expect.get("limit", "")}
+    return {
+        "name": mutation["name"],
+        "case": mutation["case"],
+        "category": category,
+        "expected": expected_tag,
+        "baseline_hit": baseline_hit,
+        "hit": hit,
+        "actual": actual_tag,
+        "detail": detail,
+        "known_limit": known_limit,
+    }
+
 
 def test_mutations(data, root, report):
     cases = data.get("cases", [])
     detected = total = limits = 0
     for mutation in data.get("mutations", []):
-        case = next(c for c in cases if c["case_id"] == mutation["case"])
-        folder = os.path.join(root, "mutation-%d" % (total + 1))
-        materialize(case, cases, folder)
-        tf_core.write_text(os.path.join(folder, "work", "tracefig", "spec", "99-mutation.json"),
-                           "\n".join(json.dumps(r, ensure_ascii=False) for r in mutation["records"]) + "\n")
-        paths = case_paths(folder)
-        units, info = tf_core.index_input(paths)
-        ledger = tf_core.run_rules(tf_core.load_spec(paths), units)
-        expect = mutation["expect"]
         total += 1
-        if expect.get("check") == "K5":
-            figures = [{"fig": f["id"], "name": f.get("name"), "svg_ok": True} for f in ledger.figs()]
-            k5, rows = tf_out.requirement_check(ledger, units, figures, [], True)
-            hit = k5["result"] == expect["result"]
-            detail = "K5 %s: %s" % (k5["result"], k5["detail"][:90])
-        else:
-            found = [f for f in ledger.findings if f["rule"] == expect["rule"] and f["level"] == expect["level"] and f["id"] == expect["id"]]
-            hit = bool(found)
-            detail = "%s %s on %s: %s" % (expect["level"], expect["rule"], expect["id"], found[0]["msg"][:90] if found else "not reported")
-        if hit:
+        folder = os.path.join(root, "mutation-%d" % total)
+        row = evaluate_mutation(mutation, cases, folder)
+        if row["hit"]:
             detected += 1
-        if expect.get("known_limit_for"):
+        if row["known_limit"] is not None:
             limits += 1
-            other = [f for f in ledger.findings if f["id"] == expect["known_limit_for"] and f["level"] in ("CONFLICT", "ERROR")]
-            detail += "; known limit on %s: %s" % (expect["known_limit_for"], "also reported" if other else "not reported, as documented")
-        report.add("mutation", mutation["name"], hit, detail)
+        report.add("mutation", row["name"], row["hit"], row["detail"])
     return detected, total, limits
+
+
+def selftest_ab(data, root, argv):
+    """Fast, offline, deterministic A/B defect-interception comparison across all planted-defect mutations
+    (no browser/Chromium required): (A) render-only baseline vs (B) full TraceFig compiler."""
+    cases = data.get("cases", [])
+    mutations = data.get("mutations", [])
+    started = time.time()
+    rows = []
+    for idx, mutation in enumerate(mutations, 1):
+        folder = os.path.join(root, "ab-mutation-%d" % idx)
+        rows.append((idx, evaluate_mutation(mutation, cases, folder)))
+    hard_rows = [r for _, r in rows if r["category"] == "hard"]
+    warn_rows = [r for _, r in rows if r["category"] == "warn"]
+    hard_hit = sum(1 for r in hard_rows if r["hit"])
+    warn_hit = sum(1 for r in warn_rows if r["hit"])
+    base_hard = sum(1 for r in hard_rows if r["baseline_hit"])
+    base_warn = sum(1 for r in warn_rows if r["baseline_hit"])
+    limits = [(idx, r) for idx, r in rows if r["known_limit"] is not None]
+    failed = [(idx, r) for idx, r in rows if not r["hit"]]
+    seconds = time.time() - started
+
+    print("TraceFig %s Offline A/B Defect-Interception Comparison" % tf_core.VERSION)
+    print("Label: public-synthetic-example-only (offline deterministic check, not a platform benchmark score)")
+    print("Arms:  (A) render-only baseline (no semantic/topology/port/numeric/K-gates) vs (B) full TraceFig %s compiler" % tf_core.VERSION)
+    print("")
+    print("| # | Case | Defect | Kind | Expected | (A) Render-only | (B) TraceFig %s | Match |" % tf_core.VERSION)
+    print("| --- | --- | --- | --- | --- | --- | --- | --- |")
+    for idx, r in rows:
+        kind = "hard-stop" if r["category"] == "hard" else "advisory-warn"
+        arm_a = "caught" if r["baseline_hit"] else "0 (passed)"
+        arm_b = r["actual"]
+        print("| %d | %s | %s | %s | %s | %s | %s | %s |" % (
+            idx, r["case"], r["name"].replace("|", "/"), kind, r["expected"], arm_a, arm_b, "PASS" if r["hit"] else "FAIL"))
+    print("")
+    print("Summary (counted separately):")
+    print("- Hard blocking stops (CONFLICT / ERROR / K-fail): (A) render-only %d/%d  vs  (B) TraceFig %d/%d" % (
+        base_hard, len(hard_rows), hard_hit, len(hard_rows)))
+    print("- Advisory WARNs (non-blocking review flags):      (A) render-only %d/%d  vs  (B) TraceFig %d/%d" % (
+        base_warn, len(warn_rows), warn_hit, len(warn_rows)))
+    print("- Documented known limits: %d" % len(limits))
+    for idx, r in limits:
+        kl = r["known_limit"]
+        print("  * Mutation #%d (%s): single-sentence two-part value swap on %s (%s) — %s" % (
+            idx, r["case"], kl["target"], "reported" if kl["reported"] else "not reported, requires VALUE REVIEW",
+            kl["note"] or "sentence names both parts"))
+    kept = " kept=%s" % root if "--keep" in argv else ""
+    if failed:
+        print("SELFTEST_AB_FAILED %d of %d mutations missed: %s" % (
+            len(failed), len(rows), "; ".join("#%d %s" % (i, r["name"]) for i, r in failed)))
+        return 1
+    print("SELFTEST_AB_OK hard=%d/%d warn=%d/%d total=%d/%d baseline_hard=%d/%d baseline_warn=%d/%d known_limits=%d seconds=%.2f%s" % (
+        hard_hit, len(hard_rows), warn_hit, len(warn_rows), hard_hit + warn_hit, len(rows),
+        base_hard, len(hard_rows), base_warn, len(warn_rows), len(limits), seconds, kept))
+    return 0
 
 
 def selftest(argv):
@@ -722,6 +1102,12 @@ def selftest(argv):
         print("SELFTEST_FAILED\n- examples/synthetic-cases.json is missing or unreadable")
         return 1
     root = tempfile.mkdtemp(prefix="tracefig-selftest-")
+    if "--ab" in argv:
+        try:
+            return selftest_ab(data, root, argv)
+        finally:
+            if "--keep" not in argv:
+                shutil.rmtree(root, ignore_errors=True)
     started = time.time()
     report = Report()
     try:

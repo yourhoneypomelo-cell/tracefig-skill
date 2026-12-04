@@ -5,7 +5,7 @@ description: "Use for every scientific figure task (科研绘图、图稿生成�
 
 # TraceFig: source-bound figure compiler
 
-Version 0.1.0.
+Version 0.1.1.
 Purpose: turn the input materials into a checked, editable scientific figure (实验装置图、工艺流程图、物料流向图、技术路线图)
 and a complete result.json.
 Conditions: figure workorders under /input; offline; no subagents, no web tools, no task-list tools.
@@ -18,8 +18,8 @@ Every command ends with `NEXT:` and the exact next command.
 ## Steps
 
 1. `start`. Read the whole printout: task, contract, workorder, reading checklist, candidates, suggested mode.
-2. Read the sources with `show C01-P003 C01-P004`, `show --grep pump`, or open /app/work/tracefig/units.txt.
-   Do not open files under /input with the read tool.
+2. Read sources with `show C01-P003 C01-P004`, `show --grep pump`, `show --pdf-page FILE N` (render a PDF page),
+   `show --svg FILE [ID]` (inspect SVG elements), or /app/work/tracefig/units.txt. Do not open /input files directly.
 3. Write the ledger: a NEW file /app/work/tracefig/spec/01-main.json, then 02-..., one file per response, at most
    12 records per file. Never overwrite a spec file; a later record with the same `id` replaces the earlier one.
 4. `build`. Every build leaves SVG, PDF, PNG and a complete result.json in /app/output; K4 checks result.json,
@@ -32,22 +32,19 @@ Every command ends with `NEXT:` and the exact next command.
    - `FIGURE` and `LAYOUT` lines: page, smallest text, and a geometry check of overlaps, edges through boxes and label
      collisions. Trust them; no pixel or SVG inspection scripts are needed.
    - View the PNG if you can view images. Correct in a new spec file and `build` again.
-6. Requested edits to your figure: write the corrected records with the same `id` (or `drop`) in a new spec file,
-   each with `why_change`, then `build`. The earlier version is kept in /app/output/versions, result.json
-   lists every change, and NAME-before-after.png shows both. A supplied SVG is changed in place with `svgop`
-   records (`help ops`). An edit request in JSON (relations, terms) is cited like material: `show` lists its rows.
+6. Requested edits to your figure: write corrected records with the same `id` (or `drop`) in a new spec file,
+   each with `why_change`, then `build`. Earlier versions stay in /app/output/versions, result.json lists every
+   change, and NAME-before-after.png shows both. A supplied SVG is changed in place with `svgop` records (`help ops`).
+   An edit request in JSON (relations, terms) is cited like material: `show` lists its rows.
 7. Answer with the status, the files and the open exceptions. After 540 s answer at once: the last build is complete.
 
-Budget plan within 64 requests: read in about 8 to 12 (name several units per `show`), write the ledger in 3 to 6
-files, build, review and correct once or twice, answer. Every `build` prints an estimate (`est ~N/64 requests`) and
-a `BUDGET:` or `NEXT: answer now` line when budget runs low: follow it, and never pipe `build` output through `head`.
-Once a build is complete with no CONFLICT, spend at most one more round on true gaps (NOT IN LEDGER items the workorder
-needs, or CONFLICT), then answer. Do not rebuild to clear `needs_confirmation`, `relation_weakly_supported`, or WARN
-flags: leave them in exceptions. If a later edit breaks a complete build or shrinks text below 6 pt, run `undo` (puts back the spec files of
-the last complete build and rebuilds in one step) instead of reverting by hand. View a reference raster at most once and
-the output PNG at most once; do not crop images. Call `help` at most twice in the whole run. The build output says what
-each flag means and what to do; `help flags` and `help layout` explain the rest, so the scripts' source code never needs
-reading.
+Budget plan (64 requests): read in ~8–12 calls (batch multiple unit IDs in `show`), write the ledger in 3–6 files,
+build, review, correct once or twice, then answer. Follow `BUDGET:` and `NEXT: answer now` from `build`, and never
+pipe `build` through `head`. Once complete with zero CONFLICT, use at most one extra round for real gaps (`NOT IN
+LEDGER` items the workorder needs); leave benign WARN flags (`needs_confirmation`, `relation_weakly_supported`) in
+`exceptions`. If an edit degrades a complete build or shrinks text below 6 pt, run `undo` (restores the last complete
+spec and rebuilds in one step). View a reference raster or output PNG at most once (no cropping). Call `help` at most
+twice (`help flags`, `help layout`, `help symbols`); scripts never need reading.
 
 ## Modes
 
@@ -56,9 +53,9 @@ reading.
 | generate | new figure from the sources | records, then `build` |
 | draw | shapes or an arrangement the engine cannot give | write /app/work/tracefig/draw/NAME.svg by hand (element ids = ledger ids, real `<text>`, width and height in mm), then `adopt NAME.svg` |
 | revise | change the figure of this run | corrected records with the same `id` and `why_change`, then `build` |
-| edit-svg | a starting SVG is supplied | `show --svg FILE`, then `svgop` records (`help ops`), then `build`; never redraw it |
+| edit-svg | a starting SVG is supplied | `show --svg FILE [ID]`, then `svgop` records (`help ops`), then `build`; never redraw it |
 | redraw | only a raster figure is supplied | view it or `show --ocr FILE`, then records and `build` |
-| adapt | another size, language or format | update `page`/`lang` on `fig` (or add a second `fig` with its nodes), then `build` |
+| adapt | another size, language or format | update `page`/`lang` on `fig` (or add a second `fig` with its nodes/groups), then `build` |
 
 ## Records (one JSON object per line)
 
@@ -75,30 +72,28 @@ reading.
 
 `kind` of fig: apparatus, process, flow, route. `layout`: train (rows left to right), bands (stages top to bottom),
 columns. `kind` of edge: material, energy, signal, sequence, dependency, recycle, waste. `status` of req: met,
-partly (both need `by`), not_applicable, blocked (both need `why`). A node may carry `n` (step number), `tag`,
-`count`. More records (`note`, `rel`, `decision`, `field`, `drop`): `help records`. Apparatus and route in one
-figure: two groups of kind `panel`, each with its own `layout` (`help layout`). Inlets and outlets the text names:
-`a_port`/`b_port` (`help symbols`).
+partly (need `by`), not_applicable, blocked (need `why`). Nodes accept `n` (step number), `tag`, `count`, `sym`;
+multi-figure `group` accepts `"fig"` (and auto-inherits from member nodes). For apparatus interfaces named in text,
+set explicit `a_port`/`b_port` (`help symbols`, 22 icons). Apparatus and route in one figure: two `panel` groups,
+each with its own `layout` (`help layout`). Use `decision` records (`what`, `because`, `cond`) to log explicit
+layout or scope trade-offs; more (`note`, `rel`, `field`, `drop`): `help records`.
 
 Evidence: `s` is a unit id from `show`; add `s2` for a second passage. You never type a quotation.
 `ev`: stated (default), supported (add `why`), assumed (not drawn unless `"draw":true` with an `issue`), derived.
-If a label is a translation, put the source's own term in `alias`.
+`alias` is matching-only and NEVER drawn on the figure; put visible parts/instruments in `label` or `param`.
 
 ## Rules
 
-- Draw what the sources state. Labels are the source's own terms. A value is drawn only if its number is in the sources.
-- Completeness: every named part, instrument, machine, port, material, trade name/grade and standard becomes a node,
-  tag or param rather than a generic verb (`NOT IN LEDGER` lists gaps). Never repeat `param` values in `tag` or put raw
-  source IDs (e.g. `C01-P003.s2`) in visible text or notes.
-- IDs N01, N02, ... in order of first mention. Step numbers `n` set reading order; link every numbered sequence with `sequence` edges (B31).
-- Connect every part and input with an `edge` or `rel` (`inside`/`adjacent`) so no box floats isolated (B30). Use integer `count` only (2, 4); put masses/volumes in `param` (B29).
-- Unnumbered inputs (materials, reagents, substrates): one group of their own, an edge from each to the step it enters.
-- One language per figure; keep the source term in `alias` when translating.
-- Layout: prefer 3–6 flat groups/panels on page "double" (`bands` or `train`) for balanced large text; avoid single-node nested sub-groups.
-- Text under 6 pt fails K3: shorten labels, use page "slide", or split the figure.
-- One `req` per deliverable or explicit requirement. Open source gaps become `issue` records, never facts.
-- Keep each thinking turn brief: write one small spec file (<=12 records) immediately without drafting later files in
-  thought, and one tool call per response when writing records; a response that reaches the token limit ends the run.
+- Draw only what sources state using source terms; a value is drawn only if its number occurs in the sources.
+- Cover every named part, instrument, machine, port, material, trade name/grade and standard (`NOT IN LEDGER` flags
+  gaps). Never repeat `param` values in `tag` or put raw source IDs (`C01-P003.s2`) in visible text or notes.
+- Assign IDs `N01, N02, ...` in mention order. Step numbers `n` set reading order; link numbered steps with `sequence` edges (B31).
+- Connect every part/input via `edge` or `rel` (`inside`/`adjacent`) so no box floats (B30). Use integer `count` only (2, 4); put masses/volumes in `param` (B29).
+- Group unnumbered inputs (materials, reagents, substrates) together with edges to their target steps.
+- Keep one language per figure; put the source term in `alias` when translating.
+- Prefer 3–6 flat groups/panels on page `"double"` (`bands` or `train`); avoid single-node nested sub-groups. Text < 6 pt fails K3: shorten labels, use `"slide"`, or split figures.
+- Write one `req` per deliverable or explicit requirement; log source gaps as `issue`, never as facts.
+- Keep reasoning concise: write one small spec file (<=12 records, one tool call per turn) without drafting later files in thought; hitting the token limit ends the run.
 
 ## If things fail
 

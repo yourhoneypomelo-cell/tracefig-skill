@@ -1,26 +1,33 @@
 # TraceFig Failure Catalog
 
-Version 0.1.0. Runtime, semantic, layout, and packaging failure modes, how TraceFig detects them, and the deterministic recovery path.
+Version 0.1.1. Runtime, semantic, layout, edit-mode, export, and packaging failure modes, how TraceFig detects them, and the deterministic recovery path.
 
 | Class | Failure Mode | Detection | Recovery / Action |
 | --- | --- | --- | --- |
-| Source & Input | Missing or unreadable `/input` file or malformed JSON | `start` records `input_unreadable` in `exceptions` | Skip broken file, index remaining inputs, report `blocked` only when no evidence exists |
-| Source & Input | Tabular `.csv`/`.tsv`/`.xlsx` data source | Stdlib `csv` and `zipfile`+XML `.xlsx` readers | Emits citable `data:<stem>#...` units without external dependencies |
-| Grounding | Invented parameter number not in any source | `B04` (`ERROR`) | Value withheld (`_value_withheld`), recorded under `missing_parameter`; never drawn as fact |
+| Source & Input | Missing/unreadable `/input` file, malformed JSON, or broken symlink | `start` catches file/stat errors and records `input_unreadable` in `exceptions` | Skip broken file, index remaining inputs, report `blocked` only when no evidence exists |
+| Source & Input | Scanned or image-only PDF with blank extracted pages | `start` detects zero non-whitespace text across PDF pages (`input_unreadable`) | Render pages via `show --pdf-page FILE N` or inspect with `show --ocr FILE`; never fabricate unread text |
+| Source & Input | Tabular `.csv`/`.tsv`/`.xlsx` or general `.yaml` source | Stdlib `csv`, `zipfile`+XML `.xlsx` (skipping `<rPh>`), and text `.yaml` readers | Emits citable `data:<stem>#...` / text units without third-party dependencies |
+| Grounding | Invented parameter number in `param` or `svgop set_text` | `B04` (`ERROR`), checked against source corpus (+ original SVG for `svgop`) | Value withheld (`_value_withheld`) or edit rejected; recorded under `missing_parameter`, never drawn as fact |
+| Grounding | Scientific notation (`10^-n`, `5 × 10^4`, `1.5 × 10⁻³`) splitting, spaced formulas (`CO 2`), or short IDs (`C-1`, `DO`) | Normalized in `numbers_in`, `^`-invariant `squeeze`, `norm`, and `key_words` | Prevents false `B04`/`B03`/`B21` flags while keeping physical dimensions (`10×100 mm`) intact and guarding `OverflowError` |
 | Grounding | Parameter attached to wrong part | `B19` (`CONFLICT`), blocks `K6` | Move `param` to correct `of` owner, or provide reasoned `ack` |
-| Grounding | Reversed flow arrow vs. source sentence | `B09` (`CONFLICT`), blocks `K6` | Reverse `a`/`b`, or provide reasoned `ack` |
-| Grounding | Wrong named port on apparatus symbol | `B22` (`CONFLICT` / `WARN`) | Correct `a_port`/`b_port` per `help symbols` |
+| Grounding | Reversed flow arrow vs. source sentence (active or passive voice) | `B09` (`CONFLICT`), blocks `K6`; skips negated clauses | Reverse `a`/`b`, or provide reasoned `ack` |
+| Grounding | Wrong, conflicting, or wrong-direction named port on apparatus symbol | `B22` (`CONFLICT` on `port_direction`/`port_conflict`, `WARN` on `port_unknown`/`port_reused`) | Correct `a_port`/`b_port` per `help symbols` (column `top`/`bottom` allow both `in`/`out`) |
 | Topology | Mass/unit placed in `count` (e.g. `0.5 g`) | `B29` (`CONFLICT`), blocks `K6` | Bogus `x0.5 g` suppressed; move quantity to `param` and clear `count` |
 | Topology | Isolated floating node in connected figure | `B30` (`CONFLICT`), blocks `K6` | Connect via `edge` or spatial `rel`, or `ack` with reason if standalone |
 | Topology | Numbered route steps with zero arrows | `B31` (`CONFLICT`), blocks `K6` | Add `sequence` edges between steps, or `ack` with reason |
-| Topology | Sequence edge running backward in step number | `B26` (`CONFLICT`), blocks `K6` | Renumber, reverse, or mark `recycle` with stop condition (`B12`) |
-| Layout | Arrow crossing node box or group title/badge | `layout_issues["crossings"]`, `title_crossings` | Obstacle-aware router avoids all boxes, group titles, and badges before fallback |
-| Layout | Text shrunk below 6.0 pt (`canvas_overflow`) | `K3` (`text_too_small`) + `overflow_axis` | Engine tries alternate orientations, `slide` width, A4 height; advises height vs. width fix or `undo` |
+| Topology | Sequence edge running backward in step number | `B26` (`CONFLICT`, naming both node IDs/labels and step numbers), blocks `K6` | Backward `sequence` edges cannot be silenced with `ack`: fix direction/numbers or mark `recycle` (`B12`) |
+| Multi-Figure | Non-ASCII figure name collision or dropped `group`/`edge`/`note` missing `"fig"` | `safe_name` fallback to `fig.id` + deduplication; `Ledger.members` auto-inheritance; real `in_svg` & per-fig `I3` | Prevents Figure 2 from overwriting Figure 1 or dropping stage frames; keeps `K1`/`K2`/`I3` truthful per figure |
+| Layout | Arrow crossing node box or group title/badge | `I12` (`crossings`, `title_crossings`, `overlaps`, `along`, `label_edges`, `frame_hugs`, `bad_entries`) | Obstacle-aware router avoids all boxes, group titles, and badges before fallback |
+| Layout | Ubuntu `DejaVu Sans` bold/math text overflow in badges or cards | Reordered Arial-metric / `Noto Sans CJK SC` font stack ahead of `DejaVu Sans`; Latin-only bold metric factor & math char widths | Eliminates badge/card clipping on minimal Linux containers without shrinking CJK text |
+| Layout | Text shrunk below `6.0 pt` (`canvas_overflow`) or narrow-page legend squeeze | `K3` (`text_too_small`) + `overflow_axis`; automatic 2-row legend wrap on narrow pages | Engine tries alternate orientations, `slide` width, A4 height; advises height vs. width fix or `undo` |
 | Layout | Later edit degrades earlier complete figure | Snapshot comparator (`UNDO:` alert) | Run `tracefig.py undo` to restore last complete build spec files and rebuild in one step |
-| Edit Mode | Supplied SVG edited by redraw instead of patch | Mode detection (`supplied_svg`) + `K1` patch check | Use `svgop` with compare-and-swap `old`; atomic rollback on `B25`, untouched bytes verified identical |
-| Export | Headless Chromium fails as `root` in container | Browser worker + `CHROME_FLAGS` | Launches with `--no-sandbox --disable-setuid-sandbox --disable-dev-shm-usage`; falls back to `chrome` / `fitz_svg` |
-| Export | Export hangs or exceeds bash 60 s timeout | Monotonic 40 s deadline + process-group `SIGKILL` | Keeps prior complete generation intact, caches finished exports, next `build` resumes |
-| Export | `pdftotext -layout` interleaves multi-line labels without PyMuPDF | `no-pymupdf` Linux matrix test | Uses `pdftotext -raw` (content-stream order) plus `pdffonts` for `I2` |
-| Export | Missing CJK font causes tofu glyphs | Browser canvas `GLYPH_TEST` + `K3` | Keeps UTF-8 SVG text intact, reports `font_missing`, honest `partial` status |
+| Edit Mode | Supplied SVG edited by redraw instead of in-place patch | Mode detection (`supplied_svg`) + `K1` patch proof | Use `svgop` with compare-and-swap `old`; atomic rollback on `B25`, untouched bytes verified identical |
+| Edit Mode | Inline CSS `style="..."` overrides XML attrs or causes double arrowheads | `patch_svg` patches CSS properties inside `style`; `old` and arrowhead-loss guard inspect both attrs and `style` | Prevents visual no-ops and double-headed arrows on Inkscape/matplotlib/BioRender SVGs |
+| Edit Mode | `svgop` raw XML entity double-escaping (`&#176;` -> `&amp;#176;`) or multi-`<tspan>` text corruption | `patch_svg` rejects raw numeric entities and multi-`<tspan>` parent `set_text` with `B25` | Write literal Unicode (`°`, `µ`) and target the specific `<tspan>` ID; file stays untouched on error |
+| Edit Mode | Duplicate `<defs>` IDs or `<style>` leakage in before/after sheet | `before_after_svg` scopes left/right IDs & selectors with `baL-`/`baR-` | Keeps Before and After panels visually isolated in one combined vector sheet |
+| Export | PyMuPDF (`fitz_svg`) drops `<polygon>` closing edge or falls back to Times-Roman serif | All 22 icons & `decision` diamonds use closed `<path ... Z/>`; `fitz_svg` injects `font-family="sans-serif"` on `<text>` | Clean closed icons and sans-serif labels even in no-browser containers |
+| Export | Headless Chromium fails as `root`, hangs, or caches failed PDF/PNG | Container-safe `CHROME_FLAGS`, 40 s monotonic deadline + process-group `SIGKILL`, cache only after `K2`/`K3` pass | Falls back cleanly (`pw` -> `chrome` -> `fitz_svg` -> `rsvg`/`inkscape`), never poisons cache or mixes generations |
+| Export | `pdftotext -layout` interleaves columns or multi-line labels without PyMuPDF | Default reading order for PDF text intake; `pdftotext -raw` + `pdffonts` for `K2`/`I2` | Accurate text extraction and embedded-font reporting without PyMuPDF |
+| Export | Missing CJK font causes tofu glyphs | Browser canvas 6-character CJK ideograph (`\u4e00`–`\u9fff`) `GLYPH_TEST` + `K3` + `I2` | Keeps UTF-8 SVG text intact, reports `font_missing`, honest `partial` status |
 | Budget | Model approaches 64-request or 900 s limit | `est ~N/64 requests`, `BUDGET:` at 36/44 req, 540 s | Prints top `BUDGET:` alert and `NEXT: answer now` (or `undo` if degraded) |
 | Crash | Unhandled exception inside `tracefig.py` | Top-level `crash()` handler | Writes crash log, updates `result.json` with `run_failure`, exits 0 with `NEXT:` fallback pointer |
