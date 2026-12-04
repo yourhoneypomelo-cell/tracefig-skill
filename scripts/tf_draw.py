@@ -1,0 +1,2829 @@
+# -*- coding: utf-8 -*-
+"""TraceFig engine: sizes, two-level layered layout, orthogonal routing and the layered SVG writer.
+
+The same ledger always gives the same bytes. Standard library only. Python 3.8 syntax.
+"""
+import math
+import os
+import re
+from xml.sax.saxutils import escape, quoteattr
+
+import tf_core
+
+PX_PER_MM = 96.0 / 25.4
+PX_PER_PT = 96.0 / 72.0
+
+DEFAULT_STYLE = {
+    "pages": {"single": 85, "double": 180, "slide": 254},
+    "max_height_mm": 240,
+    "margin_mm": 4,
+    "font_pt": {"label": 8, "param": 7, "edge": 7, "group": 8, "title": 10, "legend": 8.5, "min": 6.5},
+    "font_family": "Arial, Helvetica, 'Liberation Sans', 'DejaVu Sans', 'Noto Sans CJK SC', 'Source Han Sans SC', "
+                   "'WenQuanYi Micro Hei', 'Microsoft YaHei', 'SimHei', sans-serif",
+    "text": "#0f172a",
+    "param_text": "#334155",
+    "node": {"fill": "#ffffff", "stroke": "#475569", "width": 1.05},
+    "group": {"fill": "#f8fafc", "stroke": "#cbd5e1", "width": 0.9},
+    "edges": {
+        "material": {"stroke": "#0f172a", "dash": "", "width": 1.65, "label": "material flow"},
+        "energy": {"stroke": "#c2410c", "dash": "6 3", "width": 1.15, "label": "energy"},
+        "signal": {"stroke": "#1d4ed8", "dash": "2 3", "width": 1.05, "label": "signal / control"},
+        "sequence": {"stroke": "#64748b", "dash": "", "width": 0.95, "label": "sequence"},
+        "dependency": {"stroke": "#6b7280", "dash": "5 2 1 2", "width": 1.0, "label": "dependency"},
+        "recycle": {"stroke": "#047857", "dash": "8 3", "width": 1.2, "label": "recycle"},
+        "waste": {"stroke": "#7c2d12", "dash": "1.5 3", "width": 1.15, "label": "waste / outlet"},
+    },
+    "assumed": {"dash": "3 3", "label": "assumed, to be confirmed"},
+    "legend_zh": {"material": u"\u7269\u6599\u6d41", "energy": u"\u80fd\u91cf", "signal": u"\u4fe1\u53f7/\u63a7\u5236",
+                  "sequence": u"\u987a\u5e8f", "dependency": u"\u4f9d\u8d56", "recycle": u"\u5faa\u73af",
+                  "waste": u"\u5e9f\u6599/\u6392\u51fa", "assumed": u"\u5047\u5b9a\uff0c\u5f85\u786e\u8ba4"},
+}
+
+GAP_LAYER = 44.0
+GAP_ITEM = 22.0
+PAD_X = 8.5
+PAD_Y = 6.5
+GROUP_PAD = 14.5
+CHILD_PAD = 10.5
+GROUP_BAND = 23.5
+MAX_LABEL_W = 152.0
+MIN_ENTRY_STUB = 13.0
+
+
+# ----------------------------------------------------------------------------------------------- symbols
+
+ICON_W = 24.0
+ICON_NAMES = tf_core.SYMBOL_NAMES
+
+
+def icon_for(node, apparatus):
+    return tf_core.symbol_of(node, apparatus)
+
+
+def icon_svg(kind, x, y, size, stroke, width):
+    """A pictogram in a size x size box at (x, y): plain primitives, no text."""
+    k = size / 20.0
+
+    def p(px, py):
+        return "%s,%s" % (fmt(x + px * k), fmt(y + py * k))
+
+    s = 'fill="none" stroke="%s" stroke-width="%s" stroke-linejoin="round"' % (stroke, fmt(width))
+    f = 'fill="#ffffff" stroke="%s" stroke-width="%s"' % (stroke, fmt(width))
+    shapes = {
+        "vessel": ['<rect x="%s" y="%s" width="%s" height="%s" rx="%s" %s/>' % (fmt(x + 4 * k), fmt(y + 2 * k), fmt(12 * k), fmt(16 * k), fmt(4 * k), f),
+                   '<polyline points="%s %s" %s/>' % (p(4.5, 8), p(15.5, 8), s)],
+        "column": ['<rect x="%s" y="%s" width="%s" height="%s" rx="%s" %s/>' % (fmt(x + 6 * k), fmt(y + 1 * k), fmt(8 * k), fmt(18 * k), fmt(2 * k), f)]
+                  + ['<polyline points="%s %s" %s/>' % (p(6, v), p(14, v), s) for v in (6, 10, 14)],
+        "pump": ['<circle cx="%s" cy="%s" r="%s" %s/>' % (fmt(x + 10 * k), fmt(y + 10 * k), fmt(7.5 * k), f),
+                 '<polygon points="%s %s %s" %s/>' % (p(7, 5.5), p(7, 14.5), p(15, 10), s)],
+        "valve": ['<polygon points="%s %s %s" %s/>' % (p(3, 5), p(3, 15), p(10, 10), f),
+                  '<polygon points="%s %s %s" %s/>' % (p(17, 5), p(17, 15), p(10, 10), f)],
+        "exchanger": ['<circle cx="%s" cy="%s" r="%s" %s/>' % (fmt(x + 10 * k), fmt(y + 10 * k), fmt(8 * k), f),
+                      '<polyline points="%s %s %s %s %s %s" %s/>' % (p(3, 10), p(6, 6), p(9, 14), p(12, 6), p(15, 14), p(17, 10), s)],
+        "tank": ['<rect x="%s" y="%s" width="%s" height="%s" %s/>' % (fmt(x + 3 * k), fmt(y + 5 * k), fmt(14 * k), fmt(13 * k), f),
+                 '<ellipse cx="%s" cy="%s" rx="%s" ry="%s" %s/>' % (fmt(x + 10 * k), fmt(y + 5 * k), fmt(7 * k), fmt(2.2 * k), f)],
+        "cylinder": ['<rect x="%s" y="%s" width="%s" height="%s" rx="%s" %s/>' % (fmt(x + 6 * k), fmt(y + 4 * k), fmt(8 * k), fmt(15 * k), fmt(3 * k), f),
+                     '<rect x="%s" y="%s" width="%s" height="%s" %s/>' % (fmt(x + 8.5 * k), fmt(y + 1 * k), fmt(3 * k), fmt(3 * k), f)],
+        "furnace": ['<rect x="%s" y="%s" width="%s" height="%s" %s/>' % (fmt(x + 2 * k), fmt(y + 4 * k), fmt(16 * k), fmt(13 * k), f),
+                    '<polyline points="%s %s %s %s %s %s %s" %s/>' % (p(4, 13), p(6, 10), p(8, 13), p(10, 10), p(12, 13), p(14, 10), p(16, 13), s)],
+        "analyzer": ['<rect x="%s" y="%s" width="%s" height="%s" rx="%s" %s/>' % (fmt(x + 2 * k), fmt(y + 3 * k), fmt(16 * k), fmt(12 * k), fmt(1.5 * k), f),
+                     '<polyline points="%s %s %s %s %s" %s/>' % (p(4, 12), p(7, 12), p(9, 6), p(11, 12), p(16, 12), s),
+                     '<polyline points="%s %s" %s/>' % (p(6, 17.5), p(14, 17.5), s)],
+        "controller": ['<rect x="%s" y="%s" width="%s" height="%s" rx="%s" %s/>' % (fmt(x + 2 * k), fmt(y + 3 * k), fmt(16 * k), fmt(10 * k), fmt(1.5 * k), f),
+                       '<polyline points="%s %s" %s/>' % (p(10, 13), p(10, 16), s), '<polyline points="%s %s" %s/>' % (p(6, 17), p(14, 17), s),
+                       '<polyline points="%s %s %s %s" %s/>' % (p(5, 10), p(8, 7), p(11, 9), p(15, 6), s)],
+        "sensor": ['<circle cx="%s" cy="%s" r="%s" %s/>' % (fmt(x + 10 * k), fmt(y + 6 * k), fmt(4 * k), f),
+                   '<polyline points="%s %s" %s/>' % (p(10, 10), p(10, 18.5), s)],
+        "filter": ['<polygon points="%s %s %s %s %s %s" %s/>' % (p(3, 4), p(17, 4), p(11.5, 12), p(11.5, 17), p(8.5, 17), p(8.5, 12), f),
+                   '<polyline points="%s %s" %s/>' % (p(5, 7), p(15, 7), s)],
+        "mixer": ['<rect x="%s" y="%s" width="%s" height="%s" rx="%s" %s/>' % (fmt(x + 3 * k), fmt(y + 5 * k), fmt(14 * k), fmt(13 * k), fmt(2 * k), f),
+                  '<polyline points="%s %s" %s/>' % (p(10, 1), p(10, 14), s),
+                  '<polyline points="%s %s %s" %s/>' % (p(6, 12), p(10, 14), p(14, 12), s)],
+        "syringe": ['<rect x="%s" y="%s" width="%s" height="%s" %s/>' % (fmt(x + 3 * k), fmt(y + 7 * k), fmt(11 * k), fmt(6 * k), f),
+                    '<polyline points="%s %s" %s/>' % (p(14, 10), p(18.5, 10), s),
+                    '<polyline points="%s %s" %s/>' % (p(0.5, 10), p(3, 10), s), '<polyline points="%s %s" %s/>' % (p(0.5, 7.5), p(0.5, 12.5), s)],
+    }
+    return '<g class="icon" data-icon="%s">%s</g>' % (kind, "".join(shapes.get(kind, [])))
+
+
+def style_of(paths):
+    style = dict(DEFAULT_STYLE)
+    loaded = tf_core.resource(paths, "styles.json", {}) or {}
+    for key, value in loaded.items():
+        if isinstance(value, dict) and isinstance(style.get(key), dict):
+            merged = dict(style[key])
+            merged.update(value)
+            style[key] = merged
+        else:
+            style[key] = value
+    return style
+
+
+# ----------------------------------------------------------------------------------------------- text metrics
+
+def char_width(ch):
+    code = ord(ch)
+    if code >= 0x2e80:
+        return 1.0
+    if ch in "il.,;:'|!()[]{}/ ":
+        return 0.3
+    if ch in "mwMW@%":
+        return 0.9
+    if ch.isupper():
+        return 0.7
+    if ch.isdigit():
+        return 0.58
+    if ch in "frtj-":
+        return 0.36
+    return 0.54
+
+
+def text_width(text, font_px):
+    return sum(char_width(c) for c in text) * font_px * 1.04
+
+
+def wrap(text, font_px, max_width):
+    """Break a label into lines no wider than max_width; CJK text may break at any character."""
+    text = re.sub(r"\s+", " ", str(text)).strip()
+    if text_width(text, font_px) <= max_width:
+        return [text]
+    tokens = re.findall(u"[\u2e80-\uffff]|[^\\s\u2e80-\uffff]+\\s*", text)
+    lines, current = [], ""
+    for token in tokens:
+        if current and text_width((current + token).rstrip(), font_px) > max_width:
+            lines.append(current.rstrip())
+            current = token
+        else:
+            current += token
+    if current.strip():
+        lines.append(current.rstrip())
+    return lines[:4] if len(lines) > 4 else lines
+
+
+# ----------------------------------------------------------------------------------------------- layered layout
+
+ROW_GAP = 42.0
+
+
+def reaches(out, source, target):
+    """Whether target can be reached from source along the links."""
+    seen, stack = set(), [source]
+    while stack:
+        node = stack.pop()
+        if node == target:
+            return True
+        if node in seen:
+            continue
+        seen.add(node)
+        stack.extend(out.get(node, []))
+    return False
+
+
+def layered(ids, links, sizes, direction, gap_layer=GAP_LAYER, gap_item=GAP_ITEM, max_per_layer=6, wrap=None, label_w=None,
+            hint=None, attach=None, spread_loose=False, ext_linked=None, row_gap=ROW_GAP, gap_scale=1.0):
+    """Layered placement of boxes. ids: declared order. links: (u, v) pairs inside ids. sizes: id -> (w, h).
+    direction 'LR' or 'TB'. wrap: longest run along the flow before the layers continue in a new row (or
+    column); label_w: (u, v) -> width of the edge label, which widens the gap between two neighbouring layers.
+    hint: id -> step number; numbered boxes keep their number order even where no link says so.
+    attach: id -> id of the box it feeds; the box shares that box's layer and stands just before it.
+    spread_loose: up to three boxes without a link get layers of their own ahead of the flow, so lines from
+    outside reach them without passing the linked boxes (inside a group).
+    Returns (positions id -> (x, y), (width, height), layer id -> index)."""
+    sides = dict((a, v[1] if isinstance(v, tuple) else "before") for a, v in (attach or {}).items())
+    attach = dict((a, v[0] if isinstance(v, tuple) else v) for a, v in (attach or {}).items())
+    attach = dict((a, t) for a, t in attach.items() if a in ids and t in ids and a != t)
+    index = dict((v, i) for i, v in enumerate(ids))
+    out = dict((v, []) for v in ids)
+    for u, v in links:
+        if u in out and v in out and u != v and v not in out[u] and u not in attach:
+            out[u].append(v)
+    numbered = sorted((n, index[v], v) for v, n in (hint or {}).items() if v in out and v not in attach)
+    parents, children = dict((v, set()) for v in ids), dict((v, set()) for v in ids)
+    for u, v in links:
+        if u in parents and v in parents and u != v:
+            parents[v].add(u)
+            children[u].add(v)
+    for (n1, i1, first), (n2, i2, second) in zip(numbered, numbered[1:]):
+        if parents[first] and parents[first] == parents[second] and not reaches(out, first, second) and not reaches(out, second, first):
+            continue                       # parallel branches from the same parent share a layer (D49)
+        if n2 > n1 and second not in out[first] and not reaches(out, second, first):
+            out[first].append(second)      # reading order: a later step never stands before an earlier one
+    # back edges by depth-first search in declared order
+    color = dict((v, 0) for v in ids)
+    back = set()
+    for root in ids:
+        if color[root]:
+            continue
+        stack = [(root, iter(sorted(out[root], key=index.get)))]
+        color[root] = 1
+        while stack:
+            node, children = stack[-1]
+            advanced = False
+            for child in children:
+                if color[child] == 0:
+                    color[child] = 1
+                    stack.append((child, iter(sorted(out[child], key=index.get))))
+                    advanced = True
+                    break
+                if color[child] == 1:
+                    back.add((node, child))
+            if not advanced:
+                color[node] = 2
+                stack.pop()
+    forward = [(u, v) for u in ids for v in out[u] if (u, v) not in back and not (hint and u in hint and v in hint and hint[u] > hint[v])]
+    preds = dict((v, []) for v in ids)
+    succs = dict((v, []) for v in ids)
+    for u, v in forward:
+        preds[v].append(u)
+        succs[u].append(v)
+    layer = {}
+    pending = dict((v, len(preds[v])) for v in ids)
+    queue = [v for v in ids if pending[v] == 0]
+    while queue:
+        node = queue.pop(0)
+        layer[node] = max([layer[p] + 1 for p in preds[node]] or [0])
+        for child in sorted(succs[node], key=index.get):
+            pending[child] -= 1
+            if pending[child] == 0:
+                queue.append(child)
+    for v in ids:
+        layer.setdefault(v, 0)
+    # Enforce monotonic layer order for consecutive numbered steps so a later step never precedes an earlier one (D49)
+    for _ in range(len(ids) + 2):
+        bumped = False
+        for (n1, _, first), (n2, _, second) in zip(numbered, numbered[1:]):
+            if n2 > n1 and layer.get(second, 0) < layer.get(first, 0):
+                layer[second] = layer[first]
+                bumped = True
+        for u, v in forward:
+            if layer[v] <= layer[u]:
+                layer[v] = layer[u] + 1
+                bumped = True
+        if not bumped:
+            break
+    for a, t in attach.items():
+        layer[a] = layer[t]
+    linked = set(u for u, v in forward) | set(v for u, v in forward)
+    loose = [v for v in ids if v not in linked and v not in attach]
+    ext_loose = [v for v in loose if ext_linked is None or v in ext_linked]
+    dead_loose = [v for v in loose if v not in ext_loose]
+    if len(loose) == len(ids) and len(ids) > max_per_layer:      # nothing is connected: a compact grid
+        columns = int(math.ceil(math.sqrt(len(ids))))
+        rows = max(1, int(math.ceil(len(ids) / float(columns))))
+        for number, v in enumerate(ids):
+            layer[v] = number // columns if direction == "TB" else number // rows
+    elif spread_loose and 0 < len(ext_loose) <= 3 and len(ext_loose) < len(ids):
+        for v in ids:
+            if v not in ext_loose:
+                layer[v] += len(ext_loose)
+        for number, v in enumerate(ext_loose):
+            layer[v] = number
+    if dead_loose and len(dead_loose) < len(ids):
+        # genuinely isolated nodes sit after the connected flow, never ahead of the entry feed
+        max_conn = max([layer[v] for v in ids if v not in dead_loose] or [0])
+        for v in dead_loose:
+            layer[v] = max_conn + 1
+    layers = {}
+    for v in ids:
+        layers.setdefault(layer[v], []).append(v)
+    order = sorted(layers)
+    for key in order:
+        layers[key].sort(key=index.get)
+    # barycenter ordering
+    neighbours = dict((v, preds[v] + succs[v]) for v in ids)
+    for sweep in range(4):
+        sequence = order if sweep % 2 == 0 else list(reversed(order))
+        rank = dict((v, i) for key in order for i, v in enumerate(layers[key]))
+        for key in sequence:
+            def bary(v):
+                near = [rank[n] for n in neighbours[v] if layer[n] != key]
+                return (sum(near) / float(len(near)) if near else rank[v], (hint or {}).get(v, float("inf")), index[v])
+            layers[key].sort(key=bary)
+            for i, v in enumerate(layers[key]):
+                rank[v] = i
+    if hint:
+        # Keep numbered steps inside one layer in strict step-number order (top-to-bottom / left-to-right, D49)
+        for key in order:
+            slots = [i for i, v in enumerate(layers[key]) if v in hint]
+            if len(slots) >= 2:
+                ordered_num = sorted((layers[key][i] for i in slots), key=lambda v: (hint[v], index[v]))
+                for slot, v in zip(slots, ordered_num):
+                    layers[key][slot] = v
+    for key in order:                     # an attached box stands just before, or just after, the box it feeds
+        for a, t in attach.items():
+            if a in layers[key] and t in layers[key]:
+                layers[key].remove(a)
+                layers[key].insert(layers[key].index(t) + (1 if sides.get(a) == "after" else 0), a)
+    # coordinates: layers follow the flow; a run that would pass the wrap length continues in a new row
+    main = 0 if direction == "LR" else 1          # index of the size along the flow
+    cross = 1 - main
+    positions = {}
+    gap_after = {}
+    for (u, v), width in (label_w or {}).items():
+        if u in layer and v in layer and abs(layer[u] - layer[v]) == 1:
+            key = min(layer[u], layer[v])
+            if direction == "LR":
+                gap_after[key] = max(gap_after.get(key, gap_layer), min(width + 52.0, max(width + 30.0, 64.0)) * gap_scale)
+            else:
+                gap_after[key] = max(gap_after.get(key, gap_layer), 46.0 * gap_scale)
+    # Widen inter-layer corridors proportionally when >=3 edges fan across the same gap (D50)
+    for key in order[:-1]:
+        cross_cnt = sum(1 for u, v in forward if layer[u] <= key < layer[v])
+        if cross_cnt >= 3:
+            if direction == "LR":
+                gap_after[key] = max(gap_after.get(key, gap_layer), min(124.0, 44.0 + cross_cnt * 14.0) * gap_scale)
+            else:
+                gap_after[key] = max(gap_after.get(key, gap_layer), min(88.0, 38.0 + cross_cnt * 10.0) * gap_scale)
+    link_set = set(links)
+
+    def _pair_item_gap(u, v):
+        """Widen intra-layer gap between adjacent siblings joined by direct/labeled edges (D54)."""
+        has_uv, has_vu = (u, v) in link_set, (v, u) in link_set
+        w_uv = (label_w or {}).get((u, v), 0.0)
+        w_vu = (label_w or {}).get((v, u), 0.0)
+        lbl_cnt = (1 if w_uv > 0 else 0) + (1 if w_vu > 0 else 0)
+        if not (has_uv or has_vu or lbl_cnt):
+            return gap_item
+        if cross == 1:
+            if lbl_cnt >= 2:
+                return max(gap_item, 52.0 * gap_scale)
+            if lbl_cnt == 1:
+                return max(gap_item, 40.0 * gap_scale)
+            return max(gap_item, 28.0 * gap_scale)
+        max_w = max(w_uv, w_vu)
+        if max_w > 0:
+            return max(gap_item, min(max_w + 38.0, 112.0) * gap_scale)
+        return max(gap_item, 32.0 * gap_scale)
+
+    rows, current, used = [], [], 0.0
+    for key in order:
+        items_k = layers[key]
+        thickness = max(sizes[v][main] for v in items_k)
+        length = sum(sizes[v][cross] for v in items_k) + sum(
+            _pair_item_gap(items_k[idx], items_k[idx + 1]) for idx in range(len(items_k) - 1)
+        )
+        if wrap and current and used + thickness > wrap:
+            rows.append(current)
+            current, used = [], 0.0
+        current.append((key, used, thickness, length))
+        used += thickness + gap_after.get(key, gap_layer)
+    if current:
+        rows.append(current)
+    total_main = 0.0
+    cross_offset = 0.0
+    for row in rows:
+        row_main = row[-1][1] + row[-1][2]
+        row_cross = max(span[3] for span in row)
+        total_main = max(total_main, row_main)
+        for key, start, thickness, length in row:
+            items_k = layers[key]
+            cursor = cross_offset + (row_cross - length) / 2.0
+            for idx, v in enumerate(items_k):
+                along = start + (thickness - sizes[v][main]) / 2.0
+                positions[v] = (along, cursor) if main == 0 else (cursor, along)
+                if idx + 1 < len(items_k):
+                    cursor += sizes[v][cross] + _pair_item_gap(v, items_k[idx + 1])
+        cross_offset += row_cross + row_gap
+    total_cross = cross_offset - row_gap if rows else 0.0
+    size = (total_main, total_cross) if main == 0 else (total_cross, total_main)
+    return positions, size, layer
+
+
+# ----------------------------------------------------------------------------------------------- geometry helpers
+
+def seg_hits(p, q, box, pad=3.0):
+    """Whether an axis-parallel segment crosses a box (x, y, w, h)."""
+    px, py = p
+    qx, qy = q
+    if px <= qx:
+        x0, x1 = px, qx
+    else:
+        x0, x1 = qx, px
+    if x1 < box[0] - pad or x0 > box[0] + box[2] + pad:
+        return False
+    if py <= qy:
+        y0, y1 = py, qy
+    else:
+        y0, y1 = qy, py
+    return not (y1 < box[1] - pad or y0 > box[1] + box[3] + pad)
+
+
+def seg_along(p, q, r, s, tol=3.0):
+    """Whether two axis-parallel segments run along each other on the same line for more than a few pixels."""
+    px, py = p
+    qx, qy = q
+    rx, ry = r
+    sx, sy = s
+    if abs(py - qy) < 0.5:
+        if abs(ry - sy) < 0.5 and abs(py - ry) < tol:
+            p0, p1 = (px, qx) if px <= qx else (qx, px)
+            r0, r1 = (rx, sx) if rx <= sx else (sx, rx)
+            if (p1 if p1 < r1 else r1) - (p0 if p0 > r0 else r0) > 4.0:
+                return True
+    if abs(px - qx) < 0.5:
+        if abs(rx - sx) < 0.5 and abs(px - rx) < tol:
+            p0, p1 = (py, qy) if py <= qy else (qy, py)
+            r0, r1 = (ry, sy) if ry <= sy else (sy, ry)
+            if (p1 if p1 < r1 else r1) - (p0 if p0 > r0 else r0) > 4.0:
+                return True
+    return False
+
+
+def seg_cross(p, q, r, s, margin=1.5):
+    """Whether two perpendicular axis-parallel segments cross strictly in their interiors."""
+    p_h = abs(p[1] - q[1]) < 0.5
+    r_h = abs(r[1] - s[1]) < 0.5
+    if p_h == r_h:
+        return False
+    h0, h1, v0, v1 = (p, q, r, s) if p_h else (r, s, p, q)
+    hx0, hx1 = sorted((h0[0], h1[0]))
+    vy0, vy1 = sorted((v0[1], v1[1]))
+    vx, hy = v0[0], h0[1]
+    return hx0 + margin < vx < hx1 - margin and vy0 + margin < hy < vy1 - margin
+
+
+def path_crossings(points, drawn):
+    """How many already-drawn segments properly intersect this polyline."""
+    count = 0
+    for i in range(len(points) - 1):
+        p, q = points[i], points[i + 1]
+        for r, s in drawn:
+            if seg_cross(p, q, r, s):
+                count += 1
+    return count
+
+
+def path_len(points):
+    return sum(abs(points[i + 1][0] - points[i][0]) + abs(points[i + 1][1] - points[i][1]) for i in range(len(points) - 1))
+
+
+def bends_too_close(points, drawn, min_gap=6.0):
+    """Whether any interior bend corner of points sits too close (< min_gap) to an unrelated already-drawn segment."""
+    if not drawn or len(points) < 3:
+        return False
+    p0x, p0y = points[0]
+    pex, pey = points[-1]
+    for px, py in points[1:-1]:
+        for (rx, ry), (sx, sy) in drawn:
+            if (px < (rx if rx < sx else sx) - min_gap or px > (rx if rx > sx else sx) + min_gap or
+                    py < (ry if ry < sy else sy) - min_gap or py > (ry if ry > sy else sy) + min_gap):
+                continue
+            if (abs(rx - p0x) + abs(ry - p0y) < 0.7 or abs(sx - p0x) + abs(sy - p0y) < 0.7 or
+                    abs(rx - pex) + abs(ry - pey) < 0.7 or abs(sx - pex) + abs(sy - pey) < 0.7):
+                continue
+            if pt_to_seg_dist((px, py), (rx, ry), (sx, sy)) < min_gap:
+                return True
+    return False
+
+
+def path_hits(points, boxes, skip, along=(), frames=(), along_tol=6.5):
+    """Whether a route crosses a box not in skip, runs too close along an existing line, kisses a bend, or hugs a group border."""
+    n = len(points) - 1
+    if n <= 0:
+        return False
+    # Fast inline obstacle check (avoids per-segment str.endswith and sorted overhead)
+    for key, box in boxes.items():
+        if key in skip:
+            continue
+        pad = 2.5 if (isinstance(key, str) and (key.endswith("-title") or key.endswith("-badge"))) else 3.5
+        bx0 = box[0] - pad
+        bx1 = box[0] + box[2] + pad
+        by0 = box[1] - pad
+        by1 = box[1] + box[3] + pad
+        for i in range(n):
+            px, py = points[i]
+            qx, qy = points[i + 1]
+            if (qx if px < qx else px) >= bx0 and (px if px < qx else qx) <= bx1 and (qy if py < qy else py) >= by0 and (py if py < qy else qy) <= by1:
+                return True
+    if along:
+        for i in range(n):
+            p = points[i]
+            q = points[i + 1]
+            px, py = p
+            qx, qy = q
+            horiz = abs(py - qy) < 0.5
+            vert = abs(px - qx) < 0.5
+            if horiz:
+                p0, p1 = (px, qx) if px <= qx else (qx, px)
+                for (rx, ry), (sx, sy) in along:
+                    if abs(ry - sy) < 0.5 and abs(py - ry) < along_tol:
+                        r0, r1 = (rx, sx) if rx <= sx else (sx, rx)
+                        if (p1 if p1 < r1 else r1) - (p0 if p0 > r0 else r0) > 4.0:
+                            return True
+            if vert:
+                p0, p1 = (py, qy) if py <= qy else (qy, py)
+                for (rx, ry), (sx, sy) in along:
+                    if abs(rx - sx) < 0.5 and abs(px - rx) < along_tol:
+                        r0, r1 = (ry, sy) if ry <= sy else (sy, ry)
+                        if (p1 if p1 < r1 else r1) - (p0 if p0 > r0 else r0) > 4.0:
+                            return True
+    if frames:
+        for i in range(n):
+            px, py = points[i]
+            qx, qy = points[i + 1]
+            if abs(py - qy) < 0.5:
+                p0, p1 = (px, qx) if px <= qx else (qx, px)
+                for (rx, ry), (sx, sy) in frames:
+                    if abs(ry - sy) < 0.5 and abs(py - ry) < 6.0:
+                        r0, r1 = (rx, sx) if rx <= sx else (sx, rx)
+                        if (p1 if p1 < r1 else r1) - (p0 if p0 > r0 else r0) > 4.0:
+                            return True
+            if abs(px - qx) < 0.5:
+                p0, p1 = (py, qy) if py <= qy else (qy, py)
+                for (rx, ry), (sx, sy) in frames:
+                    if abs(rx - sx) < 0.5 and abs(px - rx) < 6.0:
+                        r0, r1 = (ry, sy) if ry <= sy else (sy, ry)
+                        if (p1 if p1 < r1 else r1) - (p0 if p0 > r0 else r0) > 4.0:
+                            return True
+    if along and along_tol >= 5.0 and bends_too_close(points, along, min_gap=min(along_tol, 6.0)):
+        return True
+    return False
+
+
+def group_frame_segments(figure):
+    """The four border line segments of every group frame; routes may cross them perpendicularly but must not hug them."""
+    segs = []
+    for item in figure.groups.values():
+        x, y, w, h = item["box"]
+        segs.extend([
+            ((x, y), (x + w, y)),
+            ((x, y + h), (x + w, y + h)),
+            ((x, y), (x, y + h)),
+            ((x + w, y), (x + w, y + h)),
+        ])
+    return segs
+
+
+def seg_len(p, q):
+    return math.hypot(q[0] - p[0], q[1] - p[1])
+
+
+def final_stub_len(points):
+    return seg_len(points[-2], points[-1]) if len(points) >= 2 else 0.0
+
+
+def pt_to_seg_dist(pt, a, b):
+    """Shortest Euclidean distance from point pt to line segment a-b."""
+    ax, ay, bx, by = a[0], a[1], b[0], b[1]
+    dx, dy = bx - ax, by - ay
+    d2 = dx * dx + dy * dy
+    if d2 < 1e-9:
+        return math.hypot(pt[0] - ax, pt[1] - ay)
+    t = max(0.0, min(1.0, ((pt[0] - ax) * dx + (pt[1] - ay) * dy) / d2))
+    return math.hypot(pt[0] - (ax + t * dx), pt[1] - (ay + t * dy))
+
+
+def box_to_seg_dist(box, a, b):
+    """Approximate minimum distance from rectangle (x, y, w, h) to axis-parallel segment a-b (0 if intersecting)."""
+    if seg_hits(a, b, box, pad=0.0):
+        return 0.0
+    x0, y0, x1, y1 = box[0], box[1], box[0] + box[2], box[1] + box[3]
+    sx0, sx1 = sorted((a[0], b[0]))
+    sy0, sy1 = sorted((a[1], b[1]))
+    dx = max(0.0, sx0 - x1, x0 - sx1)
+    dy = max(0.0, sy0 - y1, y0 - sy1)
+    return math.hypot(dx, dy)
+
+
+def rounded_path(points, radius=4.0):
+    """Convert an orthogonal polyline to a smooth SVG path d string with gentle rounded 90-degree corners."""
+    if len(points) < 2:
+        return ""
+    # collapse tiny duplicate/collinear points
+    clean = [points[0]]
+    for pt in points[1:]:
+        if seg_len(clean[-1], pt) > 0.15:
+            clean.append(pt)
+    if len(clean) < 2:
+        return "M%s,%s L%s,%s" % (fmt(points[0][0]), fmt(points[0][1]), fmt(points[-1][0]), fmt(points[-1][1]))
+    cmds = ["M%s,%s" % (fmt(clean[0][0]), fmt(clean[0][1]))]
+    for i in range(1, len(clean) - 1):
+        p0, p1, p2 = clean[i - 1], clean[i], clean[i + 1]
+        d1, d2 = seg_len(p0, p1), seg_len(p1, p2)
+        r = min(radius, d1 * 0.35, d2 * 0.35)
+        if r < 0.8:
+            cmds.append("L%s,%s" % (fmt(p1[0]), fmt(p1[1])))
+            continue
+        ax, ay = p1[0] + (p0[0] - p1[0]) * (r / d1), p1[1] + (p0[1] - p1[1]) * (r / d1)
+        bx, by = p1[0] + (p2[0] - p1[0]) * (r / d2), p1[1] + (p2[1] - p1[1]) * (r / d2)
+        cmds.append("L%s,%s Q%s,%s %s,%s" % (fmt(ax), fmt(ay), fmt(p1[0]), fmt(p1[1]), fmt(bx), fmt(by)))
+    cmds.append("L%s,%s" % (fmt(clean[-1][0]), fmt(clean[-1][1])))
+    return " ".join(cmds)
+
+
+CHEM_EXACT = {
+    "H2SO4", "H2O", "H2O2", "SO2", "SO3", "O2", "O3", "N2", "CO2", "CH4", "C2H4", "C2H6", "C2H2",
+    "C3H6", "C3H8", "H2", "NH3", "NO2", "NO3", "N2O", "NOx", "SOx", "H2S", "H3PO4", "HNO3", "NaOH",
+    "CeO2", "MnO2", "TiO2", "SiO2", "Al2O3", "Fe2O3", "Fe3O4", "CaCO3", "Na2CO3", "Na2SO4", "K2CO3",
+    "KH2PO4", "K2HPO4", "MgSO4", "CaCl2", "C6H12O6", "OD600", "IC50", "EC50", "LD50", "PM2.5",
+}
+_CHEM_RE = re.compile(
+    r"(?<![A-Za-z0-9])("
+    + "|".join(sorted((re.escape(k) for k in CHEM_EXACT), key=len, reverse=True))
+    + r")(?![A-Za-z0-9])"
+)
+_UNIT_SUP_RE = re.compile(r"(?<![A-Za-z0-9])(cm|mm|m|s|h|min|L|g|mol|kg)(\^?)(-?[123])(?![A-Za-z0-9])")
+
+
+def rich_text(text):
+    """Format chemical formulas (SO2, H2SO4, O2, N2, CO2, CH4, CeO2, OD600) and unit exponents with real SVG
+    <tspan baseline-shift='-20%|28%'> while keeping XML itertext() and PDF text extraction identical to `text`."""
+    s = str(text or "")
+    if not s or not re.search(r"\d", s):
+        return escape(s)
+    out = []
+    pos = 0
+    for m in _CHEM_RE.finditer(s):
+        if m.start() > pos:
+            out.append(_format_units(s[pos:m.start()]))
+        tok = m.group(1)
+        if tok == "PM2.5":
+            out.append('PM<tspan baseline-shift="-20%" font-size="70%">2.5</tspan>')
+        elif tok in ("NOx", "SOx"):
+            out.append('%s<tspan baseline-shift="-20%%" font-size="70%%">x</tspan>' % escape(tok[:-1]))
+        else:
+            parts = re.split(r"(\d+)", tok)
+            out.append("".join(
+                '<tspan baseline-shift="-20%%" font-size="70%%">%s</tspan>' % p if p.isdigit() else escape(p)
+                for p in parts if p
+            ))
+        pos = m.end()
+    if pos < len(s):
+        out.append(_format_units(s[pos:]))
+    return "".join(out)
+
+
+def has_sub_sup(text):
+    """Whether rich_text(text) emits any subscript or superscript tspan."""
+    rt = rich_text(text)
+    return ('baseline-shift="-20%"' in rt, 'baseline-shift="28%"' in rt)
+
+
+def _format_units(seg):
+    if not re.search(r"[0-9]", seg):
+        return escape(seg)
+    out, pos = [], 0
+    for m in _UNIT_SUP_RE.finditer(seg):
+        unit, caret, exp = m.group(1), m.group(2), m.group(3)
+        # Only superscript bare unit+exp when preceded by whitespace, '/', '·', '(' or start, and with '-' or caret or area/vol m2/cm2/m3/cm3
+        before = seg[m.start() - 1] if m.start() > 0 else " "
+        if not caret and not exp.startswith("-") and unit not in ("m", "cm", "mm"):
+            continue
+        if before not in (" ", "/", "(", u"\u00b7", u"\u00d7", "="):
+            continue
+        if m.start() > pos:
+            out.append(escape(seg[pos:m.start()]))
+        # Keep caret omitted only if originally absent (never drop characters from itertext!)
+        if caret:
+            out.append(escape(seg[m.start():m.end()]))
+        else:
+            out.append('%s<tspan baseline-shift="28%%" font-size="70%%">%s</tspan>' % (escape(unit), escape(exp)))
+        pos = m.end()
+    if pos < len(seg):
+        out.append(escape(seg[pos:]))
+    return "".join(out)
+
+
+def channel_route(start, end, boxes, skip, axis, along=(), frames=(), group_boxes=(), along_tol=6.5):
+    """A three-bend route through the nearest free channel between boxes. Guarantees >= 13 px entry stem so
+    arrowheads are never squashed against bends. None when every channel is blocked."""
+    lanes = set([start[1], end[1]] if axis == "x" else [start[0], end[0]])
+    for key, box in boxes.items():
+        if axis == "x":
+            lanes.update((box[1] - 11.0, box[1] + box[3] + 11.0, box[1] - 15.0, box[1] + box[3] + 15.0))
+        else:
+            lanes.update((box[0] - 11.0, box[0] + box[2] + 11.0, box[0] - 15.0, box[0] + box[2] + 15.0))
+    for gbox in group_boxes:
+        if axis == "x":
+            lanes.update((gbox[1] - 10.0, gbox[1] + gbox[3] + 10.0, gbox[1] - 16.0, gbox[1] + gbox[3] + 16.0,
+                          gbox[1] - 24.0, gbox[1] + gbox[3] + 24.0))
+        else:
+            lanes.update((gbox[0] - 10.0, gbox[0] + gbox[2] + 10.0, gbox[0] - 16.0, gbox[0] + gbox[2] + 16.0,
+                          gbox[0] - 24.0, gbox[0] + gbox[2] + 24.0))
+    near = (lambda v: abs(v - start[1]) + abs(v - end[1])) if axis == "x" else (lambda v: abs(v - start[0]) + abs(v - end[0]))
+    sign = 1.0 if (end[0] >= start[0] if axis == "x" else end[1] >= start[1]) else -1.0
+    found = []
+    for jog_list in (((14.0, 14.0), (22.0, 22.0), (14.0, 22.0), (22.0, 14.0), (14.0, 32.0), (32.0, 14.0)), ((10.0, 10.0),)):
+        for lane in sorted(lanes, key=near)[:28]:
+            for jog_a, jog_b in jog_list:
+                if axis == "x":
+                    candidate = [start, (start[0] + sign * jog_a, start[1]), (start[0] + sign * jog_a, lane),
+                                 (end[0] - sign * jog_b, lane), (end[0] - sign * jog_b, end[1]), end]
+                else:
+                    candidate = [start, (start[0], start[1] + sign * jog_a), (lane, start[1] + sign * jog_a),
+                                 (lane, end[1] - sign * jog_b), (end[0], end[1] - sign * jog_b), end]
+                if not path_hits(candidate, boxes, skip, along, frames, along_tol=along_tol):
+                    cleaned = [p for i, p in enumerate(candidate) if i == 0 or p != candidate[i - 1]]
+                    if final_stub_len(cleaned) >= 12.5 or jog_list[0][1] < 12.0:
+                        found.append((0 if final_stub_len(cleaned) >= 12.5 else 1, path_crossings(cleaned, along), path_len(cleaned), cleaned))
+                    if found and found[-1][0] == 0 and found[-1][1] == 0 and len(found) >= 2:
+                        break
+            if len(found) >= 6:
+                break
+        if found:
+            break
+    if found:
+        found.sort(key=lambda item: (item[0], item[1], item[2]))
+        return found[0][3]
+    return None
+
+
+OUTWARD = {"left": (-1.0, 0.0), "right": (1.0, 0.0), "top": (0.0, -1.0), "bottom": (0.0, 1.0)}
+
+
+def facing(box, other):
+    """The side of box that faces other: above or below when they are apart vertically, else left or right."""
+    if other[1] >= box[1] + box[3] + 8:
+        return "bottom"
+    if other[1] + other[3] <= box[1] - 8:
+        return "top"
+    return "right" if other[0] + other[2] / 2.0 >= box[0] + box[2] / 2.0 else "left"
+
+
+def _has_reversal(pts):
+    """True if any consecutive orthogonal step reverses 180 degrees onto the prior segment."""
+    for i in range(len(pts) - 2):
+        dx1, dy1 = pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]
+        dx2, dy2 = pts[i + 2][0] - pts[i + 1][0], pts[i + 2][1] - pts[i + 1][1]
+        if dx1 * dx2 + dy1 * dy2 < -1e-6:
+            return True
+    return False
+
+
+def _point_normal(pt, box):
+    """Outward unit normal of the box border that pt lies on, or None if pt is not on a border."""
+    x, y, w, h = box
+    px, py = pt
+    on_l = abs(px - x) <= 1.5 and (y - 1.5 <= py <= y + h + 1.5)
+    on_r = abs(px - (x + w)) <= 1.5 and (y - 1.5 <= py <= y + h + 1.5)
+    on_t = abs(py - y) <= 1.5 and (x - 1.5 <= px <= x + w + 1.5)
+    on_b = abs(py - (y + h)) <= 1.5 and (x - 1.5 <= px <= x + w + 1.5)
+    norms = []
+    if on_l:
+        norms.append((-1.0, 0.0))
+    if on_r:
+        norms.append((1.0, 0.0))
+    if on_t:
+        norms.append((0.0, -1.0))
+    if on_b:
+        norms.append((0.0, 1.0))
+    return norms
+
+
+def _valid_entry(pts, a_box, b_box):
+    """Verify pts leaves a_box perpendicularly outward and enters b_box perpendicularly inward (D42).
+    Prevents tangential border-sliding or half-buried arrowheads."""
+    if not pts or len(pts) < 2:
+        return False
+    # Exit check at pts[0] -> pts[1]
+    dx0, dy0 = pts[1][0] - pts[0][0], pts[1][1] - pts[0][1]
+    l0 = math.hypot(dx0, dy0)
+    if l0 < 1e-4:
+        return False
+    an = _point_normal(pts[0], a_box)
+    if an and not any((dx0 * nx + dy0 * ny) / l0 > 0.9 for nx, ny in an):
+        return False
+    # Entry check at pts[-2] -> pts[-1] (must point INWARD = opposite of outward normal)
+    dx1, dy1 = pts[-1][0] - pts[-2][0], pts[-1][1] - pts[-2][1]
+    l1 = math.hypot(dx1, dy1)
+    if l1 < 1e-4:
+        return False
+    bn = _point_normal(pts[-1], b_box)
+    if bn and not any((dx1 * (-nx) + dy1 * (-ny)) / l1 > 0.9 for nx, ny in bn):
+        return False
+    return True
+
+
+def port_route(start, side_a, end, side_b, boxes, along=(), skip=(), frames=(), along_tol=6.5):
+    """A route that leaves and enters through the given sides: a clean stub out of each port (>= 13 px on the
+    arrow end whenever possible), then the best L- or Z-shaped run touching no box, title, line or group border."""
+    found = []
+    for stub_pairs in (((14.0, 14.0), (22.0, 22.0), (14.0, 22.0), (22.0, 14.0),
+                        (24.0, 24.0), (22.0, 30.0), (30.0, 22.0), (14.0, 32.0), (32.0, 14.0),
+                        (24.0, 38.0), (38.0, 24.0), (14.0, 44.0), (44.0, 14.0)),
+                       ((12.0, 12.0), (10.0, 12.0), (12.0, 26.0), (26.0, 12.0)),
+                       ((8.0, 10.0), (8.0, 22.0), (22.0, 8.0))):
+        for stub_a, stub_b in stub_pairs:
+            s1 = (start[0] + OUTWARD[side_a][0] * stub_a, start[1] + OUTWARD[side_a][1] * stub_a)
+            e1 = (end[0] + OUTWARD[side_b][0] * stub_b, end[1] + OUTWARD[side_b][1] * stub_b)
+            if path_hits([start, s1], boxes, skip, along, frames, along_tol=along_tol) or path_hits([e1, end], boxes, skip, along, frames, along_tol=along_tol):
+                continue
+            middles = [[(e1[0], s1[1])], [(s1[0], e1[1])]]
+            for t in (0.5, 0.25, 0.75):
+                mx, my = s1[0] + (e1[0] - s1[0]) * t, s1[1] + (e1[1] - s1[1]) * t
+                middles += [[(mx, s1[1]), (mx, e1[1])], [(s1[0], my), (e1[0], my)]]
+            for middle in middles:
+                run = [s1] + middle + [e1]
+                if not path_hits(run, boxes, (), along, frames, along_tol=along_tol):
+                    points = [start] + run + [end]
+                    cleaned = [p for i, p in enumerate(points) if i == 0 or abs(p[0] - points[i - 1][0]) + abs(p[1] - points[i - 1][1]) > 0.01]
+                    if _has_reversal(cleaned):
+                        continue
+                    found.append((0 if final_stub_len(cleaned) >= 12.5 else 1, path_crossings(cleaned, along), path_len(cleaned), cleaned))
+            if found and found[0][0] == 0 and found[0][1] == 0:
+                break
+        if found:
+            break
+    if found:
+        found.sort(key=lambda item: (item[0], item[1], item[2]))
+        return found[0][3]
+    return None
+
+
+def side_point(box, side, offset=0.0):
+    x, y, w, h = box
+    if side == "right":
+        return (x + w, y + h / 2.0 + offset)
+    if side == "left":
+        return (x, y + h / 2.0 + offset)
+    if side == "top":
+        return (x + w / 2.0 + offset, y)
+    return (x + w / 2.0 + offset, y + h)
+
+
+def arrow_head(tip, before, length=7.0, half=2.8):
+    dx, dy = tip[0] - before[0], tip[1] - before[1]
+    norm = math.hypot(dx, dy) or 1.0
+    ux, uy = dx / norm, dy / norm
+    bx, by = tip[0] - ux * length, tip[1] - uy * length
+    return [tip, (bx - uy * half, by + ux * half), (bx + uy * half, by - ux * half)]
+
+
+# ----------------------------------------------------------------------------------------------- figure layout
+
+class Figure(object):
+    """Geometry of one figure in CSS pixels before the page scale is applied."""
+
+    def __init__(self):
+        self.nodes = {}        # id -> dict(box, lines, record, param_lines)
+        self.groups = {}       # id -> dict(box, record)
+        self.edges = []        # dicts: record, points, label, label_at
+        self.rel_edges = []    # dicts: record, points, label, label_at (spatial rel connectors)
+        self.notes = []
+        self.width = 0.0
+        self.height = 0.0
+
+
+def is_panel(group):
+    return str(group.get("kind", "")).lower() == "panel"
+
+
+def in_route_panel(node, groups):
+    """Whether a node stands in a panel laid out as a route (bands or columns), where no pictogram is suggested."""
+    gid, seen = node.get("group"), set()
+    while gid in groups and gid not in seen:
+        seen.add(gid)
+        if is_panel(groups[gid]):
+            return str(groups[gid].get("layout", "")).lower() in ("bands", "columns")
+        gid = groups[gid].get("parent")
+    return False
+
+
+def group_title(figure, group):
+    """The title of a group; a panel's begins with its letter, (a), (b), ..., unless the label carries one."""
+    label = str(group.get("label", ""))
+    letter = getattr(figure, "letters", {}).get(group.get("id"))
+    if letter and not re.match(r"^\s*(\(?[a-zA-Z]\)|[a-zA-Z][.:]\s)", label):
+        return "(%s) %s" % (letter, label)
+    return label
+
+
+def figure_direction(fig):
+    layout = str(fig.get("layout", "")).lower()
+    kind = str(fig.get("kind", "")).lower()
+    explicit = str(fig.get("dir", "")).upper()
+    if layout == "bands" or (not layout and kind == "route"):
+        outer, inner = "TB", "LR"
+    elif layout == "columns":
+        outer, inner = "LR", "TB"
+    elif layout == "lanes":
+        outer, inner = "TB", "LR"
+    elif layout == "hub":
+        outer, inner = "LR", "TB"
+    else:
+        outer, inner = "LR", "LR"
+    if explicit in ("LR", "TB") and layout not in ("bands", "columns", "lanes"):
+        outer = inner = explicit          # a named layout keeps its own directions; dir only steers the others
+    return outer, inner
+
+
+def _chrome_extents(figure, fig, style, ledger=None):
+    """Compute exact (content_w, chrome_h) for title + legend + wrapped notes, matching render_figure() (D51)."""
+    fonts = style["font_pt"]
+    node_labels = [str(i["record"].get("label", "")) for i in figure.nodes.values()]
+    if node_labels:
+        lang_zh = 2 * sum(1 for l in node_labels if tf_core.has_cjk(l)) >= len(node_labels)
+    else:
+        lang_zh = str(fig.get("lang", "")).lower().startswith("zh") or tf_core.has_cjk(str(fig.get("title", "")))
+    title = str(fig.get("title", "")).strip()
+    title_px = fonts["title"] * PX_PER_PT
+    legend_px = fonts["legend"] * PX_PER_PT
+    kinds = []
+    for item in figure.edges:
+        kind = item["record"].get("kind") if item["record"].get("kind") in style["edges"] else "sequence"
+        if kind not in kinds:
+            kinds.append(kind)
+    any_assumed = any(r.get("_tier") == "assumed" for r in ledger.records if not r.get("_skip")) if ledger else False
+    legend_items = [(k, style["legend_zh"][k] if lang_zh else style["edges"][k]["label"]) for k in kinds] if kinds else []
+    if figure.rel_edges:
+        legend_items.append(("rel", u"\u7a7a\u95f4\u5173\u7cfb" if lang_zh else "spatial relation"))
+    if any_assumed:
+        legend_items.append(("assumed", style["legend_zh"]["assumed"] if lang_zh else style["assumed"]["label"]))
+    legend_w = sum(34.0 + text_width(text, legend_px) + 18.0 for k, text in legend_items)
+    legend_h = (legend_px * 1.85 + 8.0) if legend_items else 0.0
+    title_max_w = max(figure.width, legend_w, 360.0)
+    title_lines = wrap(title, title_px, title_max_w) if title else []
+    title_h = (len(title_lines) * title_px * 1.32 + 6.0) if title_lines else 0.0
+    content_w = max(figure.width, legend_w, max([text_width(l, title_px) for l in title_lines] or [0.0]))
+    note_px = fonts["edge"] * PX_PER_PT
+    note_wrap_w = max(content_w - 8.0, 320.0)
+    seen_notes = set()
+    total_note_lines = 0
+    for item in figure.notes:
+        record = item["record"]
+        text = str(record.get("text", "")).strip()
+        owner = ledger.get(record.get("at")) if ledger else None
+        prefix = ("%s: " % owner.get("label")) if owner else ""
+        full_n = prefix + text
+        nkey = tf_core.norm(full_n)
+        if not nkey or nkey in seen_notes:
+            continue
+        seen_notes.add(nkey)
+        total_note_lines += len(wrap(full_n, note_px, note_wrap_w))
+    notes_h = (total_note_lines * note_px * 1.38 + 6.0) if total_note_lines else 0.0
+    return content_w, title_h + notes_h + legend_h
+
+
+def fit(figure, fig, style, ledger=None):
+    """Effective scale render_figure() will achieve (exact chrome + auto-widening up to slide + A4 height, D51)."""
+    fonts = style["font_pt"]
+    margin = style["margin_mm"] * PX_PER_MM
+    page_w_mm = page_width_mm(fig, style)
+    fixed_h = page_height_mm(fig)
+    content_w, chrome_h = _chrome_extents(figure, fig, style, ledger)
+    content_h = figure.height + chrome_h
+    avail_w = page_w_mm * PX_PER_MM - 2 * margin
+    scale = min(1.0, avail_w / max(content_w, 1.0))
+    min_scale = max(fonts["min"] / float(fonts["label"]),
+                    tf_core.MIN_TEXT_PT / float(min(fonts["param"], fonts["edge"], fonts["legend"])))
+    if scale < min_scale and not fig.get("page_fixed"):
+        wider = min(style["pages"]["slide"], (content_w * min_scale + 2 * margin) / PX_PER_MM)
+        if wider > page_w_mm and isinstance(fig.get("page", "double"), str) and str(fig.get("page", "double")).lower() in style["pages"]:
+            avail_w = round(wider + 0.5) * PX_PER_MM - 2 * margin
+            scale = min(1.0, avail_w / max(content_w, 1.0))
+    max_h = (fixed_h or tf_core.MAX_PAGE_HEIGHT_MM) * PX_PER_MM - 2 * margin
+    if content_h * scale > max_h:
+        scale = max_h / max(content_h, 1.0)
+    return scale
+
+
+def _layout_aesthetic(option, fig, style, ledger=None):
+    """Rank candidate (outer, inner) arrangements by hard geometry cleanliness, K3 readability (>= 6 pt),
+    detour <= 6 mm, readable scale, canvas fill density, zero polish flaws, and low edge crossings (P7/D37/D38/D51)."""
+    fonts = style["font_pt"]
+    scale = fit(option, fig, style, ledger)
+    k3_ok = 1 if (min(fonts["param"], fonts["edge"], fonts["legend"]) * scale >= tf_core.MIN_TEXT_PT - 0.02) else 0
+    iss = getattr(option, "issues", {}) or {}
+    det_bad = 1 if (detour(option) * scale / PX_PER_MM > 5.8) else 0
+    bad = (len(iss.get("overlaps", [])) + len(iss.get("crossings", []))
+           + len(iss.get("title_crossings", [])) + len(iss.get("labels", []))
+           + len(iss.get("label_edges", []))
+           + len(iss.get("along", [])) + len(iss.get("bad_entries", [])) + det_bad)
+    polish_pen = (len(iss.get("frame_hugs", [])) * 0.14 + len(iss.get("short_stubs", [])) * 0.06)
+    ec = int(iss.get("edge_crossings", 0))
+    # Fill density of top-level blocks (top groups + ungrouped nodes) over bounding canvas area
+    top_area = 0.0
+    for gid, item in option.groups.items():
+        if not item["record"].get("parent"):
+            top_area += item["box"][2] * item["box"][3]
+    for nid, item in option.nodes.items():
+        if not item["record"].get("group") and item.get("box"):
+            top_area += item["box"][2] * item["box"][3]
+    canvas = max(option.width * option.height, 1.0)
+    fill = min(1.0, top_area / canvas)
+    ratio = option.width / max(option.height, 1.0)
+    aspect_pen = max(0.0, ratio - 1.8) * 0.08 + max(0.0, 0.55 - ratio) * 0.12
+    # Clean geometry and K3 readable font size (>= 6 pt) always come first; then scale + fill + low crossings
+    score = scale * 1.25 + fill * 0.35 - min(ec, 24) * 0.025 - aspect_pen - polish_pen
+    return (0 if bad == 0 else -bad, k3_ok, round(score, 4), round(scale, 4))
+
+
+def best_layout(ledger, fig, style):
+    """Pick the cleanest, most balanced arrangement of groups (avoiding sparse corner chasms and tiny text)."""
+    first = layout_figure(ledger, fig, style)
+    outer, inner = figure_direction(fig)
+    flip = {"LR": "TB", "TB": "LR"}
+    candidates = [(True, first)]
+    seen = {(outer, inner)}
+    for o, i in ((flip[outer], inner), (outer, flip[inner]), (flip[outer], flip[inner])):
+        if (o, i) not in seen:
+            seen.add((o, i))
+            candidates.append((False, layout_figure(ledger, fig, style, outer_override=o, inner_override=i)))
+
+    def _rank(pair):
+        is_def, opt = pair
+        base = _layout_aesthetic(opt, fig, style, ledger)
+        iss = getattr(opt, "issues", {}) or {}
+        clean_polish = (not iss.get("short_stubs") and not iss.get("label_edges")
+                        and not iss.get("frame_hugs") and int(iss.get("edge_crossings", 0)) == 0)
+        # Honor the spec's declared layout directions when they already achieve full scale, zero defects, and zero crossings
+        if base[0] == 0 and base[1] == 1 and base[3] >= 0.99 and clean_polish:
+            bonus = 0.12 if is_def else (0.05 if getattr(opt, "directions", (None, None))[1] == inner else 0.0)
+            if bonus:
+                return (base[0], base[1], round(base[2] + bonus, 4), base[3])
+        return base
+
+    best_pair = max(candidates, key=_rank)
+    best_score = _rank(best_pair)
+    best_ec = int((getattr(best_pair[1], "issues", {}) or {}).get("edge_crossings", 0))
+    # Try wider/compact wraps if text fell under 6 pt, any hard defect (incl. label_edges) remained, or crossing density is high (D50/D51)
+    if (best_score[1] == 0 or best_score[0] < 0 or best_ec > 8) and not fig.get("page_fixed"):
+        if best_score[1] == 0:
+            attempts = ((0.50, 1.0), (1.35, 1.0), (1.65, 1.0), (1.0, 0.78), (1.35, 0.78))
+            dirs = (("TB", "LR"), ("LR", "LR"), ("LR", "TB"), ("TB", "TB"))
+        else:
+            attempts = ((1.28, 1.0),)
+            dirs = (("TB", "LR"), ("LR", "LR"), ("LR", "TB"))
+        for wmult, gscale in attempts:
+            for o, i in dirs:
+                cand = (False, layout_figure(ledger, fig, style, outer_override=o, inner_override=i, wrap_mult=wmult, gap_scale=gscale))
+                if _rank(cand) > best_score:
+                    best_pair, best_score = cand, _rank(cand)
+            if best_score[1] == 1 and best_score[0] == 0 and int((getattr(best_pair[1], "issues", {}) or {}).get("edge_crossings", 0)) <= 6:
+                break
+    return best_pair[1]
+
+
+def layout_figure(ledger, fig, style, outer_override=None, inner_override=None, wrap_mult=1.0, gap_scale=1.0):
+    fonts = style["font_pt"]
+    label_px = fonts["label"] * PX_PER_PT
+    param_px = fonts["param"] * PX_PER_PT
+    figure = Figure()
+    nodes = [n for n in ledger.members(fig["id"], "node") if not n.get("_skip")]
+    groups = dict((g["id"], g) for g in ledger.members(fig["id"], "group") if not g.get("_skip"))
+    node_ids = set(n["id"] for n in nodes)
+    edges = [e for e in ledger.members(fig["id"], "edge") if not e.get("_skip") and e["a"] in node_ids and e["b"] in node_ids]
+    rels = [r for r in ledger.of_type("rel") if not r.get("_skip") and r.get("a") in node_ids and r.get("b") in node_ids]
+    params = {}
+    for param in ledger.of_type("param"):
+        if param.get("_skip") or param.get("of") not in node_ids:
+            continue
+        if param.get("_value_withheld"):
+            continue
+        unit = (" " + str(param["u"])) if param.get("u") not in (None, "") else ""
+        params.setdefault(param["of"], []).append((param, "%s = %s%s" % (param.get("k"), param.get("v"), unit)))
+
+    sizes = {}
+    for node in nodes:
+        label = str(node.get("label", node["id"]))
+        if node.get("tag"):
+            label = "%s  %s" % (label, node["tag"])
+        if node.get("count") not in (None, "", 1, "1") and not node.get("_invalid_count"):
+            label = u"%s \u00d7%s" % (label, node["count"])
+        lines = wrap(label, label_px, MAX_LABEL_W)
+        plines = [(p, text) for p, text in params.get(node["id"], [])]
+        tail_text = plines[-1][1] if plines else (lines[-1] if lines else "")
+        has_tail_sub, _ = has_sub_sup(tail_text)
+        width = max([text_width(l, label_px) for l in lines] + [text_width(t, param_px) for p, t in plines]) + 2 * PAD_X
+        height = len(lines) * label_px * 1.28 + len(plines) * param_px * 1.32 + 2 * PAD_Y + (5 if plines else 0) + (3.5 if has_tail_sub else 0.0)
+        width, height = max(width, 64.0), max(height, 32.0)
+        if str(node.get("sym", "")).lower() == "decision":
+            width, height = width * 1.35, height * 1.5
+        icon = icon_for(node, str(fig.get("kind", "")).lower() == "apparatus" and not in_route_panel(node, groups))
+        if icon:
+            width, height = width + ICON_W, max(height, 36.0)
+        sizes[node["id"]] = (width, height)
+        figure.nodes[node["id"]] = {"record": node, "lines": lines, "params": plines, "icon": icon, "has_tail_sub": has_tail_sub}
+
+    def top_group(node):
+        gid = node.get("group")
+        seen = set()
+        while gid in groups and gid not in seen:
+            seen.add(gid)
+            parent = groups[gid].get("parent")
+            if parent in groups:
+                gid = parent
+            else:
+                return gid
+        return None
+
+    blocks, block_of = [], {}
+    for node in nodes:
+        gid = top_group(node)
+        key = "g:" + gid if gid else "n:" + node["id"]
+        if key not in block_of.values():
+            blocks.append(key)
+        block_of[node["id"]] = key
+    panels = [key for key in blocks if key.startswith("g:") and is_panel(groups[key[2:]])]
+    figure.letters = dict((key[2:], "abcdefghijklmnopqrstuvwxyz"[i % 26]) for i, key in enumerate(panels))
+    outer_dir, inner_dir = figure_direction(fig)
+    if outer_override:
+        outer_dir = outer_override
+    if inner_override:
+        inner_dir = inner_override
+    figure.directions = (outer_dir, inner_dir)
+    edge_px = fonts["edge"] * PX_PER_PT
+    margin = style["margin_mm"] * PX_PER_MM
+    base_w_mm = page_width_mm(fig, style)
+    if wrap_mult > 1.0 and not fig.get("page_fixed") and isinstance(fig.get("page", "double"), str) and str(fig.get("page", "double")).lower() in style["pages"]:
+        base_w_mm = max(base_w_mm, float(style["pages"]["slide"]))
+    avail_w = (base_w_mm * PX_PER_MM - 2 * margin) * wrap_mult
+    h_mm_lim = page_height_mm(fig) or (tf_core.MAX_PAGE_HEIGHT_MM if wrap_mult > 1.0 else style["max_height_mm"])
+    avail_h = h_mm_lim * PX_PER_MM - 2 * margin - 40.0
+    label_w = {}
+    for edge in edges:
+        if edge.get("label"):
+            key = (edge["a"], edge["b"])
+            label_w[key] = max(label_w.get(key, 0.0), text_width(str(edge["label"]), edge_px))
+    step = {}
+    for node in nodes:
+        try:
+            step[node["id"]] = float(str(node.get("n")).strip())
+        except (TypeError, ValueError):
+            pass
+    # a group of unnumbered inputs (materials, reagents, samples) that only feeds one other group stands beside it
+    attach = {}
+    for key in blocks:
+        if not key.startswith("g:") or key in panels:
+            continue
+        members = [n["id"] for n in nodes if block_of[n["id"]] == key]
+        incoming = [e for e in edges if block_of[e["b"]] == key and block_of[e["a"]] != key]
+        targets = set(block_of[e["b"]] for e in edges if block_of[e["a"]] == key and block_of[e["b"]] != key)
+        internal = [e for e in edges if block_of[e["a"]] == key and block_of[e["b"]] == key]
+        feeding = set(e["a"] for e in edges if block_of[e["a"]] == key and block_of[e["b"]] != key)
+        # inputs are parallel items, most of them feeding the stage themselves; a feed train wired through one outlet is a stage
+        parallel = not internal or len(feeding) * 2 > len(members)
+        if members and not incoming and parallel and len(targets) == 1 and not any(m in step for m in members):
+            attach[key] = targets.pop()
+    node_by_id = dict((n["id"], n) for n in nodes)
+
+    edge_incident = set()
+    for e in edges:
+        edge_incident.add(e["a"])
+        edge_incident.add(e["b"])
+
+    def rel_attachments(pool):
+        """Attach edge-less nodes that have a rel record directly beside their host inside the same pool."""
+        pool_set = set(pool)
+        out_attach = {}
+        for r in rels:
+            a, b = r.get("a"), r.get("b")
+            if a in pool_set and b in pool_set and a != b:
+                rtype = str(r.get("type", "")).lower()
+                side = "before" if rtype in ("above", "left_of") else "after"
+                if a not in edge_incident and a not in out_attach:
+                    out_attach[a] = (b, side)
+                elif b not in edge_incident and b not in out_attach:
+                    out_attach[b] = (a, "after" if side == "before" else "before")
+        return out_attach
+
+    g_layer = GAP_LAYER * gap_scale
+    g_item = GAP_ITEM * gap_scale
+    r_gap = ROW_GAP * gap_scale
+    g_pad = GROUP_PAD * gap_scale
+    c_pad = CHILD_PAD * gap_scale
+
+    def compose(gid, members, links, limit):
+        """Layout inside a top-level group. A nested group is laid out as its own unit with frame and title; a nested
+        group of unnumbered inputs that feeds one step is laid out as a row and stands next to that step.
+        Returns (positions of the members, size, frames of the nested groups), relative to the group's content."""
+        hint = dict((m, step[m]) for m in members if m in step)
+        member_set = set(members)
+        ext_members = set(m for e in edges for m in (e["a"], e["b"]) if m in member_set and (e["a"] not in member_set or e["b"] not in member_set))
+        # a panel with its own layout arranges its groups and their boxes by it (an apparatus train beside a route in bands)
+        own_outer, own_inner = figure_direction(groups[gid]) if "g:" + gid in panels and groups[gid].get("layout") else (inner_dir, inner_dir)
+
+        def child_of(member):
+            current, previous, seen = node_by_id[member].get("group"), None, set()
+            while current in groups and current != gid and current not in seen:
+                seen.add(current)
+                previous, current = current, groups[current].get("parent")
+            return previous if current == gid else None
+
+        item_of = dict((m, child_of(m) or m) for m in members)
+        children = []
+        for m in members:
+            if item_of[m] != m and item_of[m] not in children:
+                children.append(item_of[m])
+        if not children:
+            positions, size, _ = layered(members, links, sizes, own_inner, gap_layer=g_layer, gap_item=g_item,
+                                         wrap=max(limit, 160.0), label_w=label_w, hint=hint,
+                                         attach=rel_attachments(members), spread_loose="g:" + gid not in attach,
+                                         ext_linked=ext_members, row_gap=r_gap, gap_scale=gap_scale)
+            return positions, size, {}
+        items = []
+        for m in members:
+            if item_of[m] not in items:
+                items.append(item_of[m])
+        item_links = []
+        for a, b in links:
+            pair = (item_of[a], item_of[b])
+            if pair[0] != pair[1] and pair not in item_links:
+                item_links.append(pair)
+        item_sizes = dict((m, sizes[m]) for m in members if item_of[m] == m)
+        child_inner, nested_attach = {}, {}
+        for child in children:
+            child_members = [m for m in members if item_of[m] == child]
+            cset = set(child_members)
+            ext_child = set(m for e in edges for m in (e["a"], e["b"]) if m in cset and (e["a"] not in cset or e["b"] not in cset))
+            incoming = [pair for pair in item_links if pair[1] == child]
+            targets = set(pair[1] for pair in item_links if pair[0] == child)
+            child_links = [(a, b) for a, b in links if item_of[a] == child and item_of[b] == child]
+            feeding = set(a for a, b in links if item_of[a] == child and item_of[b] != child)
+            parallel = not child_links or len(feeding) * 2 > len(child_members)
+            inputs = not incoming and parallel and len(targets) == 1 and not any(m in step for m in child_members)
+            direction = ("TB" if own_inner == "LR" else "LR") if inputs else own_inner      # inputs form a row
+            pos, size, _ = layered(child_members, child_links, sizes, direction, gap_layer=g_layer, gap_item=g_item,
+                                   wrap=max(limit - 2 * g_pad, 160.0),
+                                   label_w=label_w, hint=dict((m, step[m]) for m in child_members if m in step),
+                                   attach=rel_attachments(child_members), spread_loose=True, ext_linked=ext_child,
+                                   row_gap=r_gap, gap_scale=gap_scale)
+            title = str(groups[child].get("label", ""))
+            badge_w = text_width(title, fonts["group"] * PX_PER_PT) * 1.06 + 15.0
+            width = max(size[0] + 2 * c_pad, badge_w + 2 * c_pad)
+            shift = (width - size[0]) / 2.0
+            child_inner[child] = dict((m, (pos[m][0] + shift, pos[m][1] + c_pad + GROUP_BAND)) for m in child_members)
+            item_sizes[child] = (width, size[1] + 2 * c_pad + GROUP_BAND)
+            if inputs:
+                nested_attach[child] = targets.pop()
+        item_hint = dict((i, step[i]) for i in items if i in step)
+        for child in children:
+            numbers = [step[m] for m in child_inner[child] if m in step]
+            if numbers:
+                item_hint[child] = min(numbers)
+        item_label_w = {}
+        for (a, b), width in label_w.items():
+            if a in item_of and b in item_of:
+                pair = (item_of[a], item_of[b])
+                item_label_w[pair] = max(item_label_w.get(pair, 0.0), width)
+        outer_limit = limit if own_outer == inner_dir else (avail_w if own_outer == "LR" else avail_h) - 2 * g_pad
+        pos, size, _ = layered(items, item_links, item_sizes, own_outer, gap_layer=g_layer, gap_item=g_item,
+                               wrap=max(outer_limit, 160.0), label_w=item_label_w,
+                               hint=item_hint, attach=nested_attach, row_gap=r_gap, gap_scale=gap_scale)
+        positions, frames = {}, {}
+        for item in items:
+            if item in child_inner:
+                fx, fy = pos[item]
+                frames[item] = (fx, fy, item_sizes[item][0], item_sizes[item][1])
+                for m, (x, y) in child_inner[item].items():
+                    positions[m] = (fx + x, fy + y)
+            else:
+                positions[item] = pos[item]
+        return positions, size, frames
+
+    inner = {}
+    subframes = {}
+    block_sizes = {}
+    for key in sorted(blocks, key=lambda k: (k not in attach, blocks.index(k))):
+        members = [n["id"] for n in nodes if block_of[n["id"]] == key]
+        links = [(e["a"], e["b"]) for e in edges if block_of[e["a"]] == key and block_of[e["b"]] == key]
+        limit = (avail_w if inner_dir == "LR" else avail_h) - 2 * g_pad
+        beside = [block_sizes[a] for a, t in attach.items() if t == key and a in block_sizes]
+        if beside and (outer_dir == "TB") == (inner_dir == "LR"):
+            limit -= max(s[0 if inner_dir == "LR" else 1] for s in beside) + g_item + 10
+        if key.startswith("g:"):
+            positions, size, frames = compose(key[2:], members, links, limit)
+            title = group_title(figure, groups[key[2:]])
+            badge_w = text_width(title, fonts["group"] * PX_PER_PT) * 1.06 + (20.0 if is_panel(groups[key[2:]]) else 16.0)
+            min_width = badge_w + 2 * g_pad
+            width = max(size[0] + 2 * g_pad, min_width)
+            shift_x = (width - size[0]) / 2.0
+            inner[key] = dict((m, (positions[m][0] + shift_x, positions[m][1] + g_pad + GROUP_BAND)) for m in members)
+            subframes[key] = dict((c, (f[0] + shift_x, f[1] + g_pad + GROUP_BAND, f[2], f[3])) for c, f in frames.items())
+            block_sizes[key] = (width, size[1] + 2 * g_pad + GROUP_BAND)
+        else:
+            positions, size, _ = layered(members, links, sizes, inner_dir, gap_layer=g_layer, gap_item=g_item,
+                                         wrap=max(limit, 160.0), label_w=label_w,
+                                         hint=dict((m, step[m]) for m in members if m in step),
+                                         row_gap=r_gap, gap_scale=gap_scale)
+            inner[key] = positions
+            block_sizes[key] = size
+    block_links = []
+    block_label_w = {}
+    for edge in edges:
+        a, b = block_of[edge["a"]], block_of[edge["b"]]
+        if a != b:
+            block_links.append((a, b))
+            width = label_w.get((edge["a"], edge["b"]), 0.0)
+            block_label_w[(a, b)] = max(block_label_w.get((a, b), 0.0), width)
+    block_step = {}
+    for key in blocks:
+        numbers = [step[n["id"]] for n in nodes if block_of[n["id"]] == key and n["id"] in step]
+        if numbers:
+            block_step[key] = min(numbers)
+    # panels (a), (b), ... follow each other in the order they are declared
+    for first, second in zip(panels, panels[1:]):
+        if (first, second) not in block_links and (second, first) not in block_links:
+            block_links.append((first, second))
+    for key, target in list(attach.items()):
+        # the inputs stand on the side of the target group that is nearer to the steps they feed;
+        # in LR apparatus trains, feed groups always stay on the left ("before") so flow runs left to right
+        fed = [e["b"] for e in edges if block_of[e["a"]] == key and block_of[e["b"]] == target]
+        axis = 0 if outer_dir == "TB" else 1
+        centres = [(inner[target][m][axis] + sizes[m][axis] / 2.0) / max(block_sizes[target][axis], 1.0) for m in fed]
+        side = "after" if (outer_dir == "TB" and centres and sum(centres) / len(centres) > 0.5) else "before"
+        attach[key] = (target, side)
+    # When multiple input groups attach to the same (target, side), stack them beside the target along its edge
+    # (sorted by where they feed into the target) instead of placing one behind the other where arrows cross frames.
+    grouped_attach = {}
+    for key, (target, side) in attach.items():
+        grouped_attach.setdefault((target, side), []).append(key)
+    lay_blocks = list(blocks)
+    lay_sizes = dict(block_sizes)
+    lay_links = list(block_links)
+    lay_label_w = dict(block_label_w)
+    lay_step = dict(block_step)
+    lay_attach = dict(attach)
+    stack_members = {}
+    for (target, side), keys in grouped_attach.items():
+        if len(keys) < 2:
+            continue
+        cross_axis = 1 if outer_dir == "TB" else 0
+        def _feed_pos(k):
+            fed = [e["b"] for e in edges if block_of[e["a"]] == k and block_of[e["b"]] == target]
+            vals = [inner[target][m][cross_axis] + sizes[m][cross_axis] / 2.0 for m in fed if m in inner[target]]
+            return sum(vals) / float(len(vals)) if vals else 0.0
+        keys.sort(key=lambda k: (_feed_pos(k), blocks.index(k)))
+        sid = "stack:%s:%s" % (target, side)
+        offsets = {}
+        if outer_dir == "TB":
+            sw = max(block_sizes[k][0] for k in keys)
+            y_cur = 0.0
+            for k in keys:
+                offsets[k] = ((sw - block_sizes[k][0]) / 2.0, y_cur)
+                y_cur += block_sizes[k][1] + GAP_ITEM
+            sh = max(0.0, y_cur - GAP_ITEM)
+        else:
+            sh = max(block_sizes[k][1] for k in keys)
+            x_cur = 0.0
+            for k in keys:
+                offsets[k] = (x_cur, (sh - block_sizes[k][1]) / 2.0)
+                x_cur += block_sizes[k][0] + GAP_ITEM
+            sw = max(0.0, x_cur - GAP_ITEM)
+        stack_members[sid] = offsets
+        first_idx = min(lay_blocks.index(k) for k in keys)
+        for k in keys:
+            lay_blocks.remove(k)
+            lay_attach.pop(k, None)
+        lay_blocks.insert(first_idx, sid)
+        lay_sizes[sid] = (sw, sh)
+        lay_attach[sid] = (target, side)
+        kset = set(keys)
+        new_links, new_lw = [], {}
+        for a, b in lay_links:
+            na = sid if a in kset else a
+            nb = sid if b in kset else b
+            if na != nb:
+                new_links.append((na, nb))
+                new_lw[(na, nb)] = max(new_lw.get((na, nb), 0.0), lay_label_w.get((a, b), 0.0))
+        lay_links, lay_label_w = new_links, new_lw
+    raw_pos, total, _ = layered(lay_blocks, lay_links, lay_sizes, outer_dir,
+                                gap_layer=(GAP_LAYER + 8) * gap_scale, gap_item=(GAP_ITEM + 10) * gap_scale,
+                                wrap=avail_w if outer_dir == "LR" else avail_h, label_w=lay_label_w,
+                                hint=lay_step, attach=lay_attach, row_gap=r_gap, gap_scale=gap_scale)
+    block_pos = {}
+    for k, pos in raw_pos.items():
+        if k in stack_members:
+            for mk, (ox, oy) in stack_members[k].items():
+                block_pos[mk] = (pos[0] + ox, pos[1] + oy)
+        else:
+            block_pos[k] = pos
+    figure.attached = attach
+    boxes = {}
+    for key in blocks:
+        bx, by = block_pos[key]
+        for member, (x, y) in inner[key].items():
+            boxes[member] = (bx + x, by + y, sizes[member][0], sizes[member][1])
+            figure.nodes[member]["box"] = boxes[member]
+        if key.startswith("g:"):
+            figure.groups[key[2:]] = {"record": groups[key[2:]], "box": (bx, by, block_sizes[key][0], block_sizes[key][1])}
+        for child, (x, y, w, h) in subframes.get(key, {}).items():
+            figure.groups[child] = {"record": groups[child], "box": (bx + x, by + y, w, h)}
+    figure.width, figure.height = total
+    route_edges(figure, edges, boxes, block_of, outer_dir, inner_dir, style, rels=rels)
+    # notes
+    for note in ledger.members(fig["id"], "note"):
+        if note.get("_skip") or not note.get("text"):
+            continue
+        target = boxes.get(note.get("at"))
+        figure.notes.append({"record": note, "target": target})
+    return figure
+
+
+def route_edges(figure, edges, boxes, block_of, outer_dir, inner_dir, style, rels=None):
+    edge_px = style["font_pt"]["edge"] * PX_PER_PT
+    titles = title_boxes(figure, style)
+    obstacles = dict(boxes, **titles)
+    frame_segs = group_frame_segments(figure)
+    group_boxes = [g["box"] for g in figure.groups.values()]
+    # Pre-detect attached input groups targeting one node where the target sits in another row or its facing side is blocked (D40)
+    attached_set = set(getattr(figure, "attached", {}) or {})
+    input_group_corner = {}
+    by_in_target = {}
+    for edge in edges:
+        if block_of[edge["a"]] in attached_set:
+            by_in_target.setdefault((block_of[edge["a"]], edge["b"]), []).append(edge)
+    for (blk, dst), grp_edges in by_in_target.items():
+        b = boxes[dst]
+        a_boxes = [boxes[e["a"]] for e in grp_edges]
+        b_cx = b[0] + b[2] / 2.0
+        a_cx = sum(ab[0] + ab[2] / 2.0 for ab in a_boxes) / float(len(a_boxes))
+        h_side = "right" if b_cx >= a_cx else "left"
+        b_face = "left" if h_side == "right" else "right"
+        any_above = any(b[1] >= ab[1] + ab[3] + 10.0 for ab in a_boxes)
+        any_below = any(b[1] + b[3] <= ab[1] - 10.0 for ab in a_boxes)
+        # Check whether another box blocks the facing horizontal entry of b
+        face_blocked = False
+        if b_face == "left":
+            probe = [(b[0] - 28.0, b[1] + b[3] / 2.0), (b[0], b[1] + b[3] / 2.0)]
+        else:
+            probe = [(b[0] + b[2] + 28.0, b[1] + b[3] / 2.0), (b[0] + b[2], b[1] + b[3] / 2.0)]
+        if any(seg_hits(probe[0], probe[1], ob, pad=2.0) for oid, ob in boxes.items() if oid != dst and oid not in set(e["a"] for e in grp_edges)):
+            face_blocked = True
+        if len(grp_edges) >= 2 and (any_above or any_below or face_blocked):
+            v_side = "top" if (any_above or not any_below) else "bottom"
+            input_group_corner[(blk, dst)] = (h_side, v_side)
+        elif face_blocked and (any_above or any_below):
+            input_group_corner[(blk, dst)] = (h_side, "top" if any_above else "bottom")
+    plans = []
+    for edge in edges:
+        a, b = boxes[edge["a"]], boxes[edge["b"]]
+        flow = inner_dir if block_of[edge["a"]] == block_of[edge["b"]] else outer_dir
+        right = b[0] >= a[0] + a[2] + 8
+        below = b[1] >= a[1] + a[3] + 8
+        left = b[0] + b[2] <= a[0] - 8
+        above = b[1] + b[3] <= a[1] - 8
+        named = (str(edge.get("a_port", "")).lower(), str(edge.get("b_port", "")).lower())
+        far_down = b[1] >= a[1] + a[3] + 30
+        far_up = b[1] + b[3] <= a[1] - 30
+        from_inputs = block_of[edge["a"]] in attached_set
+        ig_key = (block_of[edge["a"]], edge["b"])
+        if ig_key in input_group_corner:
+            sides, mode = input_group_corner[ig_key], "corner"
+        elif from_inputs and (left or right):
+            sides, mode = (("left", "right") if left else ("right", "left")), "x"      # inputs enter the facing side
+        elif flow == "LR" and right and (far_down or far_up) and not path_hits(
+                [side_point(a, "right"), (side_point(b, "top" if far_down else "bottom")[0], a[1] + a[3] / 2.0),
+                 side_point(b, "top" if far_down else "bottom")], obstacles, (edge["a"], edge["b"])):
+            sides, mode = ("right", "top" if far_down else "bottom"), "corner"     # the target sits in another row
+        elif flow == "LR" and right or (right and not below and not above):
+            sides, mode = ("right", "left"), "x"
+        elif flow == "TB" and below or (below and not right and not left):
+            sides, mode = ("bottom", "top"), "y"
+        elif right:
+            sides, mode = ("right", "left"), "x"
+        elif below:
+            sides, mode = ("bottom", "top"), "y"
+        elif left:
+            sides, mode = (("bottom", "bottom"), "under") if flow == "LR" else (("left", "right"), "x")
+        elif above:
+            sides, mode = (("right", "right"), "beside") if flow == "TB" else (("top", "bottom"), "y")
+        else:
+            sides, mode = ("right", "left"), "x"
+        forced = []
+        for i, nid in ((0, edge["a"]), (1, edge["b"])):
+            record = figure.nodes[nid]["record"] if nid in figure.nodes else {}
+            side = tf_core.port_side(tf_core.symbol_of(record, True), named[i])[1] if named[i] else None
+            forced.append(side if side in OUTWARD else None)
+        if any(forced):
+            # the end without a named port faces the other part
+            chosen = tuple(forced[i] or facing(boxes[end_id], boxes[other_id])
+                           for i, end_id, other_id in ((0, edge["a"], edge["b"]), (1, edge["b"], edge["a"])))
+            if chosen != sides:
+                sides, mode = chosen, "port"
+        plans.append({"edge": edge, "sides": sides, "mode": mode})
+    # spread ports along each side in concentric planar radial order so fan-ins/fan-outs never X-cross (D40)
+    slots = {}
+    for plan in plans:
+        edge = plan["edge"]
+        for end, node, other in ((0, edge["a"], edge["b"]), (1, edge["b"], edge["a"])):
+            slots.setdefault((node, plan["sides"][end]), []).append((plan, end, other))
+    for (node, side), items in slots.items():
+        box = boxes[node]
+        ncx, ncy = box[0] + box[2] / 2.0, box[1] + box[3] / 2.0
+        horizontal = side in ("top", "bottom")
+
+        def _port_key(item):
+            ob = boxes[item[2]]
+            ocx, ocy = ob[0] + ob[2] / 2.0, ob[1] + ob[3] / 2.0
+            eid = item[0]["edge"]["id"]
+            if side == "top":
+                return (-math.atan2(max(1.0, box[1] - ocy), ocx - ncx + 0.01), ocx, -ocy, eid)
+            if side == "bottom":
+                return (-math.atan2(max(1.0, ocy - (box[1] + box[3])), ocx - ncx + 0.01), ocx, -ocy, eid)
+            if side == "right":
+                return (math.atan2(ocy - ncy, max(1.0, ocx - (box[0] + box[2]))), ocy, eid)
+            return (math.atan2(ocy - ncy, max(1.0, box[0] - ocx)), ocy, eid)
+
+        items.sort(key=_port_key)
+        length = box[2] if horizontal else box[3]
+        step = min(16.0, length / (len(items) + 1.0))
+        for number, (plan, end, other) in enumerate(items):
+            plan.setdefault("offsets", {})[end] = (number - (len(items) - 1) / 2.0) * step
+    # Track planned port coordinates per (node, side) for collision-free straight-line port snapping (D40)
+    used_ports = {}
+    for plan in plans:
+        for end, nid in ((0, plan["edge"]["a"]), (1, plan["edge"]["b"])):
+            side = plan["sides"][end]
+            pt = side_point(boxes[nid], side, plan["offsets"][end])
+            used_ports.setdefault((nid, side), []).append(pt[0] if side in ("top", "bottom") else pt[1])
+    # Route steeper vertical fan-out branches first so concentric horizontal turn lanes never X-cross (D50)
+    def _plan_route_order(p):
+        ea, eb = boxes[p["edge"]["a"]], boxes[p["edge"]["b"]]
+        sa = p["sides"][0]
+        fan = len(slots.get((p["edge"]["a"], sa), []))
+        if p["mode"] == "x" and fan >= 2:
+            dy = abs((eb[1] + eb[3] / 2.0) - (ea[1] + ea[3] / 2.0))
+            return (0, p["edge"]["a"], -dy)
+        return (1, "", 0.0)
+    plans_order = sorted(plans, key=_plan_route_order)
+    all_shapes = list(boxes.values()) + [g["box"] for g in figure.groups.values()] + list(titles.values())
+    top = min([b[1] for b in all_shapes] or [0.0])
+    bottom = max([b[1] + b[3] for b in all_shapes] or [0.0])
+    right_edge = max([b[0] + b[2] for b in all_shapes] or [0.0])
+    left_edge = min([b[0] for b in all_shapes] or [0.0])
+    bus = {"over": 0, "under": 0, "beside": 0, "left": 0}
+    entries = {}
+    shown_labels = set()
+    drawn = []                      # segments of the lines routed so far
+    taken = {}                      # x of the planned entry and exit points on the top and bottom of each box
+    for plan in plans:
+        for end, nid in ((0, plan["edge"]["a"]), (1, plan["edge"]["b"])):
+            if plan["sides"][end] in ("top", "bottom"):
+                taken.setdefault((nid, plan["sides"][end]), []).append(
+                    side_point(boxes[nid], plan["sides"][end], plan["offsets"][end])[0])
+
+    def _try_snap_straight(a_id, sa, b_id, sb, start, end, a, b, skip):
+        """Snap opposite-side ports onto a single clean straight line when their boxes overlap and no obstacle interferes (D40)."""
+        if (sa, sb) in (("right", "left"), ("left", "right")):
+            lo = max(a[1] + 7.0, b[1] + 7.0)
+            hi = min(a[1] + a[3] - 7.0, b[1] + b[3] - 7.0)
+            if lo > hi:
+                return None
+            pa_all = used_ports.get((a_id, sa), [])
+            pb_all = used_ports.get((b_id, sb), [])
+            pa_other = [v for v in pa_all if abs(v - start[1]) > 0.25]
+            pb_other = [v for v in pb_all if abs(v - end[1]) > 0.25]
+            lim_a = 999.0 if not pa_other else 16.0
+            lim_b = 999.0 if not pb_other else 16.0
+            raw = [(start[1] + end[1]) / 2.0, start[1], end[1], (lo + hi) / 2.0,
+                   lo + (hi - lo) * 0.35, lo + (hi - lo) * 0.65]
+            seen_c = []
+            for v in raw:
+                yc = min(max(v, lo), hi)
+                if any(abs(yc - prev) < 0.5 for prev in seen_c):
+                    continue
+                seen_c.append(yc)
+                if abs(yc - start[1]) > lim_a or abs(yc - end[1]) > lim_b:
+                    continue
+                if any(abs(yc - o) < 9.5 for o in pa_other) or any(abs(yc - o) < 9.5 for o in pb_other):
+                    continue
+                cand = [(start[0], yc), (end[0], yc)]
+                if not path_hits(cand, obstacles, skip, drawn, frame_segs) and path_crossings(cand, drawn) == 0:
+                    used_ports[(a_id, sa)] = pa_other + [yc]
+                    used_ports[(b_id, sb)] = pb_other + [yc]
+                    return cand
+        elif (sa, sb) in (("bottom", "top"), ("top", "bottom")):
+            lo = max(a[0] + 10.0, b[0] + 10.0)
+            hi = min(a[0] + a[2] - 10.0, b[0] + b[2] - 10.0)
+            if lo > hi:
+                return None
+            pa_all = used_ports.get((a_id, sa), [])
+            pb_all = used_ports.get((b_id, sb), [])
+            pa_other = [v for v in pa_all if abs(v - start[0]) > 0.25]
+            pb_other = [v for v in pb_all if abs(v - end[0]) > 0.25]
+            lim_a = 999.0 if not pa_other else 18.0
+            lim_b = 999.0 if not pb_other else 18.0
+            raw = [(start[0] + end[0]) / 2.0, start[0], end[0], (lo + hi) / 2.0,
+                   lo + (hi - lo) * 0.35, lo + (hi - lo) * 0.65, lo + (hi - lo) * 0.2, lo + (hi - lo) * 0.8]
+            seen_c = []
+            for v in raw:
+                xc = min(max(v, lo), hi)
+                if any(abs(xc - prev) < 0.5 for prev in seen_c):
+                    continue
+                seen_c.append(xc)
+                if abs(xc - start[0]) > lim_a or abs(xc - end[0]) > lim_b:
+                    continue
+                if any(abs(xc - o) < 10.0 for o in pa_other) or any(abs(xc - o) < 10.0 for o in pb_other):
+                    continue
+                cand = [(xc, start[1]), (xc, end[1])]
+                if not path_hits(cand, obstacles, skip, drawn, frame_segs) and path_crossings(cand, drawn) == 0:
+                    used_ports[(a_id, sa)] = pa_other + [xc]
+                    used_ports[(b_id, sb)] = pb_other + [xc]
+                    return cand
+        return None
+
+    for plan in plans_order:
+        edge = plan["edge"]
+        a, b = boxes[edge["a"]], boxes[edge["b"]]
+        start = side_point(a, plan["sides"][0], plan["offsets"][0])
+        end = side_point(b, plan["sides"][1], plan["offsets"][1])
+        skip = (edge["a"], edge["b"])
+        points = None
+        if plan["mode"] == "corner":
+            candidate = [start, (end[0], start[1]), end]
+            if _valid_entry(candidate, a, b) and not path_hits(candidate, obstacles, skip, drawn, frame_segs) and final_stub_len(candidate) >= 12.5:
+                points = candidate
+            elif _valid_entry(candidate, a, b) and not path_hits(candidate, obstacles, skip, drawn, frame_segs, along_tol=4.0) and final_stub_len(candidate) >= 12.5:
+                points = candidate
+            else:
+                points = port_route(start, plan["sides"][0], end, plan["sides"][1], obstacles, drawn, skip, frame_segs)
+            if points is None:
+                plan["mode"], plan["sides"] = "x", ("right", "left")
+                end = side_point(b, "left", 0.0)
+        if points is None and plan["mode"] == "x" and plan["sides"] in (("right", "left"), ("left", "right")):
+            points = _try_snap_straight(edge["a"], plan["sides"][0], edge["b"], plan["sides"][1], start, end, a, b, skip)
+        if points is None and plan["mode"] == "x" and plan["sides"] in (("right", "left"), ("left", "right")):
+            sgn = 1.0 if plan["sides"][0] == "right" else -1.0
+            soft = None                     # the first route that avoids boxes/titles (may hug frame if nothing cleaner)
+            best_x = []
+            fan_out = len(slots.get((edge["a"], plan["sides"][0]), [])) >= 2
+            span_x = end[0] - start[0]
+            cand_mids = [start[0] + sgn * 14.0, start[0] + sgn * 22.0, start[0] + sgn * 30.0,
+                         (start[0] + end[0]) / 2.0, end[0] - sgn * 14.0, end[0] - sgn * 22.0]
+            if abs(span_x) > 40.0:
+                cand_mids += [start[0] + span_x * f for f in (0.25, 0.38, 0.62, 0.75, 0.16, 0.84)]
+            for middle in cand_mids:
+                candidate = [start, (middle, start[1]), (middle, end[1]), end]
+                if abs(start[1] - end[1]) < 0.5:
+                    candidate = [start, end]
+                if not _valid_entry(candidate, a, b):
+                    continue
+                # For fan-out branches (routed steepest-first), turn closest to source so outer branches nest without X-crossings (D50)
+                turn_pref = abs(middle - start[0]) if fan_out else abs(middle - (start[0] + end[0]) / 2.0)
+                if not path_hits(candidate, obstacles, skip, drawn, frame_segs):
+                    best_x.append((0 if final_stub_len(candidate) >= 12.5 else 1, path_crossings(candidate, drawn), turn_pref, path_len(candidate), candidate))
+                elif soft is None and not path_hits(candidate, obstacles, skip, drawn, frame_segs, along_tol=3.5):
+                    soft = candidate
+            if best_x:
+                best_x.sort(key=lambda item: (item[0], item[1], item[2], item[3]))
+                points = best_x[0][4]
+            if points is None:
+                # the side of the target is blocked: enter it from just above or just below (without hitting titles or hugging group borders)
+                used = taken.get((edge["b"], "top"), []) + taken.get((edge["b"], "bottom"), [])
+                for extra in range(entries.get(edge["b"], 0), entries.get(edge["b"], 0) + 8):
+                    centre = b[0] + b[2] / 2.0 + 11.0 * ((extra + 1) // 2) * (1 if extra % 2 else -1)
+                    centre = min(max(centre, b[0] + 7.0), b[0] + b[2] - 7.0)
+                    if all(abs(centre - x) > 6.5 for x in used):     # never crowded against another entry port
+                        break
+                entries[edge["b"]] = extra + 1
+                taken.setdefault((edge["b"], "top"), []).append(centre)
+                b_grp = figure.groups.get((figure.nodes.get(edge["b"]) or {}).get("record", {}).get("group"))
+                g_levels = []
+                if b_grp:
+                    gb = b_grp["box"]
+                    g_levels = [(gb[1] + gb[3] + 14.0 + 7.0 * extra, b[1] + b[3]), (gb[1] - 14.0 - 7.0 * extra, b[1])]
+                # Always keep >= 14 px vertical entry stem so the arrowhead is never squashed against the bend (D38)
+                cand_levels = ((b[1] - 15.0 - 7.0 * extra, b[1]), (b[1] + b[3] + 15.0 + 7.0 * extra, b[1] + b[3]),
+                               (b[1] - 22.0 - 7.0 * extra, b[1]), (b[1] + b[3] + 22.0 + 7.0 * extra, b[1] + b[3])) + tuple(g_levels) + (
+                               (b[1] - 12.0, b[1]), (b[1] + b[3] + 12.0, b[1] + b[3]))
+                bypass_cands = []
+                # Prefer exiting source box directly from its bottom/top edge when bypassing an intervening box (D48)
+                if not edge.get("a_port"):
+                    for level, tip in cand_levels:
+                        alt_side = "bottom" if level > a[1] + a[3] + 6.0 else ("top" if level < a[1] - 6.0 else None)
+                        if not alt_side:
+                            continue
+                        ay = (a[1] + a[3]) if alt_side == "bottom" else a[1]
+                        used_a = taken.get((edge["a"], alt_side), []) + used_ports.get((edge["a"], alt_side), [])
+                        for frac in (0.5, 0.35, 0.65, 0.25, 0.75):
+                            ax = a[0] + a[2] * frac
+                            if any(abs(ax - u) < 8.5 for u in used_a):
+                                continue
+                            candidate = [(ax, ay), (ax, level), (centre, level), (centre, tip)]
+                            if _valid_entry(candidate, a, b) and not path_hits(candidate, obstacles, skip, drawn, frame_segs):
+                                bypass_cands.append((path_crossings(candidate, drawn), len(candidate), path_len(candidate), alt_side, ax, candidate))
+                for level, tip in cand_levels:
+                    for jog in (12.0, 18.0, 26.0, 34.0):
+                        candidate = [start, (start[0] + sgn * jog, start[1]), (start[0] + sgn * jog, level), (centre, level), (centre, tip)]
+                        if _valid_entry(candidate, a, b) and not path_hits(candidate, obstacles, skip, drawn, frame_segs):
+                            bypass_cands.append((path_crossings(candidate, drawn), len(candidate), path_len(candidate), None, None, candidate))
+                if bypass_cands:
+                    bypass_cands.sort(key=lambda item: (item[0], item[1], item[2]))
+                    _, _, _, chosen_side, chosen_ax, points = bypass_cands[0]
+                    if chosen_side is not None:
+                        taken.setdefault((edge["a"], chosen_side), []).append(chosen_ax)
+                        used_ports.setdefault((edge["a"], chosen_side), []).append(chosen_ax)
+            if points is None:
+                points = channel_route(start, end, obstacles, skip, "x", drawn, frame_segs, group_boxes) or soft
+            if points is None:
+                level = top - 11.0 - 5.5 * bus["over"]
+                cand = [start, (start[0] + sgn * 12.0, start[1]), (start[0] + sgn * 12.0, level), (end[0] - sgn * 14.0, level),
+                        (end[0] - sgn * 14.0, end[1]), end]
+                if not path_hits(cand, obstacles, skip, drawn, frame_segs):
+                    bus["over"] += 1
+                    points = cand
+        elif plan["mode"] == "y" and plan["sides"] in (("bottom", "top"), ("top", "bottom")):
+            points = _try_snap_straight(edge["a"], plan["sides"][0], edge["b"], plan["sides"][1], start, end, a, b, skip)
+            if points is None:
+                sgn = 1.0 if plan["sides"][0] == "bottom" else -1.0
+                soft = None
+                best_y = []
+                # Try clean midpoint bend first; ensure >= 14 px final entry stem whenever vertical span allows (D38)
+                dy_span = abs(end[1] - start[1])
+                span_y = end[1] - start[1]
+                mids = [start[1] + span_y * f for f in (0.5, 0.56, 0.44, 0.62, 0.38, 0.68, 0.32, 0.74, 0.26)]
+                mids += [end[1] - sgn * 16.0, start[1] + sgn * 16.0, end[1] - sgn * 26.0, start[1] + sgn * 26.0]
+                if dy_span < 28.0:
+                    mids.append(end[1] - sgn * max(10.0, dy_span * 0.55))
+                for middle in mids:
+                    candidate = [start, (start[0], middle), (end[0], middle), end]
+                    if abs(start[0] - end[0]) < 0.5:
+                        candidate = [start, end]
+                    if not _valid_entry(candidate, a, b):
+                        continue
+                    if not path_hits(candidate, obstacles, skip, drawn, frame_segs):
+                        best_y.append((0 if final_stub_len(candidate) >= 12.5 else 1, path_crossings(candidate, drawn), path_len(candidate), candidate))
+                    elif soft is None and not path_hits(candidate, obstacles, skip, drawn, frame_segs, along_tol=3.5):
+                        soft = candidate
+                if best_y:
+                    best_y.sort(key=lambda item: (item[0], item[1], item[2]))
+                    points = best_y[0][3]
+            if points is None:
+                points = channel_route(start, end, obstacles, skip, "y", drawn, frame_segs, group_boxes) or soft
+            if points is None:
+                # go around only the boxes/titles between the two ends, on the side that is nearer
+                low, high = min(start[1], end[1]), max(start[1], end[1])
+                span = [box for key, box in obstacles.items() if key not in skip and box[1] < high and box[1] + box[3] > low]
+                right_side = max([box[0] + box[2] for box in span] + [a[0] + a[2], b[0] + b[2]]) + 11.0 + 5.5 * bus["beside"]
+                left_side = min([box[0] for box in span] + [a[0], b[0]]) - 11.0 - 5.5 * bus["beside"]
+                for jog_a in (12.0, 22.0):
+                    for jog_b in (14.0, 22.0, 11.0):
+                        for level in sorted((right_side, left_side), key=lambda x: abs(x - start[0]) + abs(x - end[0])):
+                            candidate = [start, (start[0], start[1] + sgn * jog_a), (level, start[1] + sgn * jog_a),
+                                         (level, end[1] - sgn * jog_b), (end[0], end[1] - sgn * jog_b), end]
+                            if not path_hits(candidate, obstacles, skip, drawn, frame_segs):
+                                bus["beside"] += 1
+                                points = candidate
+                                break
+                        if points is not None:
+                            break
+                    if points is not None:
+                        break
+            if points is None:
+                level = right_edge + 11.0 + 5.5 * bus["beside"]
+                cand = [start, (start[0], start[1] + sgn * 12.0), (level, start[1] + sgn * 12.0),
+                        (level, end[1] - sgn * 14.0), (end[0], end[1] - sgn * 14.0), end]
+                if not path_hits(cand, obstacles, skip, drawn, frame_segs):
+                    bus["beside"] += 1
+                    points = cand
+        elif plan["mode"] == "under":
+            level = bottom + 11.0 + 5.5 * bus["under"]
+            cand = [start, (start[0], level), (end[0], level), end]
+            if not path_hits(cand, obstacles, skip, drawn, frame_segs):
+                bus["under"] += 1
+                points = cand
+        elif plan["mode"] == "beside":
+            level = right_edge + 11.0 + 5.5 * bus["beside"]
+            cand = [start, (level, start[1]), (level, end[1]), end]
+            if not path_hits(cand, obstacles, skip, drawn, frame_segs):
+                bus["beside"] += 1
+                points = cand
+        elif plan["mode"] == "port":
+            points = port_route(start, plan["sides"][0], end, plan["sides"][1], obstacles, drawn, skip, frame_segs)
+        # general obstacle-avoiding escape before any raw fallback (try wide separation first, then compact 3.5 px)
+        # Never call channel_route on mismatched port orientation, and verify perpendicular box entry (D42)
+        if points is None:
+            sa0, sb0 = plan["sides"][0], plan["sides"][1]
+            for atol in (6.5, 3.5):
+                cand = port_route(start, sa0, end, sb0, obstacles, drawn, skip, frame_segs, along_tol=atol)
+                if cand is not None and _valid_entry(cand, a, b):
+                    points = cand
+                    break
+                if sa0 in ("left", "right") and sb0 in ("left", "right"):
+                    cand = channel_route(start, end, obstacles, skip, "x", drawn, frame_segs, group_boxes, along_tol=atol)
+                    if cand is not None and _valid_entry(cand, a, b):
+                        points = cand
+                        break
+                if sa0 in ("top", "bottom") and sb0 in ("top", "bottom"):
+                    cand = channel_route(start, end, obstacles, skip, "y", drawn, frame_segs, group_boxes, along_tol=atol)
+                    if cand is not None and _valid_entry(cand, a, b):
+                        points = cand
+                        break
+        if points is None:
+            # try clean side swaps that avoid every box, group title, and group border (relaxing frame_segs only if needed)
+            sa_order = []
+            for s in (plan["sides"][0], "right", "bottom", "left", "top"):
+                if s not in sa_order:
+                    sa_order.append(s)
+            sb_order = []
+            for s in (plan["sides"][1], "left", "top", "right", "bottom"):
+                if s not in sb_order:
+                    sb_order.append(s)
+            for allow_along, allow_frames, atol in ((drawn, frame_segs, 4.5), (drawn, frame_segs, 3.0), (drawn, (), 3.5)):
+                swap_cands = []
+                for sa in sa_order:
+                    for sb in sb_order:
+                        s_pt, e_pt = side_point(a, sa, 0.0), side_point(b, sb, 0.0)
+                        cand = port_route(s_pt, sa, e_pt, sb, obstacles, allow_along, skip, allow_frames, along_tol=atol)
+                        if (cand is None or not _valid_entry(cand, a, b)) and sa in ("left", "right") and sb in ("left", "right"):
+                            cand = channel_route(s_pt, e_pt, obstacles, skip, "x", allow_along, allow_frames, group_boxes, along_tol=atol)
+                        elif (cand is None or not _valid_entry(cand, a, b)) and sa in ("top", "bottom") and sb in ("top", "bottom"):
+                            cand = channel_route(s_pt, e_pt, obstacles, skip, "y", allow_along, allow_frames, group_boxes, along_tol=atol)
+                        if cand is not None and _valid_entry(cand, a, b):
+                            swap_cands.append((0 if final_stub_len(cand) >= 12.5 else 1, path_crossings(cand, drawn), path_len(cand), cand))
+                            if swap_cands[-1][0] == 0 and swap_cands[-1][1] == 0:
+                                break
+                    if swap_cands and swap_cands[-1][0] == 0 and swap_cands[-1][1] == 0:
+                        break
+                if swap_cands:
+                    swap_cands.sort(key=lambda item: (item[0], item[1], item[2]))
+                    points = swap_cands[0][3]
+                    break
+        if points is None:
+            # perimeter bypass outside all boxes, titles and group frames (compact <= 20 px offset to stay within 6 mm detour)
+            perim_cands = []
+            for allow_along, allow_frames, atol in ((drawn, frame_segs, 4.5), (drawn, frame_segs, 3.0), (drawn, (), 3.5), ((), (), 3.5)):
+                for axis_p, level in (("left", left_edge - 12.0 - 5.5 * bus["left"]),
+                                      ("beside", right_edge + 12.0 + 5.5 * bus["beside"]),
+                                      ("under", bottom + 12.0 + 5.5 * bus["under"]),
+                                      ("over", top - 12.0 - 5.5 * bus["over"])):
+                    if axis_p in ("under", "over"):
+                        sa = "bottom" if axis_p == "under" else "top"
+                        s_pt, e_pt = side_point(a, sa, 0.0), side_point(b, sa, 0.0)
+                        cands = [[s_pt, (s_pt[0], level), (e_pt[0], level), e_pt]]
+                        for jog in (12.0, 22.0):
+                            for sx_side, s_dx in (("left", -jog), ("right", jog)):
+                                for ex_side, e_dx in (("left", -jog), ("right", jog)):
+                                    sp, ep = side_point(a, sx_side, 0.0), side_point(b, ex_side, 0.0)
+                                    cands.append([sp, (sp[0] + s_dx, sp[1]), (sp[0] + s_dx, level),
+                                                  (ep[0] + e_dx, level), (ep[0] + e_dx, ep[1]), ep])
+                    else:
+                        sa = "right" if axis_p == "beside" else "left"
+                        s_pt, e_pt = side_point(a, sa, 0.0), side_point(b, sa, 0.0)
+                        cands = [[s_pt, (level, s_pt[1]), (level, e_pt[1]), e_pt]]
+                        for jog_a in (12.0, 22.0):
+                            for jog_b in (14.0, 22.0):
+                                for sy_side, y_a in (("bottom", a[1] + a[3] + jog_a), ("top", a[1] - jog_a)):
+                                    for ey_side, y_b in (("top", b[1] - jog_b), ("bottom", b[1] + b[3] + jog_b)):
+                                        sp, ep = side_point(a, sy_side, 0.0), side_point(b, ey_side, 0.0)
+                                        cands.append([sp, (sp[0], y_a), (level, y_a), (level, y_b), (ep[0], y_b), ep])
+                                    sp = side_point(a, sy_side, 0.0)
+                                    ep_top, ep_bot = side_point(b, "top", 0.0), side_point(b, "bottom", 0.0)
+                                    cands.append([sp, (sp[0], y_a), (level, y_a), (level, top - 12.0 - 5.5 * bus["over"]),
+                                                  (ep_top[0], top - 12.0 - 5.5 * bus["over"]), ep_top])
+                                    cands.append([sp, (sp[0], y_a), (level, y_a), (level, bottom + 12.0 + 5.5 * bus["under"]),
+                                                  (ep_bot[0], bottom + 12.0 + 5.5 * bus["under"]), ep_bot])
+                    for cand in cands:
+                        if _valid_entry(cand, a, b) and not path_hits(cand, obstacles, skip, allow_along, allow_frames, along_tol=atol):
+                            perim_cands.append((0 if final_stub_len(cand) >= 12.5 else 1, path_crossings(cand, drawn), path_len(cand), axis_p, cand))
+                if perim_cands:
+                    break
+            if perim_cands:
+                perim_cands.sort(key=lambda item: (item[0], item[1], item[2]))
+                _, _, _, chosen_axis, points = perim_cands[0]
+                bus[chosen_axis] += 1
+        if points is None:
+            points = port_route(start, plan["sides"][0], end, plan["sides"][1], obstacles, (), skip, (), along_tol=1.0)
+        if points is None:
+            first_h = plan["sides"][0] in ("left", "right")
+            last_h = plan["sides"][1] in ("left", "right")
+            if first_h and not last_h:
+                points = [start, (end[0], start[1]), end]
+            elif not first_h and last_h:
+                points = [start, (start[0], end[1]), end]
+            elif first_h:
+                middle = (start[0] + end[0]) / 2.0
+                points = [start, (middle, start[1]), (middle, end[1]), end]
+            else:
+                middle = (start[1] + end[1]) / 2.0
+                points = [start, (start[0], middle), (end[0], middle), end]
+            points = [p for i, p in enumerate(points) if i == 0 or p != points[i - 1]]
+            if len(points) < 2:
+                points = [start, (end[0] + 0.01, end[1])]
+        drawn.extend((points[i], points[i + 1]) for i in range(len(points) - 1))
+        label = str(edge.get("label", "")).strip()
+        if label and (edge["b"], label) in shown_labels:
+            label = ""                     # several lines with one label into one step carry it once
+        elif label:
+            shown_labels.add((edge["b"], label))
+        label_at = None
+        if label:
+            best, best_len = 0, -1.0
+            for i in range(len(points) - 1):
+                length = abs(points[i + 1][0] - points[i][0]) + abs(points[i + 1][1] - points[i][1])
+                if length > best_len + 0.5:
+                    best, best_len = i, length
+            p, q = points[best], points[best + 1]
+            label_at = ((p[0] + q[0]) / 2.0, (p[1] + q[1]) / 2.0 - 3.0)
+        has_sub, has_sup = has_sub_sup(label)
+        figure.edges.append({"record": edge, "points": points, "label": label, "label_at": label_at,
+                             "label_w": text_width(label, edge_px), "label_sub": has_sub,
+                             "label_sup": has_sup, "label_vertical": False})
+    # route spatial rel connectors cleanly: suppress redundant rel when an edge already connects the same pair (D43)
+    edge_pairs = set((e["record"]["a"], e["record"]["b"]) for e in figure.edges)
+    edge_pairs |= set((e["record"]["b"], e["record"]["a"]) for e in figure.edges)
+    edge_endpoints = [p for e in figure.edges for p in (e["points"][0], e["points"][-1])]
+    for rel in (rels or []):
+        a_id, b_id = rel.get("a"), rel.get("b")
+        if a_id not in boxes or b_id not in boxes or a_id == b_id or (a_id, b_id) in edge_pairs:
+            continue
+        a, b = boxes[a_id], boxes[b_id]
+        sa, sb = facing(a, b), facing(b, a)
+
+        def _rel_clearance(pts):
+            d_ep = min([seg_len(p, ep) for p in (pts[0], pts[-1]) for ep in edge_endpoints] or [999.0])
+            d_seg = 999.0
+            for i in range(len(pts) - 1):
+                for r, s in drawn:
+                    if seg_cross(pts[i], pts[i + 1], r, s, margin=0.0):
+                        d_seg = 0.0
+                    else:
+                        d_seg = min(d_seg, pt_to_seg_dist(pts[i], r, s), pt_to_seg_dist(pts[i + 1], r, s),
+                                    pt_to_seg_dist(r, pts[i], pts[i + 1]), pt_to_seg_dist(s, pts[i], pts[i + 1]))
+            return min(d_ep, d_seg)
+
+        straight_cands = []
+        if (sa, sb) in (("bottom", "top"), ("top", "bottom")):
+            lo = max(a[0] + 10.0, b[0] + 10.0)
+            hi = min(a[0] + a[2] - 10.0, b[0] + b[2] - 10.0)
+            ya = (a[1] + a[3]) if sa == "bottom" else a[1]
+            yb = b[1] if sb == "top" else (b[1] + b[3])
+            if lo <= hi:
+                for frac in (0.12, 0.25, 0.38, 0.5, 0.62, 0.75, 0.88):
+                    xc = lo + (hi - lo) * frac
+                    cand = [(xc, ya), (xc, yb)]
+                    if not path_hits(cand, obstacles, (a_id, b_id), drawn, frame_segs, along_tol=8.0) and path_crossings(cand, drawn) == 0:
+                        straight_cands.append((_rel_clearance(cand), -abs(frac - 0.5), cand))
+        elif (sa, sb) in (("right", "left"), ("left", "right")):
+            lo = max(a[1] + 8.0, b[1] + 8.0)
+            hi = min(a[1] + a[3] - 8.0, b[1] + b[3] - 8.0)
+            xa = (a[0] + a[2]) if sa == "right" else a[0]
+            xb = b[0] if sb == "left" else (b[0] + b[2])
+            if lo <= hi:
+                for frac in (0.15, 0.3, 0.5, 0.7, 0.85):
+                    yc = lo + (hi - lo) * frac
+                    cand = [(xa, yc), (xb, yc)]
+                    if not path_hits(cand, obstacles, (a_id, b_id), drawn, frame_segs, along_tol=8.0) and path_crossings(cand, drawn) == 0:
+                        straight_cands.append((_rel_clearance(cand), -abs(frac - 0.5), cand))
+        pts = None
+        if straight_cands:
+            straight_cands.sort(key=lambda item: (item[0], item[1]), reverse=True)
+            pts = straight_cands[0][2]
+        if pts is None:
+            span_a = (a[2] if sa in ("top", "bottom") else a[3]) * 0.38
+            span_b = (b[2] if sb in ("top", "bottom") else b[3]) * 0.38
+            best_rel = []
+            for oa in (0.0, -span_a * 0.65, span_a * 0.65, -span_a, span_a):
+                for ob in (0.0, -span_b * 0.65, span_b * 0.65, -span_b, span_b):
+                    s_pt, e_pt = side_point(a, sa, oa), side_point(b, sb, ob)
+                    cand = port_route(s_pt, sa, e_pt, sb, obstacles, drawn, (a_id, b_id), frame_segs, along_tol=7.0)
+                    if cand is not None:
+                        best_rel.append((path_crossings(cand, drawn), -min(_rel_clearance(cand), 30.0), path_len(cand), cand))
+            if best_rel:
+                best_rel.sort(key=lambda item: (item[0], item[1], item[2]))
+                pts = best_rel[0][3]
+        if pts is None:
+            s_pt, e_pt = side_point(a, sa, 0.0), side_point(b, sb, 0.0)
+            pts = port_route(s_pt, sa, e_pt, sb, obstacles, drawn, (a_id, b_id), along_tol=3.5)
+        if pts is None:
+            s_pt, e_pt = side_point(a, sa, 0.0), side_point(b, sb, 0.0)
+            pts = [s_pt, (e_pt[0], s_pt[1]), e_pt] if sa in ("left", "right") and sb in ("top", "bottom") else [s_pt, e_pt]
+        edge_endpoints.extend([pts[0], pts[-1]])
+        drawn.extend((pts[i], pts[i + 1]) for i in range(len(pts) - 1))
+        rel_lbl = str(rel.get("type", "")).replace("_", " ").strip()
+        mid = len(pts) // 2
+        p0, p1 = pts[max(0, mid - 1)], pts[min(len(pts) - 1, mid)]
+        figure.rel_edges.append({"record": rel, "points": pts, "label": rel_lbl,
+                                 "label_at": ((p0[0] + p1[0]) / 2.0, (p0[1] + p1[1]) / 2.0 - 2.0),
+                                 "label_w": text_width(rel_lbl, edge_px * 0.9)})
+    # Adaptive left/right group title placement (D39) + phantom-bend cleanup pass (D48):
+    # If any group title shifted to top-right, re-route once against final title positions so edges never jog around vacated left titles.
+    if not getattr(figure, "_title_pass_done", False):
+        figure.title_align = {}
+        all_routed_segs = [(e["points"][i], e["points"][i + 1]) for e in figure.edges + figure.rel_edges for i in range(len(e["points"]) - 1)]
+        shifted = False
+        for gid, item in figure.groups.items():
+            if is_panel(item["record"]):
+                figure.title_align[gid] = "left"
+                continue
+            gx, gy, gw, gh = item["box"]
+            lbox = group_title_box(figure, gid, style, align="left")
+            rbox = group_title_box(figure, gid, style, align="right")
+            if gw < lbox[2] + 2 * GROUP_PAD + 30.0:
+                figure.title_align[gid] = "left"
+                continue
+            dl = min([box_to_seg_dist(lbox, ep, eq) for ep, eq in all_routed_segs] or [999.0])
+            dr = min([box_to_seg_dist(rbox, ep, eq) for ep, eq in all_routed_segs] or [999.0])
+            if dl < 18.0 and dr > dl + 8.0:
+                figure.title_align[gid] = "right"
+                shifted = True
+            else:
+                figure.title_align[gid] = "left"
+        if shifted:
+            figure._title_pass_done = True
+            figure.edges = []
+            figure.rel_edges = []
+            route_edges(figure, edges, boxes, block_of, outer_dir, inner_dir, style, rels=rels)
+            return
+    titles = title_boxes(figure, style)
+    place_labels(figure, boxes, edge_px, titles)
+    figure.issues = layout_issues(figure, boxes, edge_px, titles)
+    # the figure's extent includes the edge labels, so a label beside an outer detour is never cut off
+    label_boxes = [label_box(e["label_at"], e["label_w"], edge_px, e.get("label_sub", False),
+                             e.get("label_sup", False), e.get("label_vertical", False),
+                             len(e.get("label_lines") or [1]))
+                   for e in figure.edges if e["label"] and e.get("label_at")]
+    all_pts = [p for e in figure.edges + figure.rel_edges for p in e["points"]]
+    low = min([p[1] for p in all_pts] + [b[1] for b in label_boxes] + [0.0])
+    left = min([p[0] for p in all_pts] + [b[0] for b in label_boxes] + [0.0])
+    high = max([p[1] for p in all_pts] + [b[1] + b[3] for b in label_boxes] + [figure.height])
+    wide = max([p[0] for p in all_pts] + [b[0] + b[2] for b in label_boxes] + [figure.width])
+    figure.shift = (-min(left, 0.0) + 2.0, -min(low, 0.0) + 2.0)
+    figure.width = max(figure.width, wide) + figure.shift[0] + 2.0
+    figure.height = max(figure.height, high) + figure.shift[1] + 2.0
+
+
+def label_box(at, width, px, has_sub=False, has_sup=False, vertical=False, n_lines=1):
+    top_pad = px * (1.16 if has_sup else 1.04)
+    bot_pad = px * (0.72 if has_sub else 0.48)
+    line_step = px * 1.24
+    w = width + 13.0
+    h = top_pad + bot_pad + max(0, n_lines - 1) * line_step
+    if vertical:
+        return (at[0] - h / 2.0, at[1] - w / 2.0, h, w)
+    return (at[0] - w / 2.0, at[1] - top_pad, w, h)
+
+
+def boxes_meet(one, two, pad=0.0):
+    return not (one[0] + one[2] + pad <= two[0] or two[0] + two[2] + pad <= one[0] or
+                one[1] + one[3] + pad <= two[1] or two[1] + two[3] + pad <= one[1])
+
+
+def group_title_box(figure, gid, style, align=None):
+    """Exact geometry (x, y, w, h) of a group's accented header badge in layout coordinates (D40)."""
+    group_px = style["font_pt"]["group"] * PX_PER_PT
+    item = figure.groups[gid]
+    gx, gy, gw, _ = item["box"]
+    title = group_title(figure, item["record"])
+    is_p = is_panel(item["record"])
+    is_child = bool(item["record"].get("parent"))
+    pad = CHILD_PAD if is_child else GROUP_PAD
+    bw = text_width(title, group_px) * 1.06 + (20.0 if is_p else 16.0)
+    bh = max(16.0, group_px * 1.50)
+    al = align if align is not None else (getattr(figure, "title_align", {}) or {}).get(gid, "left")
+    bx = (gx + gw - (pad - 4.5) - bw) if al == "right" else (gx + pad - 4.5)
+    return (bx, gy + 3.2, bw, bh)
+
+
+def title_boxes(figure, style):
+    """The boxes of the group header badges (honoring adaptive left/right alignment) and of the step badges."""
+    out = {}
+    for gid in figure.groups:
+        bx, by, bw, bh = group_title_box(figure, gid, style)
+        out[gid + "-title"] = (bx - 1.5, by - 1.5, bw + 3.0, bh + 3.0)
+    for nid, item in figure.nodes.items():
+        if item["record"].get("n") not in (None, "") and item.get("box"):
+            out[nid + "-badge"] = (item["box"][0] - 8.5, item["box"][1] - 8.5, 17.0, 17.0)
+    return out
+
+
+def _nearest_on_seg(pt, p, q):
+    dx, dy = q[0] - p[0], q[1] - p[1]
+    l2 = dx * dx + dy * dy
+    if l2 < 1e-9:
+        return p
+    t = max(0.0, min(1.0, ((pt[0] - p[0]) * dx + (pt[1] - p[1]) * dy) / l2))
+    return (p[0] + t * dx, p[1] + t * dy)
+
+
+def _nearest_on_box(pt, box):
+    bx, by, bw, bh = box
+    cx = max(bx, min(bx + bw, pt[0]))
+    cy = max(by, min(by + bh, pt[1]))
+    return (cx, cy)
+
+
+def place_labels(figure, boxes, px, titles=None):
+    """Put each edge label snug beside an unobstructed stretch of its own line with unmistakable ownership
+    (d_other >> d_own), optional 2-line wrapping for wide labels in tight gaps, top-to-bottom vertical pills
+    on long vertical runs, and a subtle leader tick + dot whenever another edge passes within 15 px (D37-D43)."""
+    all_boxes = dict(boxes, **(titles or {}))
+    all_edges_segs = []
+    for idx, e in enumerate(figure.edges):
+        for i in range(len(e["points"]) - 1):
+            all_edges_segs.append((idx, e["points"][i], e["points"][i + 1]))
+    for e in figure.rel_edges:
+        for i in range(len(e["points"]) - 1):
+            all_edges_segs.append((-1, e["points"][i], e["points"][i + 1]))
+    arrow_tips = [e["points"][-1] for e in figure.edges if e["points"]]
+    frame_segs = group_frame_segments(figure)
+    shape_xs = [b[0] for b in boxes.values()] + [g["box"][0] for g in figure.groups.values()]
+    shape_x1s = [b[0] + b[2] for b in boxes.values()] + [g["box"][0] + g["box"][2] for g in figure.groups.values()]
+    fig_x0 = min(shape_xs) if shape_xs else 0.0
+    fig_x1 = max(shape_x1s) if shape_x1s else 9999.0
+    placed = []
+    for e_idx, item in enumerate(figure.edges):
+        if not item["label"]:
+            continue
+        points, width = item["points"], item["label_w"]
+        has_sub = item.get("label_sub", False)
+        has_sup = item.get("label_sup", False)
+        top_pad = px * (1.16 if has_sup else 1.04)
+        bot_pad = px * (0.72 if has_sub else 0.48)
+        line_step = px * 1.24
+        allow_rot = (width >= 30.0) and (not tf_core.has_cjk(item["label"]))
+        other_segs = [(ep, eq) for oid, ep, eq in all_edges_segs if oid != e_idx]
+        all_segs = [(ep, eq) for _, ep, eq in all_edges_segs]
+        segments = sorted(range(len(points) - 1), key=lambda i: -(abs(points[i + 1][0] - points[i][0]) + abs(points[i + 1][1] - points[i][1])))
+
+        # Build single-line and compact 2-line label variants (CJK-aware, D43/D50)
+        variants = [([item["label"]], width)]
+        if width > 36.0:
+            if tf_core.has_cjk(item["label"]) and " " not in item["label"] and len(item["label"]) >= 4:
+                mid = (len(item["label"]) + 1) // 2
+                wrapped = [item["label"][:mid], item["label"][mid:]]
+            else:
+                wrapped = wrap(item["label"], px, max(32.0, width * 0.56))
+            if len(wrapped) == 2:
+                w2 = max(text_width(l, px) for l in wrapped)
+                if w2 < width - 5.0:
+                    variants.append((wrapped, w2))
+
+        candidates = []
+        for lines_v, w_v in variants:
+            nl = len(lines_v)
+            pill_w = w_v + 13.0
+            pill_h = top_pad + bot_pad + max(0, nl - 1) * line_step
+            for i in segments:
+                p, q = points[i], points[i + 1]
+                slen = seg_len(p, q)
+                if slen < 10.0:
+                    continue
+                is_vseg = abs(p[0] - q[0]) < 0.5
+                t_vals = (0.5, 0.35, 0.65, 0.22, 0.78, 0.14, 0.86, 0.42, 0.58, 0.28, 0.72) if slen >= 70.0 else (0.5, 0.35, 0.65, 0.22, 0.78, 0.12, 0.88)
+                for t in t_vals:
+                    x, y = p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t
+                    if is_vseg:
+                        by_mid = y - pill_h / 2.0 + top_pad
+                        for dx_off in (6.0, 9.5, 4.0):
+                            candidates.append(((x + pill_w / 2.0 + dx_off, by_mid), (p, q), False, lines_v, w_v))
+                            candidates.append(((x - pill_w / 2.0 - dx_off, by_mid), (p, q), False, lines_v, w_v))
+                        if nl == 1 and allow_rot and slen >= pill_w + 22.0:
+                            for dx_r in (6.0, 9.0):
+                                candidates.append(((x - pill_h / 2.0 - dx_r, y), (p, q), True, lines_v, w_v))
+                                candidates.append(((x + pill_h / 2.0 + dx_r, y), (p, q), True, lines_v, w_v))
+                    else:
+                        for dy_off in (5.8, 9.2, 12.5):
+                            candidates.append(((x, y - (pill_h - top_pad) - dy_off), (p, q), False, lines_v, w_v))
+                            candidates.append(((x, y + top_pad + dy_off), (p, q), False, lines_v, w_v))
+                        if slen < 75.0:
+                            candidates.append(((x, y - (pill_h - top_pad) - 3.8), (p, q), False, lines_v, w_v))
+                            candidates.append(((x, y + top_pad + 3.8), (p, q), False, lines_v, w_v))
+        if not candidates:
+            continue
+
+        def _box_gap(b1, b2):
+            dx = max(0.0, b1[0] - (b2[0] + b2[2]), b2[0] - (b1[0] + b1[2]))
+            dy = max(0.0, b1[1] - (b2[1] + b2[3]), b2[1] - (b1[1] + b1[3]))
+            return math.hypot(dx, dy)
+
+        def _cand_tick(box, own_seg, d_own, d_other):
+            if d_other < max(15.0, d_own + 9.0) and d_own <= 24.0:
+                fc = (box[0] + box[2] / 2.0, box[1] + box[3] / 2.0)
+                anchor = _nearest_on_seg(fc, own_seg[0], own_seg[1])
+                bp = _nearest_on_box(anchor, box)
+                if seg_len(bp, anchor) >= 1.8:
+                    return (bp, anchor)
+            return None
+
+        def _tick_bad_frame(tick):
+            if not tick or not frame_segs:
+                return False
+            bp, anchor = tick
+            mid = ((bp[0] + anchor[0]) / 2.0, (bp[1] + anchor[1]) / 2.0)
+            for fp, fq in frame_segs:
+                if seg_along(bp, anchor, fp, fq, tol=4.5) or pt_to_seg_dist(mid, fp, fq) < 3.5 or pt_to_seg_dist(anchor, fp, fq) < 3.0:
+                    return True
+            return False
+
+        def _tick_crosses_other(tick):
+            if not tick or not other_segs:
+                return False
+            bp, anchor = tick
+            return any(seg_cross(bp, anchor, ep, eq, margin=0.0) for ep, eq in other_segs)
+
+        own_all_segs = [(points[k], points[k + 1]) for k in range(len(points) - 1)]
+
+        def _score_cand(at, own_seg, vert, lines_v, w_v):
+            nl = len(lines_v)
+            box = label_box(at, w_v, px, has_sub, has_sup, vert, nl)
+            cx, cy = box[0] + box[2] / 2.0, box[1] + box[3] / 2.0
+            d_own = box_to_seg_dist(box, own_seg[0], own_seg[1])
+            d_other = min([box_to_seg_dist(box, ep, eq) for ep, eq in other_segs] or [999.0])
+            d_self_other = min([box_to_seg_dist(box, sp, sq) for sp, sq in own_all_segs if (sp, sq) != own_seg] or [999.0])
+            d_box = min([_box_gap(box, b) for b in all_boxes.values()] or [999.0])
+            d_tip = min([seg_len((cx, cy), tip) for tip in arrow_tips] or [999.0])
+            tick = _cand_tick(box, own_seg, d_own, d_other)
+            frame_hit = any(seg_hits(fp, fq, box, pad=2.0) for fp, fq in frame_segs)
+            tick_frame = _tick_bad_frame(tick)
+            tick_cross = _tick_crosses_other(tick)
+            out_pen = 5.0 if (box[0] < fig_x0 - 8.0 or box[0] + box[2] > fig_x1 + 8.0) else 0.0
+            wrap_pen = 1.8 if nl > 1 else 0.0
+            border_pen = (25.0 if frame_hit else 0.0) + (20.0 if tick_frame else 0.0) + (28.0 if tick_cross else 0.0)
+            # Penalize cramped 3-sided pockets (tight against node box, own elbow bend, or neighboring line, D48)
+            cramp_pen = (max(0.0, 8.0 - d_box) * 2.2 + max(0.0, 7.0 - d_self_other) * 2.0
+                         + max(0.0, 8.5 - d_other) * 1.8 + max(0.0, 4.5 - d_own) * 2.2)
+            vert_bonus = 4.5 if (vert and w_v >= 40.0) else (1.5 if vert else 0.0)
+            # Clear visual ownership: neighboring lines farther than owning line, clear of group borders & non-crossing leader (D43/D46/D48)
+            unambig = 1 if (not frame_hit and not tick_frame and not tick_cross
+                            and d_other >= max(12.0, d_own + 7.0) and d_tip >= 14.0 and d_box >= 5.5 and d_self_other >= 5.5) else 0
+            margin_gap = min(d_other - d_own, 24.0)
+            return (unambig, margin_gap * 1.1 + min(d_other, 26.0) * 0.45 + min(d_box, 18.0) * 0.65
+                    + min(d_self_other, 16.0) * 0.40 - 0.95 * d_own + min(d_tip, 22.0) * 0.20
+                    + vert_bonus - out_pen - wrap_pen - border_pen - cramp_pen)
+
+        chosen = None
+        for box_pad, seg_pad, chk_frame, chk_tick, req_tip in (
+            (6.5, 4.5, True, True, 16.0),
+            (4.0, 3.5, True, True, 16.0),
+            (2.5, 2.2, True, True, 14.0),
+            (1.5, 1.2, True, True, 10.0),
+            (0.8, 0.6, True, True, 7.0),
+            (0.6, 0.8, True, False, 4.0),
+            (0.2, 0.5, False, False, 0.0),
+            (0.1, 0.35, False, False, 0.0),
+        ):
+            tier_ok = []
+            for at, own_seg, vert, lines_v, w_v in candidates:
+                box = label_box(at, w_v, px, has_sub, has_sup, vert, len(lines_v))
+                if any(boxes_meet(box, b, box_pad) for b in all_boxes.values()) or any(boxes_meet(box, other, max(2.0, box_pad)) for other in placed):
+                    continue
+                if any(seg_hits(ep, eq, box, pad=seg_pad) for ep, eq in all_segs):
+                    continue
+                d_own_c = box_to_seg_dist(box, own_seg[0], own_seg[1])
+                d_other_c = min([box_to_seg_dist(box, ep, eq) for ep, eq in other_segs] or [999.0])
+                tick_c = _cand_tick(box, own_seg, d_own_c, d_other_c)
+                if chk_frame and (any(seg_hits(fp, fq, box, pad=2.0) for fp, fq in frame_segs) or _tick_bad_frame(tick_c)):
+                    continue
+                if chk_tick and _tick_crosses_other(tick_c):
+                    continue
+                cx, cy = box[0] + box[2] / 2.0, box[1] + box[3] / 2.0
+                if min([seg_len((cx, cy), tip) for tip in arrow_tips] or [999.0]) < req_tip:
+                    continue
+                tier_ok.append((_score_cand(at, own_seg, vert, lines_v, w_v), at, vert, lines_v, w_v, own_seg))
+            if tier_ok:
+                tier_ok.sort(key=lambda it: it[0], reverse=True)
+                chosen = tier_ok[0][1:]
+                break
+        if chosen is None:
+            valid = [c for c in candidates
+                     if not any(boxes_meet(label_box(c[0], c[4], px, has_sub, has_sup, c[2], len(c[3])), b, 1.0) for b in all_boxes.values())
+                     and not any(boxes_meet(label_box(c[0], c[4], px, has_sub, has_sup, c[2], len(c[3])), other, 1.0) for other in placed)]
+            if valid:
+                best_v = min(valid, key=lambda c: (
+                    sum(1 for ep, eq in all_segs if seg_hits(ep, eq, label_box(c[0], c[4], px, has_sub, has_sup, c[2], len(c[3])), pad=0.5)),
+                    -_score_cand(c[0], c[1], c[2], c[3], c[4])[1],
+                ))
+                chosen = (best_v[0], best_v[2], best_v[3], best_v[4], best_v[1])
+        if chosen:
+            item["label_at"], item["label_vertical"], item["label_lines"], item["label_w"], own_seg = chosen
+        else:
+            item["label_at"] = item["label_at"] or candidates[0][0]
+            item["label_vertical"] = False
+            item["label_lines"] = [item["label"]]
+            own_seg = candidates[0][1]
+        final_box = label_box(item["label_at"], item["label_w"], px, has_sub, has_sup, item["label_vertical"], len(item["label_lines"]))
+        # Draw a subtle ownership leader tick + dot whenever another edge passes close to the pill (D43)
+        d_other_f = min([box_to_seg_dist(final_box, ep, eq) for ep, eq in other_segs] or [999.0])
+        d_own_f = box_to_seg_dist(final_box, own_seg[0], own_seg[1])
+        if d_other_f < max(15.0, d_own_f + 9.0) and d_own_f <= 24.0:
+            fc = (final_box[0] + final_box[2] / 2.0, final_box[1] + final_box[3] / 2.0)
+            anchor = _nearest_on_seg(fc, own_seg[0], own_seg[1])
+            bp = _nearest_on_box(anchor, final_box)
+            if seg_len(bp, anchor) >= 1.8:
+                item["label_tick"] = (bp, anchor)
+        placed.append(final_box)
+
+
+def layout_issues(figure, boxes, px, titles=None):
+    """Geometry check of the finished layout: boxes that overlap, edges through a box or group title/badge,
+    edge labels that cover a box/title/label or overlap an arrow line, arrows hugging a group border,
+    squashed arrow entry stubs, lines running along each other, and edge-edge intersections."""
+    ids = sorted(boxes)
+    overlaps = ["%s/%s" % (a, b) for i, a in enumerate(ids) for b in ids[i + 1:] if boxes_meet(boxes[a], boxes[b], -1.0)]
+    crossings = []
+    title_crossings = []
+    frame_hugs = []
+    short_stubs = []
+    bad_entries = []
+    frame_segs = group_frame_segments(figure)
+    all_segs = [(e["points"][i], e["points"][i + 1]) for e in figure.edges + figure.rel_edges for i in range(len(e["points"]) - 1)]
+    title_inner = dict((k, (b[0] + 1.0, b[1] + 1.0, max(1.0, b[2] - 2.0), max(1.0, b[3] - 2.0))) for k, b in (titles or {}).items())
+    for item in figure.edges:
+        record, points = item["record"], item["points"]
+        inner = dict((k, (b[0] + 2.0, b[1] + 2.0, b[2] - 4.0, b[3] - 4.0)) for k, b in boxes.items() if k not in (record["a"], record["b"]))
+        hit_box = [k for k, b in inner.items() if any(seg_hits(points[i], points[i + 1], b, 0.0) for i in range(len(points) - 1))]
+        hit_title = [k for k, b in title_inner.items() if any(seg_hits(points[i], points[i + 1], b, 0.0) for i in range(len(points) - 1))]
+        if hit_box or hit_title:
+            crossings.append("%s through %s" % (record["id"], ",".join(sorted(hit_box + hit_title))))
+        if hit_title:
+            title_crossings.append("%s through %s" % (record["id"], ",".join(sorted(hit_title))))
+        if frame_segs and any(seg_along(points[i], points[i + 1], r, s, tol=4.5) for i in range(len(points) - 1) for r, s in frame_segs):
+            frame_hugs.append(record["id"])
+        if len(points) >= 3 and final_stub_len(points) < 11.5:
+            short_stubs.append(record["id"])
+        if record["a"] in boxes and record["b"] in boxes and not _valid_entry(points, boxes[record["a"]], boxes[record["b"]]):
+            bad_entries.append(record["id"])
+    labels, label_edges, placed = [], [], []
+    for item in figure.edges:
+        if not item["label"] or not item.get("label_at"):
+            continue
+        box = label_box(item["label_at"], item["label_w"], px, item.get("label_sub", False),
+                        item.get("label_sup", False), item.get("label_vertical", False),
+                        len(item.get("label_lines") or [1]))
+        covered = [k for k, b in list(boxes.items()) + list((titles or {}).items()) if boxes_meet(box, b, 0.0)]
+        other = [e for e, b in placed if boxes_meet(box, b, 0.0)]
+        if covered or other:
+            labels.append("%s label on %s" % (item["record"]["id"], ",".join(sorted(covered) + other)))
+        if any(seg_hits(ep, eq, box, pad=0.3) for ep, eq in all_segs):
+            label_edges.append(item["record"]["id"])
+        placed.append((item["record"]["id"], box))
+    along = []
+    edge_crossings = 0
+    for i, first in enumerate(figure.edges):
+        for second in figure.edges[i + 1:]:
+            p, q = first["points"], second["points"]
+            if any(seg_along(p[j], p[j + 1], q[k], q[k + 1]) for j in range(len(p) - 1) for k in range(len(q) - 1)):
+                along.append("%s/%s" % (first["record"]["id"], second["record"]["id"]))
+            if any(seg_cross(p[j], p[j + 1], q[k], q[k + 1], margin=2.0) for j in range(len(p) - 1) for k in range(len(q) - 1)):
+                edge_crossings += 1
+    return {"overlaps": overlaps, "crossings": crossings, "title_crossings": title_crossings,
+            "labels": labels, "label_edges": label_edges, "frame_hugs": frame_hugs,
+            "short_stubs": short_stubs, "bad_entries": bad_entries, "along": along, "edge_crossings": edge_crossings}
+
+
+# ----------------------------------------------------------------------------------------------- SVG writer
+
+def fmt(value):
+    text = "%.2f" % value
+    return text.rstrip("0").rstrip(".") if "." in text else text
+
+
+def page_width_mm(fig, style):
+    page = fig.get("page", "double")
+    if isinstance(page, (int, float)):
+        return float(page)
+    if isinstance(page, dict):
+        return float(page.get("w", page.get("width", 180)))
+    text = str(page).lower()
+    if text in style["pages"]:
+        return float(style["pages"][text])
+    match = re.match(r"^\s*(\d+(?:\.\d+)?)\s*(?:mm)?\s*(?:[x\u00d7]\s*(\d+(?:\.\d+)?)\s*(?:mm)?)?\s*$", text)
+    if match:
+        return float(match.group(1))
+    return float(style["pages"]["double"])
+
+
+def page_height_mm(fig):
+    page = fig.get("page")
+    if isinstance(page, dict) and page.get("h", page.get("height")):
+        return float(page.get("h", page.get("height")))
+    match = re.match(r"^\s*\d+(?:\.\d+)?\s*(?:mm)?\s*[x\u00d7]\s*(\d+(?:\.\d+)?)", str(page or "").lower())
+    return float(match.group(1)) if match else None
+
+
+def render_figure(ledger, fig, style, units=None):
+    """Returns (svg_text, meta). meta carries what the inspection needs: page size, label boxes, labels."""
+    figure = best_layout(ledger, fig, style)
+    fonts = style["font_pt"]
+    node_labels = [str(i["record"].get("label", "")) for i in figure.nodes.values()]
+    if node_labels:                       # the legend speaks the language of the labels
+        lang_zh = 2 * sum(1 for l in node_labels if tf_core.has_cjk(l)) >= len(node_labels)
+    else:
+        lang_zh = str(fig.get("lang", "")).lower().startswith("zh") or tf_core.has_cjk(str(fig.get("title", "")))
+    margin = style["margin_mm"] * PX_PER_MM
+    title = str(fig.get("title", "")).strip()
+    title_px = fonts["title"] * PX_PER_PT
+    legend_px = fonts["legend"] * PX_PER_PT
+
+    kinds = []
+    for item in figure.edges:
+        kind = item["record"].get("kind") if item["record"].get("kind") in style["edges"] else "sequence"
+        item["kind"] = kind
+        if kind not in kinds:
+            kinds.append(kind)
+    any_assumed = any(r.get("_tier") == "assumed" for r in ledger.records if not r.get("_skip"))
+    legend_items = [(k, style["legend_zh"][k] if lang_zh else style["edges"][k]["label"]) for k in kinds] if kinds else []
+    if figure.rel_edges:
+        legend_items.append(("rel", u"\u7a7a\u95f4\u5173\u7cfb" if lang_zh else "spatial relation"))
+    if any_assumed:
+        legend_items.append(("assumed", style["legend_zh"]["assumed"] if lang_zh else style["assumed"]["label"]))
+    legend_w = sum(34.0 + text_width(text, legend_px) + 18.0 for k, text in legend_items)
+    legend_h = (legend_px * 1.85 + 8.0) if legend_items else 0.0
+    # Wrap long titles to diagram width so a long title never widens the canvas or shrinks the diagram (D44)
+    title_max_w = max(figure.width, legend_w, 360.0)
+    title_lines = wrap(title, title_px, title_max_w) if title else []
+    title_h = (len(title_lines) * title_px * 1.32 + 6.0) if title_lines else 0.0
+    content_w = max(figure.width, legend_w, max([text_width(l, title_px) for l in title_lines] or [0.0]))
+    # Wrap and deduplicate bottom notes to content width so no note ever clips off the right margin (D44)
+    note_px = fonts["edge"] * PX_PER_PT
+    note_wrap_w = max(content_w - 8.0, 320.0)
+    note_entries, seen_notes = [], set()
+    for item in figure.notes:
+        record = item["record"]
+        text = str(record.get("text", "")).strip()
+        owner = ledger.get(record.get("at"))
+        prefix = ("%s: " % owner.get("label")) if owner else ""
+        full_n = prefix + text
+        nkey = tf_core.norm(full_n)
+        if not nkey or nkey in seen_notes:
+            continue
+        seen_notes.add(nkey)
+        note_entries.append((record, text, wrap(full_n, note_px, note_wrap_w)))
+    total_note_lines = sum(len(nl) for _, _, nl in note_entries)
+    notes_h = (total_note_lines * note_px * 1.38 + 6.0) if note_entries else 0.0
+
+    content_h = title_h + figure.height + notes_h + legend_h
+    page_w_mm = page_width_mm(fig, style)
+    fixed_h = page_height_mm(fig)
+    avail_w = page_w_mm * PX_PER_MM - 2 * margin
+    scale = min(1.0, avail_w / content_w) if content_w > 0 else 1.0
+    min_scale = max(fonts["min"] / float(fonts["label"]),
+                    tf_core.MIN_TEXT_PT / float(min(fonts["param"], fonts["edge"], fonts["legend"])))
+    overflow = None
+    if scale < min_scale and not fig.get("page_fixed"):
+        wider = min(style["pages"]["slide"], (content_w * min_scale + 2 * margin) / PX_PER_MM)
+        if wider > page_w_mm and isinstance(fig.get("page", "double"), str) and str(fig.get("page", "double")).lower() in style["pages"]:
+            page_w_mm = round(wider + 0.5)
+            avail_w = page_w_mm * PX_PER_MM - 2 * margin
+            scale = min(1.0, avail_w / content_w)
+    max_h = (fixed_h or style["max_height_mm"]) * PX_PER_MM - 2 * margin
+    if content_h * scale > max_h and not fixed_h:
+        # a tall figure gets a taller page (up to A4 height) before its text is shrunk
+        max_h = min(tf_core.MAX_PAGE_HEIGHT_MM * PX_PER_MM - 2 * margin, max(max_h, content_h * max(scale, min_scale)))
+    width_scale = scale                    # what the width of the page allows; below it, the height is the limit
+    if content_h * scale > max_h:
+        scale = max_h / content_h
+    smallest_pt = round(min(fonts["param"], fonts["edge"], fonts["legend"]) * scale, 2)
+    overflow_axis = None
+    if smallest_pt < tf_core.MIN_TEXT_PT - 0.05:
+        # the test of K3, so a figure that passes K3 is never reported as too small
+        overflow_axis = "height" if scale < width_scale - 1e-6 else "width"
+        if overflow_axis == "height":
+            needed, allowed = (content_h * min_scale + 2 * margin) / PX_PER_MM, (max_h + 2 * margin) / PX_PER_MM
+        else:
+            needed, allowed = (content_w * min_scale + 2 * margin) / PX_PER_MM, page_w_mm
+        overflow = "content needs %.0f%% scale; the smallest text is %.1f pt; the %s of the page is the limit (%.0f mm " \
+                   "needed at readable size, %.0f mm allowed)" % (scale * 100, smallest_pt, overflow_axis, needed, allowed)
+    page_h_mm = fixed_h or round((content_h * scale + 2 * margin) / PX_PER_MM + 0.499)
+    W, H = page_w_mm * PX_PER_MM, page_h_mm * PX_PER_MM
+    ox = margin + (avail_w - content_w * scale) / 2.0
+    oy = margin
+    sx, sy = figure.shift if hasattr(figure, "shift") else (0.0, 0.0)
+
+    def X(value):
+        return ox + (value + sx) * scale
+
+    def Y(value):
+        return oy + (title_h + value + sy) * scale
+
+    def S(value):
+        return value * scale
+
+    out = []
+    label_boxes = []
+    group_titles = []
+
+    def group_fill(gid):          # a nested group is white on its parent's tint; a panel is white with tinted groups inside
+        record = figure.groups[gid]["record"]
+        parent = record.get("parent")
+        if is_panel(record):
+            return "#ffffff"
+        if parent in figure.groups and not is_panel(figure.groups[parent]["record"]):
+            return "#ffffff"
+        return style["group"]["fill"]
+    labels = []
+    add = out.append
+    family = style["font_family"]
+    add('<?xml version="1.0" encoding="UTF-8"?>')
+    add('<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" '
+        'width="%smm" height="%smm" viewBox="0 0 %s %s" font-family=%s data-tracefig="%s" data-fig=%s>' % (
+            fmt(page_w_mm), fmt(page_h_mm), fmt(W), fmt(H), quoteattr(family), tf_core.VERSION, quoteattr(fig["id"])))
+    add("<title>%s</title>" % escape(title or fig.get("name", "figure")))
+    add('<defs>'
+        '<filter id="node-shadow" x="-6%" y="-6%" width="114%" height="122%">'
+        '<feDropShadow dx="0" dy="1.1" stdDeviation="1.4" flood-color="#0f172a" flood-opacity="0.08"/>'
+        '</filter>'
+        '<filter id="pill-shadow" x="-12%" y="-18%" width="124%" height="145%">'
+        '<feDropShadow dx="0" dy="0.9" stdDeviation="1.1" flood-color="#0f172a" flood-opacity="0.16"/>'
+        '</filter>'
+        '</defs>')
+
+    def layer(name):
+        add('<g id="layer-%s" inkscape:groupmode="layer" inkscape:label="%s">' % (name, name))
+
+    def text_el(x, y, text, size, anchor="middle", weight=None, extra="", fill=None):
+        add('<text x="%s" y="%s" font-size="%s" text-anchor="%s" fill="%s"%s%s>%s</text>' % (
+            fmt(x), fmt(y), fmt(size), anchor, fill or style["text"], ' font-weight="%s"' % weight if weight else "", extra, rich_text(text)))
+
+    def desc_str(record):
+        if units is None:
+            return ""
+        cited = tf_core.cited_units(record, units)
+        if not cited:
+            return ""
+        joined = " | ".join("%s: %s" % (u["id"], re.sub(r"\s+", " ", u["text"])[:140]) for u in cited[:2])
+        return "<desc>%s</desc>" % escape(joined)
+
+    layer("background")
+    add('<rect x="0" y="0" width="%s" height="%s" fill="#ffffff"/>' % (fmt(W), fmt(H)))
+    add("</g>")
+
+    layer("groups")
+    group_px = fonts["group"] * PX_PER_PT
+    for gid in sorted(figure.groups, key=lambda g: (figure.groups[g]["box"][1], figure.groups[g]["box"][0], g)):
+        item = figure.groups[gid]
+        record, box = item["record"], item["box"]
+        dash = ' stroke-dasharray="%s"' % style["assumed"]["dash"] if record.get("_tier") == "assumed" else ""
+        rx = S(8) if is_panel(record) else S(7)
+        add('<g id=%s data-kind="group" data-src=%s><title>%s</title>%s' % (
+            quoteattr(gid), quoteattr(",".join(map(str, tf_core.as_list(record.get("s"))))), escape(str(record.get("label", ""))), desc_str(record)))
+        add('<rect x="%s" y="%s" width="%s" height="%s" rx="%s" fill="%s" stroke="%s" stroke-width="%s"%s/>' % (
+            fmt(X(box[0])), fmt(Y(box[1])), fmt(S(box[2])), fmt(S(box[3])), fmt(rx), group_fill(gid),
+            style["group"]["stroke"], fmt(S(style["group"]["width"])), dash))
+        add("</g>")
+        group_titles.append((gid, box, group_title(figure, record)))
+        labels.append(str(record.get("label", "")))
+    add("</g>")
+
+    layer("edges")
+    for item in figure.edges:
+        record = item["record"]
+        look = style["edges"][item["kind"]]
+        dash = style["assumed"]["dash"] if record.get("_tier") == "assumed" else look["dash"]
+        points = [(X(p[0]), Y(p[1])) for p in item["points"]]
+        head = arrow_head(points[-1], points[-2], S(6.5), S(2.4))
+        line = points[:-1] + [((points[-1][0] + head[1][0] + head[2][0]) / 3.0, (points[-1][1] + head[1][1] + head[2][1]) / 3.0)]
+        add('<g id=%s data-kind=%s data-from=%s data-to=%s data-src=%s><title>%s</title>%s' % (
+            quoteattr(record["id"]), quoteattr(item["kind"]), quoteattr(record["a"]), quoteattr(record["b"]),
+            quoteattr(",".join(map(str, tf_core.as_list(record.get("s"))))),
+            escape("%s -> %s" % (ledger.get(record["a"]).get("label"), ledger.get(record["b"]).get("label"))), desc_str(record)))
+        dash_attr = ""
+        if dash:
+            dvals = [S(float(v)) for v in dash.split()]
+            period = sum(dvals) * (2 if len(dvals) % 2 else 1)
+            total_l = sum(seg_len(line[i], line[i + 1]) for i in range(len(line) - 1))
+            offset = (dvals[0] * 0.9 - total_l) % period if period > 0.01 else 0.0
+            dash_attr = ' stroke-dasharray="%s" stroke-dashoffset="%s"' % (" ".join(fmt(v) for v in dvals), fmt(offset))
+        add('<path d="%s" fill="none" stroke="%s" stroke-width="%s" stroke-linecap="round" stroke-linejoin="round"%s/>' % (
+            rounded_path(line, S(4.0)), look["stroke"], fmt(S(look["width"])), dash_attr))
+        if dash and len(line) >= 2:
+            # Solid terminal connector so dashed corners and arrowheads never look severed or floating (D40)
+            p_prev, p_end = line[-2], line[-1]
+            d_last = seg_len(p_prev, p_end)
+            if d_last > 0.5:
+                if len(line) >= 3 and d_last <= S(16.0):
+                    p_pre2 = line[-3]
+                    d_pre2 = seg_len(p_pre2, p_prev)
+                    take2 = min(d_pre2, S(4.5))
+                    if d_pre2 > 0.5:
+                        c0 = (p_prev[0] + (p_pre2[0] - p_prev[0]) * (take2 / d_pre2),
+                              p_prev[1] + (p_pre2[1] - p_prev[1]) * (take2 / d_pre2))
+                        add('<path d="%s" fill="none" stroke="%s" stroke-width="%s" stroke-linecap="round" stroke-linejoin="round"/>' % (
+                            rounded_path([c0, p_prev, p_end], S(4.0)), look["stroke"], fmt(S(look["width"]))))
+                else:
+                    take = min(d_last, S(8.5))
+                    c0 = (p_end[0] + (p_prev[0] - p_end[0]) * (take / d_last),
+                          p_end[1] + (p_prev[1] - p_end[1]) * (take / d_last))
+                    add('<path d="M%s,%s L%s,%s" fill="none" stroke="%s" stroke-width="%s" stroke-linecap="round"/>' % (
+                        fmt(c0[0]), fmt(c0[1]), fmt(p_end[0]), fmt(p_end[1]), look["stroke"], fmt(S(look["width"]))))
+        add('<polygon points="%s" fill="%s"/>' % (" ".join("%s,%s" % (fmt(x), fmt(y)) for x, y in head), look["stroke"]))
+        add("</g>")
+    for item in figure.rel_edges:
+        record = item["record"]
+        points = [(X(p[0]), Y(p[1])) for p in item["points"]]
+        add('<g id=%s data-kind="rel" data-rel=%s data-from=%s data-to=%s data-src=%s><title>%s</title>%s' % (
+            quoteattr(record["id"]), quoteattr(str(record.get("type", ""))), quoteattr(record["a"]), quoteattr(record["b"]),
+            quoteattr(",".join(map(str, tf_core.as_list(record.get("s"))))),
+            escape("%s %s %s" % (ledger.get(record["a"]).get("label"), record.get("type", ""), ledger.get(record["b"]).get("label"))),
+            desc_str(record)))
+        add('<path d="%s" fill="none" stroke="#94a3b8" stroke-width="%s" stroke-dasharray="%s" stroke-linejoin="round"/>' % (
+            rounded_path(points, S(3.0)), fmt(S(0.95)), "%s %s" % (fmt(S(2.2)), fmt(S(2.2)))))
+        add("</g>")
+    add("</g>")
+
+    layer("nodes")
+    label_px = fonts["label"] * PX_PER_PT
+    param_px = fonts["param"] * PX_PER_PT
+    param_fill = style.get("param_text", "#334155")
+    for nid in sorted(figure.nodes, key=lambda n: (figure.nodes[n]["box"][0], figure.nodes[n]["box"][1], n)):
+        item = figure.nodes[nid]
+        record, box = item["record"], item["box"]
+        x, y, w, h = X(box[0]), Y(box[1]), S(box[2]), S(box[3])
+        dash = ' stroke-dasharray="%s"' % " ".join(fmt(S(float(v))) for v in style["assumed"]["dash"].split()) if record.get("_tier") == "assumed" else ""
+        add('<g id=%s data-kind=%s data-src=%s><title>%s</title>%s' % (
+            quoteattr(nid), quoteattr(str(record.get("kind", "node"))),
+            quoteattr(",".join(map(str, tf_core.as_list(record.get("s"))))), escape(str(record.get("label", ""))), desc_str(record)))
+        symbol = str(record.get("sym", "")).lower()
+        paint = 'fill="%s" stroke="%s" stroke-width="%s" filter="url(#node-shadow)"%s' % (
+            style["node"]["fill"], style["node"]["stroke"], fmt(S(style["node"]["width"])), dash)
+        if symbol == "decision":
+            add('<polygon points="%s,%s %s,%s %s,%s %s,%s" %s/>' % (fmt(x + w / 2), fmt(y), fmt(x + w), fmt(y + h / 2),
+                                                                 fmt(x + w / 2), fmt(y + h), fmt(x), fmt(y + h / 2), paint))
+        elif symbol in ("milestone", "terminal", "start", "end"):
+            add('<rect x="%s" y="%s" width="%s" height="%s" rx="%s" %s/>' % (fmt(x), fmt(y), fmt(w), fmt(h), fmt(h / 2), paint))
+        else:
+            add('<rect x="%s" y="%s" width="%s" height="%s" rx="%s" %s/>' % (fmt(x), fmt(y), fmt(w), fmt(h), fmt(S(5)), paint))
+        centre = x + w / 2
+        if item.get("icon"):
+            add(icon_svg(item["icon"], x + S(6), y + h / 2 - S(10), S(20), style["node"]["stroke"], S(1.0)))
+            centre = x + S(ICON_W) / 2 + w / 2
+        lines, plines = item["lines"], item["params"]
+        block_h = len(lines) * label_px * 1.28 + len(plines) * param_px * 1.32 + (5 if plines else 0)
+        cursor = box[1] + (box[3] - block_h) / 2.0 - (1.2 if item.get("has_tail_sub") else 0.0)
+        for line in lines:
+            cursor += label_px * 1.28
+            text_el(centre, Y(cursor - label_px * 0.32), line, S(label_px), "middle", "600")
+        labels.append(str(record.get("label", "")))
+        if plines:
+            div_y = Y(cursor + 1.5)
+            div_x0 = (x + S(ICON_W + 6)) if item.get("icon") else (x + S(8))
+            div_x1 = x + w - S(8)
+            if symbol != "decision" and div_x1 > div_x0 + S(12):
+                add('<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="#e2e8f0" stroke-width="%s"/>' % (
+                    fmt(div_x0), fmt(div_y), fmt(div_x1), fmt(div_y), fmt(S(0.75))))
+            cursor += 5
+        for param, text in plines:
+            cursor += param_px * 1.32
+            text_el(centre, Y(cursor - param_px * 0.34), text, S(param_px), "middle", None,
+                    ' data-param=%s data-src=%s' % (quoteattr(param["id"]), quoteattr(",".join(map(str, tf_core.as_list(param.get("s")))))),
+                    fill=param_fill)
+            labels.append(text)
+        label_boxes.append((nid, x, y, w, h))
+        if record.get("n") not in (None, ""):
+            radius = S(7.2)
+            add('<circle cx="%s" cy="%s" r="%s" fill="#0f172a" stroke="#ffffff" stroke-width="%s"/>' % (fmt(x), fmt(y), fmt(radius), fmt(S(1.5))))
+            add('<text x="%s" y="%s" font-size="%s" text-anchor="middle" fill="#ffffff" font-weight="bold">%s</text>' % (
+                fmt(x), fmt(y + S(2.6)), fmt(S(label_px * 0.80)), escape(str(record.get("n")))))
+        add("</g>")
+    add("</g>")
+
+    layer("labels")
+    aligns = getattr(figure, "title_align", {}) or {}
+    for gid, box, group_label in group_titles:      # prominent accented header badges with adaptive left/right alignment (D39/D40)
+        bx, by, bw, bh = group_title_box(figure, gid, style)
+        rx_b, ry_b, rw_b, rh_b = X(bx), Y(by), S(bw), S(bh)
+        is_p = is_panel(figure.groups[gid]["record"])
+        add('<g id=%s data-kind="group-label">' % quoteattr(gid + "-label"))
+        bg = "#e2e8f0" if is_p else "#e8eef7"
+        bdr = "#94a3b8" if is_p else "#cbd5e1"
+        bar_c = "#0f172a" if is_p else "#1e3a5f"
+        add('<rect x="%s" y="%s" width="%s" height="%s" rx="%s" fill="%s" stroke="%s" stroke-width="%s"/>' % (
+            fmt(rx_b), fmt(ry_b), fmt(rw_b), fmt(rh_b), fmt(S(4.0)), bg, bdr, fmt(S(0.85 if is_p else 0.75))))
+        bar_w = S(3.8 if is_p else 3.2)
+        if aligns.get(gid) == "right" and not is_p:
+            add('<rect x="%s" y="%s" width="%s" height="%s" rx="%s" fill="%s"/>' % (
+                fmt(rx_b + rw_b - bar_w - S(2.0)), fmt(ry_b + S(2.2)), fmt(bar_w), fmt(rh_b - S(4.4)), fmt(S(1.6)), bar_c))
+            text_el(rx_b + rw_b - bar_w - S(7.5), ry_b + rh_b * 0.70, group_label, S(group_px), "end", "700")
+        else:
+            add('<rect x="%s" y="%s" width="%s" height="%s" rx="%s" fill="%s"/>' % (
+                fmt(rx_b + S(2.0)), fmt(ry_b + S(2.2)), fmt(bar_w), fmt(rh_b - S(4.4)), fmt(S(1.6)), bar_c))
+            text_el(rx_b + bar_w + S(7.5), ry_b + rh_b * 0.70, group_label, S(group_px), "start", "700")
+        add("</g>")
+    edge_px = fonts["edge"] * PX_PER_PT
+    pill_strokes = {"material": "#cbd5e1", "energy": "#fed7aa", "signal": "#bfdbfe",
+                    "sequence": "#cbd5e1", "dependency": "#d1d5db", "recycle": "#a7f3d0", "waste": "#fed7aa"}
+    for item in figure.edges:
+        if not item["label"] or not item["label_at"]:
+            continue
+        has_sub = item.get("label_sub", False)
+        has_sup = item.get("label_sup", False)
+        vert = item.get("label_vertical", False)
+        llines = item.get("label_lines") or [item["label"]]
+        nl = len(llines)
+        top_pad = S(edge_px * (1.16 if has_sup else 1.04))
+        bot_pad = S(edge_px * (0.72 if has_sub else 0.48))
+        line_step = S(edge_px * 1.24)
+        pill_w = S(item["label_w"] + 13.0)
+        pill_h = top_pad + bot_pad + max(0, nl - 1) * line_step
+        cx, cy = X(item["label_at"][0]), Y(item["label_at"][1])
+        kind = item.get("kind", "sequence")
+        pstroke = pill_strokes.get(kind, "#cbd5e1")
+        lcolor = (style["edges"].get(kind) or {}).get("stroke", "#475569")
+        if item.get("label_tick"):
+            bp, anc = item["label_tick"]
+            add('<g id=%s data-kind="edge-leader"><line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-width="%s" stroke-opacity="0.65"/>'
+                '<circle cx="%s" cy="%s" r="%s" fill="%s" fill-opacity="0.8"/></g>' % (
+                    quoteattr(item["record"]["id"] + "-leader"),
+                    fmt(X(bp[0])), fmt(Y(bp[1])), fmt(X(anc[0])), fmt(Y(anc[1])), lcolor, fmt(S(0.75)),
+                    fmt(X(anc[0])), fmt(Y(anc[1])), fmt(S(1.65)), lcolor))
+        if vert:
+            add('<g id=%s data-kind="edge-label" transform="rotate(90 %s %s)">' % (
+                quoteattr(item["record"]["id"] + "-label"), fmt(cx), fmt(cy)))
+            add('<rect x="%s" y="%s" width="%s" height="%s" rx="%s" fill="#ffffff" fill-opacity="0.97" '
+                'stroke="%s" stroke-width="%s" filter="url(#pill-shadow)"/>' % (
+                    fmt(cx - pill_w / 2.0), fmt(cy - pill_h / 2.0), fmt(pill_w), fmt(pill_h),
+                    fmt(S(3.8)), pstroke, fmt(S(0.7))))
+            text_el(cx, cy - pill_h / 2.0 + top_pad, item["label"], S(edge_px))
+            add("</g>")
+        else:
+            add('<g id=%s data-kind="edge-label"><rect x="%s" y="%s" width="%s" height="%s" rx="%s" fill="#ffffff" fill-opacity="0.97" '
+                'stroke="%s" stroke-width="%s" filter="url(#pill-shadow)"/>' % (
+                    quoteattr(item["record"]["id"] + "-label"), fmt(cx - pill_w / 2.0), fmt(cy - top_pad), fmt(pill_w),
+                    fmt(pill_h), fmt(S(3.8)), pstroke, fmt(S(0.7))))
+            for li, ltxt in enumerate(llines):
+                text_el(cx, cy + li * line_step, ltxt, S(edge_px))
+            add("</g>")
+        labels.append(item["label"])
+    add("</g>")
+
+    layer("annotations")
+    cursor = figure.height + note_px * 1.2
+    for record, text, nlines in note_entries:
+        add('<g id=%s data-kind="note" data-src=%s>' % (quoteattr(record["id"]), quoteattr(",".join(map(str, tf_core.as_list(record.get("s")))))))
+        for nline in nlines:
+            text_el(X(0), Y(cursor), nline, S(note_px), "start")
+            cursor += note_px * 1.38
+        add("</g>")
+        labels.append(text)
+    add("</g>")
+
+    layer("legend")
+    if legend_items:
+        lx = X(0)
+        ly = oy + (title_h + sy + figure.height + notes_h + legend_px * 1.35) * scale
+        for kind, text in legend_items:
+            if kind == "rel":
+                look, dash = {"stroke": "#94a3b8", "dash": "2 2", "width": 1.25}, "2 2"
+            else:
+                look = style["edges"].get(kind, {"stroke": style["node"]["stroke"], "dash": style["assumed"]["dash"], "width": 1.25})
+                dash = style["assumed"]["dash"] if kind == "assumed" else look["dash"]
+            sw_w = max(1.35, float(look["width"]))
+            add('<g id=%s data-kind="legend">' % quoteattr("legend-" + kind))
+            add('<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-width="%s"%s/>' % (
+                fmt(lx), fmt(ly - S(legend_px * 0.32)), fmt(lx + S(26)), fmt(ly - S(legend_px * 0.32)), look["stroke"], fmt(S(sw_w)),
+                ' stroke-dasharray="%s"' % " ".join(fmt(S(float(v))) for v in dash.split()) if dash else ""))
+            text_el(lx + S(32), ly, text, S(legend_px), "start", "500")
+            add("</g>")
+            lx += S(34.0 + text_width(text, legend_px) + 18.0)
+            labels.append(text)
+    add("</g>")
+
+    layer("title")
+    if title_lines:
+        for t_idx, tline in enumerate(title_lines):
+            text_el(W / 2.0, oy + S(title_px * (1.1 + t_idx * 1.32)), tline, S(title_px), "middle", "bold")
+        labels.append(title)
+    add("</g>")
+    add("</svg>")
+    svg = "\n".join(out) + "\n"
+    if os.environ.get("TRACEFIG_FAULT") == "svg-text" and figure.nodes:   # selftest: the checks must catch a wrong text
+        first = figure.nodes[sorted(figure.nodes)[0]]["lines"][0]
+        svg = svg.replace(">%s</text>" % rich_text(first), ">WRONG LABEL</text>", 1)
+    meta = {
+        "fig": fig["id"], "name": fig.get("name", "figure"), "page_mm": [page_w_mm, page_h_mm],
+        "page_px": [round(W, 2), round(H, 2)], "scale": round(scale, 4),
+        "content_box": [round(ox, 1), round(oy, 1), round(content_w * scale, 1), round(content_h * scale, 1)],
+        "label_boxes": [[i, round(x, 1), round(y, 1), round(w, 1), round(h, 1)] for i, x, y, w, h in label_boxes],
+        "labels": [l for l in labels if l], "legend": [k for k, t in legend_items], "overflow": overflow,
+        "overflow_axis": overflow_axis, "smallest_text_pt": smallest_pt,
+        "counts": {"nodes": len(figure.nodes), "edges": len(figure.edges), "groups": len(figure.groups)},
+        "layout_issues": getattr(figure, "issues", {"overlaps": [], "crossings": [], "labels": []}),
+        "layers": ["background", "groups", "edges", "nodes", "labels", "annotations", "legend", "title"],
+        "reading_order_breaks": reading_order_breaks(figure),
+        "directions": list(getattr(figure, "directions", ("LR", "LR"))),
+        "detour_mm": round(detour(figure) * scale / PX_PER_MM, 1),
+    }
+    return svg, meta
+
+
+def reading_order_breaks(figure):
+    """Pairs of consecutive step numbers where the later step is drawn before the earlier one: to its left in the same
+    row, or above it without standing to its right (whatever the orientation of rows and columns)."""
+    steps = []
+    for nid, item in figure.nodes.items():
+        try:
+            steps.append((float(str(item["record"].get("n")).strip()), nid, item["box"]))
+        except (TypeError, ValueError, KeyError):
+            continue
+    steps.sort()
+    breaks = []
+    for (n1, id1, a), (n2, id2, b) in zip(steps, steps[1:]):
+        overlap = min(a[1] + a[3], b[1] + b[3]) - max(a[1], b[1])
+        dx = (b[0] + b[2] / 2.0) - (a[0] + a[2] / 2.0)
+        if overlap > 0.3 * min(a[3], b[3]):
+            later = dx > 1.0                                  # same row: the next step stands to the right
+        elif b[1] > a[1]:
+            later = True                                      # a lower row
+        else:
+            later = dx > 0.5 * a[2]                           # higher up only as the start of a later column
+        if not later:
+            breaks.append("%s (%g) before %s (%g)" % (id2, n2, id1, n1))
+    return breaks
+
+
+def detour(figure):
+    """How far, in layout pixels, any line runs outside the boxes and groups it connects (0 when none does)."""
+    shapes = [i["box"] for i in figure.nodes.values() if "box" in i] + [g["box"] for g in figure.groups.values()]
+    if not shapes or not figure.edges:
+        return 0.0
+    x0 = min(s[0] for s in shapes)
+    y0 = min(s[1] for s in shapes)
+    x1 = max(s[0] + s[2] for s in shapes)
+    y1 = max(s[1] + s[3] for s in shapes)
+    worst = 0.0
+    for item in figure.edges:
+        for px, py in item["points"]:
+            worst = max(worst, x0 - px, px - x1, y0 - py, py - y1)
+    return max(worst, 0.0)

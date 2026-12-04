@@ -1,0 +1,3155 @@
+{
+ "kind": "public-synthetic-example-only",
+ "note": "Synthetic examples written for the TraceFig self-test. They are not cases of any challenge and contain no answer to one. Each case lists its input files, the ledger an Agent would write (the expected ledger), the command to run and the expected outcome. Mutations change one record of a case and name what the build must report.",
+ "version": "0.1.0",
+ "cases": [
+  {
+   "case_id": "SYN-001",
+   "title": "Apparatus: continuous-flow fixed-bed reactor (engine layout)",
+   "files": {
+    "case.json": {
+     "case_id": "SYN-001",
+     "domain": "figure",
+     "output_contract": [
+      "case_id",
+      "status",
+      "editable_source",
+      "export_artifact",
+      "content_map",
+      "compliance_checks",
+      "exceptions"
+     ]
+    },
+    "task.md": "# Task\n\nDraw the apparatus diagram of the fixed-bed reactor system described in material.json, following artifacts/figure-workorder.json. Deliver an editable SVG with PNG and PDF exports and record the source of every element in /app/output/result.json.\n\nDo not add parameters that the material does not state.\n",
+    "material.json": {
+     "paper": {
+      "title": "Synthetic example",
+      "paragraphs": [
+       {
+        "id": "SYN-P001",
+        "section": "Methods",
+        "text": "The catalytic tests were carried out in a continuous-flow fixed-bed reactor system."
+       },
+       {
+        "id": "SYN-P002",
+        "section": "Methods",
+        "text": "Hydrogen from a gas cylinder was metered by a mass flow controller at 50 mL/min and fed to the fixed-bed reactor. The reactor was heated by a tube furnace to 350 °C. The pressure was kept at 2.0 MPa by a back-pressure regulator downstream of the condenser."
+       },
+       {
+        "id": "SYN-P003",
+        "section": "Methods",
+        "text": "The reactor effluent passed into a condenser held at 5 °C. The condensed liquid was collected in a gas-liquid separator, and the uncondensed gas flowed to an online gas chromatograph."
+       },
+       {
+        "id": "SYN-P004",
+        "section": "Methods",
+        "text": "A thermocouple placed inside the catalyst bed sent the temperature signal to a temperature controller, which regulated the furnace power."
+       }
+      ]
+     }
+    },
+    "artifacts/figure-workorder.json": {
+     "figure_type": "apparatus_and_technical_route",
+     "deliverables": [
+      "Editable SVG apparatus diagram with flow direction",
+      "PNG and PDF export"
+     ],
+     "requirements": [
+      "Label operating values with units",
+      "Distinguish material flow from signal lines",
+      "Mark the liquid outlet"
+     ]
+    }
+   },
+   "spec": {
+    "01-main.json": [
+     {
+      "t": "fig",
+      "id": "F1",
+      "name": "apparatus",
+      "kind": "apparatus",
+      "title": "Continuous-flow fixed-bed reactor system",
+      "layout": "train",
+      "page": "double"
+     },
+     {
+      "t": "group",
+      "id": "G1",
+      "label": "Feed",
+      "kind": "zone",
+      "s": "SYN-P002.s1"
+     },
+     {
+      "t": "group",
+      "id": "G2",
+      "label": "Reaction",
+      "kind": "zone",
+      "s": "SYN-P002.s2"
+     },
+     {
+      "t": "group",
+      "id": "G3",
+      "label": "Product handling",
+      "kind": "zone",
+      "s": "SYN-P003"
+     },
+     {
+      "t": "node",
+      "id": "N01",
+      "label": "Gas cylinder (H2)",
+      "alias": "hydrogen from a gas cylinder",
+      "group": "G1",
+      "s": "SYN-P002.s1"
+     },
+     {
+      "t": "node",
+      "id": "N02",
+      "label": "Mass flow controller",
+      "group": "G1",
+      "s": "SYN-P002.s1"
+     },
+     {
+      "t": "node",
+      "id": "N03",
+      "label": "Fixed-bed reactor",
+      "alias": "reactor",
+      "group": "G2",
+      "s": "SYN-P002.s1"
+     },
+     {
+      "t": "node",
+      "id": "N04",
+      "label": "Tube furnace",
+      "alias": "furnace",
+      "group": "G2",
+      "s": "SYN-P002.s2"
+     },
+     {
+      "t": "node",
+      "id": "N05",
+      "label": "Condenser",
+      "group": "G3",
+      "s": "SYN-P003.s1"
+     },
+     {
+      "t": "node",
+      "id": "N06",
+      "label": "Gas-liquid separator",
+      "group": "G3",
+      "s": "SYN-P003.s2"
+     },
+     {
+      "t": "node",
+      "id": "N07",
+      "label": "Online gas chromatograph",
+      "group": "G3",
+      "s": "SYN-P003.s2"
+     },
+     {
+      "t": "node",
+      "id": "N10",
+      "label": "Back-pressure regulator",
+      "group": "G3",
+      "s": "SYN-P002.s3"
+     }
+    ],
+    "02-relations.json": [
+     {
+      "t": "node",
+      "id": "N08",
+      "label": "Thermocouple",
+      "group": "G2",
+      "s": "SYN-P004"
+     },
+     {
+      "t": "node",
+      "id": "N09",
+      "label": "Temperature controller",
+      "group": "G2",
+      "s": "SYN-P004"
+     },
+     {
+      "t": "edge",
+      "id": "E01",
+      "a": "N01",
+      "b": "N02",
+      "kind": "material",
+      "label": "H2",
+      "s": "SYN-P002.s1"
+     },
+     {
+      "t": "edge",
+      "id": "E02",
+      "a": "N02",
+      "b": "N03",
+      "kind": "material",
+      "s": "SYN-P002.s1"
+     },
+     {
+      "t": "edge",
+      "id": "E03",
+      "a": "N03",
+      "b": "N05",
+      "kind": "material",
+      "label": "effluent",
+      "s": "SYN-P003.s1"
+     },
+     {
+      "t": "edge",
+      "id": "E04",
+      "a": "N05",
+      "b": "N10",
+      "kind": "material",
+      "s": "SYN-P002.s3",
+      "ev": "supported",
+      "why": "the regulator sits downstream of the condenser"
+     },
+     {
+      "t": "edge",
+      "id": "E05",
+      "a": "N10",
+      "b": "N06",
+      "kind": "material",
+      "s": "SYN-P003.s2",
+      "s2": "SYN-P002.s3",
+      "ev": "supported",
+      "why": "condensed liquid is collected in the separator after the condenser line"
+     },
+     {
+      "t": "edge",
+      "id": "E06",
+      "a": "N06",
+      "b": "N07",
+      "kind": "material",
+      "label": "uncondensed gas",
+      "s": "SYN-P003.s2"
+     },
+     {
+      "t": "edge",
+      "id": "E07",
+      "a": "N08",
+      "b": "N09",
+      "kind": "signal",
+      "label": "T signal",
+      "s": "SYN-P004"
+     },
+     {
+      "t": "edge",
+      "id": "E08",
+      "a": "N09",
+      "b": "N04",
+      "kind": "signal",
+      "label": "power",
+      "s": "SYN-P004"
+     },
+     {
+      "t": "edge",
+      "id": "E09",
+      "a": "N04",
+      "b": "N03",
+      "kind": "energy",
+      "label": "heat",
+      "s": "SYN-P002.s2"
+     },
+     {
+      "t": "param",
+      "of": "N02",
+      "k": "flow",
+      "v": "50",
+      "u": "mL/min",
+      "s": "SYN-P002.s1"
+     }
+    ],
+    "03-values.json": [
+     {
+      "t": "param",
+      "of": "N03",
+      "k": "T",
+      "v": "350",
+      "u": "°C",
+      "s": "SYN-P002.s2"
+     },
+     {
+      "t": "param",
+      "of": "N10",
+      "k": "P",
+      "v": "2.0",
+      "u": "MPa",
+      "s": "SYN-P002.s3"
+     },
+     {
+      "t": "param",
+      "of": "N05",
+      "k": "T",
+      "v": "5",
+      "u": "°C",
+      "s": "SYN-P003.s1"
+     },
+     {
+      "t": "req",
+      "id": "R1",
+      "from": "wo:/deliverables/0",
+      "text": "Editable SVG apparatus diagram with flow direction",
+      "status": "met",
+      "by": [
+       "F1"
+      ]
+     },
+     {
+      "t": "req",
+      "id": "R2",
+      "from": "wo:/requirements/0",
+      "text": "Label operating values with units",
+      "status": "met",
+      "by": [
+       "N02.flow",
+       "N03.T",
+       "N10.P",
+       "N05.T"
+      ]
+     },
+     {
+      "t": "req",
+      "id": "R3",
+      "from": "wo:/requirements/1",
+      "text": "Distinguish material flow from signal lines",
+      "status": "met",
+      "by": [
+       "E07",
+       "E08"
+      ]
+     },
+     {
+      "t": "req",
+      "id": "R4",
+      "from": "wo:/requirements/2",
+      "text": "Mark the liquid outlet",
+      "status": "blocked",
+      "why": "the material names no liquid outlet beyond collection in the separator"
+     },
+     {
+      "t": "issue",
+      "type": "missing",
+      "detail": "the liquid outlet of the separator is not described",
+      "s": "SYN-P003.s2"
+     }
+    ]
+   },
+   "commands": [
+    "build"
+   ],
+   "expect": {
+    "status": "complete",
+    "gating_pass": [
+     "K1",
+     "K2",
+     "K3",
+     "K4",
+     "K5",
+     "K6"
+    ],
+    "files": [
+     "apparatus.svg",
+     "apparatus.pdf",
+     "apparatus.png",
+     "result.json"
+    ],
+    "conflicts": 0,
+    "layout": {
+     "reading_order_breaks": 0,
+     "max_detour_mm": 6,
+     "min_text_pt": 6.0,
+     "crossings": 0,
+     "along": 0
+    }
+   }
+  },
+  {
+   "case_id": "SYN-002",
+   "title": "Technical route in Chinese with three stages (engine layout, bands)",
+   "files": {
+    "case.json": {
+     "case_id": "SYN-002",
+     "output_contract": [
+      "case_id",
+      "status",
+      "editable_source",
+      "export_artifact",
+      "content_map",
+      "compliance_checks",
+      "exceptions"
+     ]
+    },
+    "task.md": "# 任务\n\n根据 material.json 绘制三阶段技术路线图，输出可编辑 SVG 及 PNG、PDF，并记录各要素来源。\n",
+    "material.json": {
+     "paragraphs": [
+      {
+       "id": "SYN2-P001",
+       "text": "本研究分为三个阶段。第一阶段为催化剂制备，采用浸渍法将镍负载于氧化铝载体上，随后在 500 °C 下煅烧 4 h。"
+      },
+      {
+       "id": "SYN2-P002",
+       "text": "第二阶段为性能评价，在固定床反应器中考察温度与空速对转化率的影响。"
+      },
+      {
+       "id": "SYN2-P003",
+       "text": "第三阶段为机理分析，结合原位红外表征与密度泛函计算解释反应路径。性能评价的结果用于筛选机理分析所用的样品。"
+      }
+     ]
+    },
+    "artifacts/figure-workorder.json": {
+     "figure_type": "apparatus_and_technical_route",
+     "deliverables": [
+      "三阶段技术路线图（SVG，含 PNG 与 PDF 导出）"
+     ],
+     "requirements": [
+      "标注关键工艺参数"
+     ]
+    }
+   },
+   "spec": {
+    "01-route.json": [
+     {
+      "t": "fig",
+      "id": "F1",
+      "name": "route",
+      "kind": "route",
+      "title": "技术路线图",
+      "layout": "bands",
+      "lang": "zh",
+      "page": "double"
+     },
+     {
+      "t": "group",
+      "id": "G1",
+      "label": "第一阶段：催化剂制备",
+      "kind": "stage",
+      "s": "SYN2-P001.s2"
+     },
+     {
+      "t": "group",
+      "id": "G2",
+      "label": "第二阶段：性能评价",
+      "kind": "stage",
+      "s": "SYN2-P002"
+     },
+     {
+      "t": "group",
+      "id": "G3",
+      "label": "第三阶段：机理分析",
+      "kind": "stage",
+      "s": "SYN2-P003.s1"
+     },
+     {
+      "t": "node",
+      "id": "N01",
+      "label": "浸渍法",
+      "group": "G1",
+      "n": 1,
+      "s": "SYN2-P001.s2"
+     },
+     {
+      "t": "node",
+      "id": "N02",
+      "label": "煅烧",
+      "group": "G1",
+      "n": 2,
+      "s": "SYN2-P001.s2"
+     },
+     {
+      "t": "node",
+      "id": "N03",
+      "label": "固定床反应器",
+      "group": "G2",
+      "n": 3,
+      "s": "SYN2-P002"
+     },
+     {
+      "t": "node",
+      "id": "N04",
+      "label": "转化率",
+      "group": "G2",
+      "n": 4,
+      "s": "SYN2-P002"
+     },
+     {
+      "t": "node",
+      "id": "N05",
+      "label": "原位红外表征",
+      "group": "G3",
+      "n": 5,
+      "s": "SYN2-P003.s1"
+     },
+     {
+      "t": "node",
+      "id": "N06",
+      "label": "密度泛函计算",
+      "group": "G3",
+      "n": 6,
+      "s": "SYN2-P003.s1"
+     },
+     {
+      "t": "param",
+      "of": "N02",
+      "k": "T",
+      "v": "500",
+      "u": "°C",
+      "s": "SYN2-P001.s2"
+     },
+     {
+      "t": "param",
+      "of": "N02",
+      "k": "t",
+      "v": "4",
+      "u": "h",
+      "s": "SYN2-P001.s2"
+     }
+    ],
+    "02-links.json": [
+     {
+      "t": "edge",
+      "id": "E01",
+      "a": "N01",
+      "b": "N02",
+      "kind": "sequence",
+      "s": "SYN2-P001.s2"
+     },
+     {
+      "t": "edge",
+      "id": "E02",
+      "a": "N02",
+      "b": "N03",
+      "kind": "sequence",
+      "s": "SYN2-P001.s1",
+      "s2": "SYN2-P002",
+      "ev": "supported",
+      "why": "the prepared catalyst is evaluated in the second stage"
+     },
+     {
+      "t": "edge",
+      "id": "E03",
+      "a": "N03",
+      "b": "N04",
+      "kind": "sequence",
+      "s": "SYN2-P002"
+     },
+     {
+      "t": "edge",
+      "id": "E04",
+      "a": "N04",
+      "b": "N05",
+      "kind": "dependency",
+      "label": "筛选样品",
+      "s": "SYN2-P003.s2",
+      "ev": "supported",
+      "why": "the evaluation results select the samples for the mechanism study"
+     },
+     {
+      "t": "edge",
+      "id": "E05",
+      "a": "N05",
+      "b": "N06",
+      "kind": "sequence",
+      "s": "SYN2-P003.s1"
+     },
+     {
+      "t": "req",
+      "id": "R1",
+      "from": "wo:/deliverables/0",
+      "text": "三阶段技术路线图",
+      "status": "met",
+      "by": [
+       "F1"
+      ]
+     },
+     {
+      "t": "req",
+      "id": "R2",
+      "from": "wo:/requirements/0",
+      "text": "标注关键工艺参数",
+      "status": "met",
+      "by": [
+       "N02.T",
+       "N02.t"
+      ]
+     }
+    ]
+   },
+   "commands": [
+    "build"
+   ],
+   "expect": {
+    "status": "complete",
+    "gating_pass": [
+     "K1",
+     "K2",
+     "K3",
+     "K4",
+     "K5",
+     "K6"
+    ],
+    "files": [
+     "route.svg",
+     "route.pdf",
+     "route.png"
+    ],
+    "conflicts": 0,
+    "layout": {
+     "reading_order_breaks": 0,
+     "max_detour_mm": 6,
+     "min_text_pt": 6.0,
+     "crossings": 0
+    }
+   }
+  },
+  {
+   "case_id": "SYN-003",
+   "title": "Hand-written SVG adopted into the pipeline (mode draw)",
+   "files": {
+    "case.json": {
+     "case_id": "SYN-003",
+     "output_contract": [
+      "case_id",
+      "status",
+      "editable_source",
+      "export_artifact",
+      "content_map",
+      "compliance_checks",
+      "exceptions"
+     ]
+    },
+    "task.md": "# Task\n\nDraw the sample path of the measurement described in material.json as an editable SVG with PNG and PDF exports.\n",
+    "material.json": {
+     "paragraphs": [
+      {
+       "id": "SYN3-P001",
+       "text": "The sample was injected into the separation column, and the eluate passed into the UV detector."
+      }
+     ]
+    }
+   },
+   "spec": {
+    "01-main.json": [
+     {
+      "t": "fig",
+      "id": "F1",
+      "name": "scheme",
+      "kind": "process",
+      "title": "Sample path"
+     },
+     {
+      "t": "node",
+      "id": "N01",
+      "label": "Separation column",
+      "alias": "column",
+      "s": "SYN3-P001"
+     },
+     {
+      "t": "node",
+      "id": "N02",
+      "label": "UV detector",
+      "s": "SYN3-P001"
+     },
+     {
+      "t": "edge",
+      "id": "E01",
+      "a": "N01",
+      "b": "N02",
+      "kind": "material",
+      "label": "eluate",
+      "s": "SYN3-P001"
+     },
+     {
+      "t": "req",
+      "id": "R1",
+      "from": "task:p2",
+      "text": "sample path as an editable SVG",
+      "status": "met",
+      "by": [
+       "F1"
+      ]
+     }
+    ]
+   },
+   "draw": {
+    "scheme.svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120mm\" height=\"40mm\" viewBox=\"0 0 453.5 151.2\">\n<rect width=\"453.5\" height=\"151.2\" fill=\"#ffffff\"/>\n<text x=\"226.7\" y=\"22\" font-family=\"Arial, sans-serif\" font-size=\"13\" text-anchor=\"middle\" font-weight=\"bold\" fill=\"#111827\">Sample path</text>\n<g id=\"N01\"><ellipse cx=\"110\" cy=\"88\" rx=\"72\" ry=\"26\" fill=\"#f1f5f9\" stroke=\"#334155\"/><text x=\"110\" y=\"92\" font-family=\"Arial, sans-serif\" font-size=\"11\" text-anchor=\"middle\" fill=\"#111827\">Separation column</text></g>\n<g id=\"E01\"><line x1=\"182\" y1=\"88\" x2=\"262\" y2=\"88\" stroke=\"#1f2937\" stroke-width=\"1.5\"/><polygon points=\"270,88 260,83 260,93\" fill=\"#1f2937\"/><text x=\"222\" y=\"80\" font-family=\"Arial, sans-serif\" font-size=\"10\" text-anchor=\"middle\" fill=\"#111827\">eluate</text></g>\n<g id=\"N02\"><rect x=\"270\" y=\"64\" width=\"120\" height=\"48\" rx=\"4\" fill=\"#f8fafc\" stroke=\"#334155\"/><text x=\"330\" y=\"92\" font-family=\"Arial, sans-serif\" font-size=\"11\" text-anchor=\"middle\" fill=\"#111827\">UV detector</text></g>\n</svg>\n"
+   },
+   "commands": [
+    "adopt scheme.svg"
+   ],
+   "expect": {
+    "status": "complete",
+    "gating_pass": [
+     "K1",
+     "K2",
+     "K3",
+     "K4",
+     "K5",
+     "K6"
+    ],
+    "files": [
+     "scheme.svg",
+     "scheme.pdf",
+     "scheme.png"
+    ],
+    "conflicts": 0
+   }
+  },
+  {
+   "case_id": "SYN-004",
+   "title": "Contract that names its own files (path-typed output contract)",
+   "base": "SYN-001",
+   "files": {
+    "case.json": {
+     "case_id": "SYN-004",
+     "output_contract": {
+      "status": {
+       "type": "string",
+       "required": true,
+       "description": "complete|partial|blocked"
+      },
+      "editable_source": {
+       "type": "path",
+       "required": true,
+       "value": "figure.svg"
+      },
+      "export_artifact": {
+       "type": "path",
+       "required": true,
+       "value": "figure.png"
+      },
+      "content_map": {
+       "type": "path",
+       "required": true,
+       "value": "content_map.json"
+      },
+      "compliance_checks": {
+       "type": "object",
+       "required": true
+      },
+      "exceptions": {
+       "type": "array",
+       "required": true
+      }
+     }
+    }
+   },
+   "commands": [
+    "build"
+   ],
+   "expect": {
+    "status": "complete",
+    "gating_pass": [
+     "K1",
+     "K2",
+     "K3",
+     "K4",
+     "K5",
+     "K6"
+    ],
+    "files": [
+     "figure.svg",
+     "figure.png",
+     "content_map.json"
+    ],
+    "conflicts": 0
+   }
+  },
+  {
+   "case_id": "SYN-005",
+   "title": "Route with numbered steps, a step without an incoming edge and a group of inputs (engine layout, bands)",
+   "files": {
+    "case.json": {
+     "case_id": "SYN-005",
+     "output_contract": [
+      "case_id",
+      "status",
+      "editable_source",
+      "export_artifact",
+      "content_map",
+      "compliance_checks",
+      "exceptions"
+     ]
+    },
+    "task.md": "# Task\n\nDraw the technical route of the electrospun membrane study in material.json as an editable SVG with PNG and PDF exports, following artifacts/figure-workorder.json.\n",
+    "material.json": {
+     "paragraphs": [
+      {
+       "id": "SYN5-P001",
+       "text": "Polyacrylonitrile (PAN) was dissolved in N,N-dimethylformamide (DMF) at 10 wt% and stirred for 12 h at 60 °C. The solution was degassed for 30 min and loaded into a 10 mL syringe."
+      },
+      {
+       "id": "SYN5-P002",
+       "text": "The syringe was mounted on a syringe pump that fed the solution at 0.5 mL/h to a stainless-steel needle. A high-voltage supply applied 15 kV between the needle and the collector."
+      },
+      {
+       "id": "SYN5-P003",
+       "text": "The fibers were collected on a grounded rotating drum covered with one of three substrates: aluminium foil, copper mesh or a glass slide. The collected membrane was dried in a vacuum oven at 60 °C for 6 h."
+      },
+      {
+       "id": "SYN5-P004",
+       "text": "Fiber diameters were measured from SEM images, and tensile tests followed ASTM D882, with a Kynar 761 film as the reference."
+      }
+     ]
+    },
+    "artifacts/figure-workorder.json": {
+     "figure_type": "apparatus_and_technical_route",
+     "deliverables": [
+      "Technical route of the electrospun membrane study (SVG, PNG, PDF)"
+     ],
+     "requirements": [
+      "Number the steps in process order",
+      "Show which substrates the collector can carry"
+     ]
+    }
+   },
+   "spec": {
+    "01-steps.json": [
+     {
+      "t": "fig",
+      "id": "F1",
+      "name": "route",
+      "kind": "route",
+      "layout": "bands",
+      "dir": "TB",
+      "page": "double",
+      "title": "Electrospun membrane: preparation, spinning and testing"
+     },
+     {
+      "t": "group",
+      "id": "G1",
+      "label": "Solution preparation",
+      "kind": "stage",
+      "s": "SYN5-P001.s1"
+     },
+     {
+      "t": "group",
+      "id": "G2",
+      "label": "Electrospinning",
+      "kind": "stage",
+      "s": "SYN5-P002"
+     },
+     {
+      "t": "group",
+      "id": "G3",
+      "label": "Collector substrates",
+      "kind": "zone",
+      "s": "SYN5-P003.s1"
+     },
+     {
+      "t": "group",
+      "id": "G4",
+      "label": "Characterization",
+      "kind": "stage",
+      "s": "SYN5-P004"
+     },
+     {
+      "t": "node",
+      "id": "N01",
+      "label": "Dissolve PAN in DMF",
+      "alias": "dissolved",
+      "group": "G1",
+      "n": 1,
+      "s": "SYN5-P001.s1"
+     },
+     {
+      "t": "node",
+      "id": "N02",
+      "label": "Stir solution",
+      "alias": "stirred",
+      "group": "G1",
+      "n": 2,
+      "s": "SYN5-P001.s1"
+     },
+     {
+      "t": "node",
+      "id": "N03",
+      "label": "Degas solution",
+      "alias": "degassed",
+      "group": "G1",
+      "n": 3,
+      "s": "SYN5-P001.s2"
+     },
+     {
+      "t": "node",
+      "id": "N04",
+      "label": "Load syringe",
+      "alias": "syringe",
+      "group": "G1",
+      "n": 4,
+      "s": "SYN5-P001.s2"
+     },
+     {
+      "t": "node",
+      "id": "N05",
+      "label": "Syringe pump",
+      "group": "G2",
+      "n": 5,
+      "s": "SYN5-P002.s1"
+     },
+     {
+      "t": "node",
+      "id": "N06",
+      "label": "High-voltage supply",
+      "group": "G2",
+      "n": 6,
+      "s": "SYN5-P002.s2"
+     }
+    ],
+    "02-more.json": [
+     {
+      "t": "node",
+      "id": "N07",
+      "label": "Rotating drum collector",
+      "alias": [
+       "rotating drum",
+       "collector"
+      ],
+      "group": "G2",
+      "n": 7,
+      "s": "SYN5-P003.s1"
+     },
+     {
+      "t": "node",
+      "id": "N08",
+      "label": "Vacuum oven drying",
+      "alias": "vacuum oven",
+      "group": "G2",
+      "n": 8,
+      "s": "SYN5-P003.s2"
+     },
+     {
+      "t": "node",
+      "id": "N09",
+      "label": "SEM fiber diameter",
+      "alias": "SEM",
+      "group": "G4",
+      "n": 9,
+      "s": "SYN5-P004"
+     },
+     {
+      "t": "node",
+      "id": "N10",
+      "label": "Tensile test",
+      "alias": "tensile tests",
+      "group": "G4",
+      "n": 10,
+      "s": "SYN5-P004"
+     },
+     {
+      "t": "node",
+      "id": "N11",
+      "label": "Aluminium foil",
+      "kind": "material",
+      "group": "G3",
+      "s": "SYN5-P003.s1"
+     },
+     {
+      "t": "node",
+      "id": "N12",
+      "label": "Copper mesh",
+      "kind": "material",
+      "group": "G3",
+      "s": "SYN5-P003.s1"
+     },
+     {
+      "t": "node",
+      "id": "N13",
+      "label": "Glass slide",
+      "kind": "material",
+      "group": "G3",
+      "s": "SYN5-P003.s1"
+     },
+     {
+      "t": "edge",
+      "id": "E01",
+      "a": "N01",
+      "b": "N02",
+      "kind": "sequence",
+      "s": "SYN5-P001.s1"
+     },
+     {
+      "t": "edge",
+      "id": "E02",
+      "a": "N02",
+      "b": "N03",
+      "kind": "sequence",
+      "s": "SYN5-P001.s2",
+      "s2": "SYN5-P001.s1",
+      "ev": "supported",
+      "why": "the stirred solution is degassed next"
+     },
+     {
+      "t": "edge",
+      "id": "E03",
+      "a": "N03",
+      "b": "N04",
+      "kind": "sequence",
+      "s": "SYN5-P001.s2"
+     },
+     {
+      "t": "edge",
+      "id": "E04",
+      "a": "N04",
+      "b": "N05",
+      "kind": "material",
+      "label": "PAN solution",
+      "s": "SYN5-P002.s1"
+     },
+     {
+      "t": "edge",
+      "id": "E05",
+      "a": "N05",
+      "b": "N07",
+      "kind": "material",
+      "label": "fibers",
+      "s": "SYN5-P002.s1",
+      "s2": "SYN5-P003.s1",
+      "ev": "supported",
+      "why": "the pump feeds the needle and the fibers land on the drum"
+     }
+    ],
+    "03-links.json": [
+     {
+      "t": "edge",
+      "id": "E06",
+      "a": "N06",
+      "b": "N07",
+      "kind": "energy",
+      "label": "15 kV",
+      "s": "SYN5-P002.s2"
+     },
+     {
+      "t": "edge",
+      "id": "E07",
+      "a": "N07",
+      "b": "N08",
+      "kind": "sequence",
+      "s": "SYN5-P003.s2",
+      "s2": "SYN5-P003.s1"
+     },
+     {
+      "t": "edge",
+      "id": "E08",
+      "a": "N08",
+      "b": "N09",
+      "kind": "sequence",
+      "s": "SYN5-P004",
+      "s2": "SYN5-P003.s2",
+      "ev": "supported",
+      "why": "the dried membrane is characterized"
+     },
+     {
+      "t": "edge",
+      "id": "E09",
+      "a": "N09",
+      "b": "N10",
+      "kind": "sequence",
+      "s": "SYN5-P004"
+     },
+     {
+      "t": "edge",
+      "id": "E10",
+      "a": "N11",
+      "b": "N07",
+      "kind": "material",
+      "label": "substrate",
+      "s": "SYN5-P003.s1"
+     },
+     {
+      "t": "edge",
+      "id": "E11",
+      "a": "N12",
+      "b": "N07",
+      "kind": "material",
+      "label": "substrate",
+      "s": "SYN5-P003.s1"
+     },
+     {
+      "t": "edge",
+      "id": "E12",
+      "a": "N13",
+      "b": "N07",
+      "kind": "material",
+      "label": "substrate",
+      "s": "SYN5-P003.s1"
+     },
+     {
+      "t": "param",
+      "of": "N01",
+      "k": "c",
+      "v": "10",
+      "u": "wt%",
+      "s": "SYN5-P001.s1"
+     },
+     {
+      "t": "param",
+      "of": "N02",
+      "k": "t",
+      "v": "12",
+      "u": "h",
+      "s": "SYN5-P001.s1"
+     },
+     {
+      "t": "param",
+      "of": "N05",
+      "k": "rate",
+      "v": "0.5",
+      "u": "mL/h",
+      "s": "SYN5-P002.s1"
+     },
+     {
+      "t": "param",
+      "of": "N06",
+      "k": "U",
+      "v": "15",
+      "u": "kV",
+      "s": "SYN5-P002.s2"
+     },
+     {
+      "t": "param",
+      "of": "N08",
+      "k": "T",
+      "v": "60",
+      "u": "°C",
+      "s": "SYN5-P003.s2"
+     }
+    ],
+    "04-reqs.json": [
+     {
+      "t": "param",
+      "of": "N08",
+      "k": "t",
+      "v": "6",
+      "u": "h",
+      "s": "SYN5-P003.s2"
+     },
+     {
+      "t": "req",
+      "id": "R1",
+      "from": "wo:/deliverables/0",
+      "text": "Technical route of the electrospun membrane study",
+      "status": "met",
+      "by": [
+       "F1"
+      ]
+     },
+     {
+      "t": "req",
+      "id": "R2",
+      "from": "wo:/requirements/0",
+      "text": "Number the steps in process order",
+      "status": "met",
+      "by": [
+       "N01",
+       "N10"
+      ]
+     },
+     {
+      "t": "req",
+      "id": "R3",
+      "from": "wo:/requirements/1",
+      "text": "Show which substrates the collector can carry",
+      "status": "met",
+      "by": [
+       "E10",
+       "E11",
+       "E12"
+      ]
+     }
+    ]
+   },
+   "commands": [
+    "build"
+   ],
+   "expect": {
+    "status": "complete",
+    "gating_pass": [
+     "K1",
+     "K2",
+     "K3",
+     "K4",
+     "K5",
+     "K6"
+    ],
+    "files": [
+     "route.svg",
+     "route.pdf",
+     "route.png"
+    ],
+    "conflicts": 0,
+    "layout": {
+     "reading_order_breaks": 0,
+     "max_detour_mm": 6,
+     "min_text_pt": 6.0,
+     "crossings": 0,
+     "along": 0
+    },
+    "not_in_ledger": [
+     "ASTM D882",
+     "Kynar 761"
+    ]
+   }
+  },
+  {
+   "case_id": "SYN-006",
+   "title": "Figure crowded onto a fixed small page: text under 6 pt must fail K3",
+   "base": "SYN-001",
+   "files": {
+    "case.json": {
+     "case_id": "SYN-006",
+     "output_contract": [
+      "case_id",
+      "status",
+      "editable_source",
+      "export_artifact",
+      "content_map",
+      "compliance_checks",
+      "exceptions"
+     ]
+    }
+   },
+   "spec": {
+    "99-small-page.json": [
+     {
+      "t": "fig",
+      "id": "F1",
+      "name": "apparatus",
+      "kind": "apparatus",
+      "title": "Continuous-flow fixed-bed reactor system",
+      "layout": "train",
+      "page": "85x40"
+     }
+    ]
+   },
+   "commands": [
+    "build"
+   ],
+   "expect": {
+    "status": "partial",
+    "gating_pass": [
+     "K1",
+     "K2",
+     "K4",
+     "K5",
+     "K6"
+    ],
+    "gating_fail": [
+     "K3"
+    ],
+    "files": [
+     "apparatus.svg",
+     "apparatus.pdf",
+     "apparatus.png",
+     "result.json"
+    ]
+   }
+  },
+  {
+   "case_id": "SYN-007",
+   "title": "The inputs of SYN-005 as a group nested in the stage they feed: drawn as a framed row next to the step",
+   "base": "SYN-005",
+   "files": {
+    "case.json": {
+     "case_id": "SYN-007",
+     "output_contract": [
+      "case_id",
+      "status",
+      "editable_source",
+      "export_artifact",
+      "content_map",
+      "compliance_checks",
+      "exceptions"
+     ]
+    }
+   },
+   "spec": {
+    "99-nested.json": [
+     {
+      "t": "group",
+      "id": "G3",
+      "label": "Collector substrates",
+      "kind": "zone",
+      "parent": "G2",
+      "s": "SYN5-P003.s1"
+     }
+    ]
+   },
+   "commands": [
+    "build"
+   ],
+   "expect": {
+    "status": "complete",
+    "gating_pass": [
+     "K1",
+     "K2",
+     "K3",
+     "K4",
+     "K5",
+     "K6"
+    ],
+    "files": [
+     "route.svg",
+     "route.pdf",
+     "route.png"
+    ],
+    "conflicts": 0,
+    "layout": {
+     "reading_order_breaks": 0,
+     "max_detour_mm": 6,
+     "min_text_pt": 6.0,
+     "crossings": 0
+    }
+   }
+  },
+  {
+   "case_id": "SYN-008",
+   "title": "Edit of a supplied SVG in place: relabel, recolour, delete; every other byte kept",
+   "files": {
+    "case.json": {
+     "case_id": "SYN-008",
+     "output_contract": [
+      "case_id",
+      "status",
+      "editable_source",
+      "export_artifact",
+      "content_map",
+      "compliance_checks",
+      "exceptions"
+     ]
+    },
+    "task.md": "# Task\n\nEdit the supplied figure artifacts/start.svg as artifacts/figure-workorder.json asks. Keep everything else of the figure unchanged and record each change.\n",
+    "material.json": {
+     "paragraphs": [
+      {
+       "id": "SYN8-P001",
+       "text": "The feed pump delivers the mixture to a water-cooled condenser, and the condensate flows into product tank T-2."
+      }
+     ]
+    },
+    "artifacts/start.svg": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\r\n<!-- synthetic starting figure for the TraceFig self-test -->\r\n<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" width=\"160mm\" height=\"70mm\" viewBox=\"0 0 605 265\">\r\n  <defs><style><![CDATA[ .lbl { font-family: Arial, sans-serif; font-size: 13px; fill: #111827 } ]]></style></defs>\r\n  <rect width=\"605\" height=\"265\" fill=\"#ffffff\"/>\r\n  <image id=\"photo\" x=\"470\" y=\"20\" width=\"110\" height=\"80\" xlink:href=\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==\"/>\r\n  <g id=\"pump\"><rect x=\"30\" y=\"140\" width=\"110\" height=\"50\" rx=\"4\" fill=\"#f8fafc\" stroke=\"#334155\"/><text id=\"pump-label\" class=\"lbl\" x=\"85\" y=\"170\" text-anchor=\"middle\">Feed pump</text></g>\r\n  <g id='cooler'><rect x='240' y='140' width='120' height='50' rx='4' fill='#f8fafc' stroke='#334155'/><text id='cooler-label' class='lbl' x='300' y='170' text-anchor='middle'>Cooler</text></g>\r\n  <g id=\"tank\"><rect x=\"450\" y=\"135\" width=\"120\" height=\"60\" rx=\"4\" fill=\"#f8fafc\" stroke=\"#334155\"/><text id=\"tank-label\" class=\"lbl\" x=\"510\" y=\"160\" text-anchor=\"middle\"><tspan x=\"510\" dy=\"0\">Product</tspan><tspan x=\"510\" dy=\"16\">tank T-2</tspan></text></g>\r\n  <path id=\"pipe1\" d=\"M140 165 L232 165\" stroke=\"#000000\" stroke-width=\"2\" fill=\"none\"/><polygon id=\"pipe1-head\" points=\"240,165 230,160 230,170\" fill=\"#000000\"/>\r\n  <path id=\"pipe2\" d=\"M360 165 L442 165\" stroke=\"#000000\" stroke-width=\"2\" fill=\"none\"/><polygon id=\"pipe2-head\" points=\"450,165 440,160 440,170\" fill=\"#000000\"/>\r\n  <text id=\"draft-note\" class=\"lbl\" x=\"30\" y=\"240\">DRAFT - remove before use</text>\r\n</svg>\r\n",
+    "artifacts/figure-workorder.json": {
+     "figure_type": "apparatus_and_technical_route",
+     "edits": [
+      "Rename the cooler to condenser, as in the material",
+      "Draw the cooling line from the condenser to the tank in blue",
+      "Remove the draft note"
+     ]
+    }
+   },
+   "spec": {
+    "01-edits.json": [
+     {
+      "t": "fig",
+      "id": "F1",
+      "name": "apparatus-edited",
+      "edit": "artifacts/start.svg"
+     },
+     {
+      "t": "svgop",
+      "file": "artifacts/start.svg",
+      "do": "set_text",
+      "id": "cooler-label",
+      "old": "Cooler",
+      "to": "Condenser",
+      "why": "wo:/edits/0"
+     },
+     {
+      "t": "svgop",
+      "file": "artifacts/start.svg",
+      "do": "set_attr",
+      "id": "pipe2",
+      "attr": "stroke",
+      "old": "#000000",
+      "to": "#1d4ed8",
+      "why": "wo:/edits/1"
+     },
+     {
+      "t": "svgop",
+      "file": "artifacts/start.svg",
+      "do": "set_attr",
+      "id": "pipe2-head",
+      "attr": "fill",
+      "old": "#000000",
+      "to": "#1d4ed8",
+      "why": "wo:/edits/1"
+     },
+     {
+      "t": "svgop",
+      "file": "artifacts/start.svg",
+      "do": "delete",
+      "id": "draft-note",
+      "why": "wo:/edits/2"
+     },
+     {
+      "t": "req",
+      "id": "R1",
+      "from": "wo:/edits/0",
+      "text": "Rename the cooler to condenser",
+      "status": "met",
+      "by": [
+       "F1"
+      ]
+     },
+     {
+      "t": "req",
+      "id": "R2",
+      "from": "wo:/edits/1",
+      "text": "Cooling line in blue",
+      "status": "met",
+      "by": [
+       "F1"
+      ]
+     },
+     {
+      "t": "req",
+      "id": "R3",
+      "from": "wo:/edits/2",
+      "text": "Remove the draft note",
+      "status": "met",
+      "by": [
+       "F1"
+      ]
+     }
+    ]
+   },
+   "commands": [
+    "build"
+   ],
+   "expect": {
+    "status": "complete",
+    "gating_pass": [
+     "K1",
+     "K2",
+     "K3",
+     "K4",
+     "K5",
+     "K6"
+    ],
+    "files": [
+     "apparatus-edited.svg",
+     "apparatus-edited.pdf",
+     "apparatus-edited.png"
+    ],
+    "patch": {
+     "file": "artifacts/start.svg",
+     "output": "apparatus-edited.svg",
+     "changed_text": "Condenser",
+     "gone": "draft-note",
+     "kept_ids": [
+      "photo",
+      "pump-label",
+      "tank-label",
+      "pipe1"
+     ]
+    }
+   }
+  },
+  {
+   "case_id": "SYN-009",
+   "title": "The same edit with a stale old value: nothing is applied and B25 says why",
+   "base": "SYN-008",
+   "files": {
+    "case.json": {
+     "case_id": "SYN-009",
+     "output_contract": [
+      "case_id",
+      "status",
+      "editable_source",
+      "export_artifact",
+      "content_map",
+      "compliance_checks",
+      "exceptions"
+     ]
+    }
+   },
+   "spec": {
+    "02-stale.json": [
+     {
+      "t": "svgop",
+      "file": "artifacts/start.svg",
+      "do": "set_text",
+      "id": "cooler-label",
+      "old": "Chiller",
+      "to": "Condenser",
+      "why": "wo:/edits/0"
+     }
+    ]
+   },
+   "commands": [
+    "build"
+   ],
+   "expect": {
+    "status": "partial",
+    "output_contains": [
+     "B25",
+     "not the expected old value"
+    ]
+   }
+  },
+  {
+   "case_id": "SYN-010",
+   "title": "Apparatus with named ports: a distillation column, its condenser and the coolant lines",
+   "files": {
+    "case.json": {
+     "case_id": "SYN-010",
+     "domain": "figure",
+     "output_contract": [
+      "case_id",
+      "status",
+      "editable_source",
+      "export_artifact",
+      "content_map",
+      "compliance_checks",
+      "exceptions"
+     ]
+    },
+    "task.md": "# Task\n\nDraw the distillation set-up described in material.json as an apparatus diagram with the correct inlets and outlets. Deliver an editable SVG with PNG and PDF exports and record the source of every element in /app/output/result.json.\n",
+    "material.json": {
+     "paper": {
+      "title": "Synthetic example",
+      "paragraphs": [
+       {
+        "id": "SYN10-P001",
+        "section": "Methods",
+        "text": "The mixture was separated in a packed distillation column operated at atmospheric pressure."
+       },
+       {
+        "id": "SYN10-P002",
+        "section": "Methods",
+        "text": "The feed was pumped by a metering pump at 2 mL/min into the feed inlet of the column. The vapor leaving the top of the column was condensed in a water-cooled condenser, and part of the condensate was returned to the column as reflux."
+       },
+       {
+        "id": "SYN10-P003",
+        "section": "Methods",
+        "text": "Cooling water entered the condenser through the coolant inlet at 15 °C and left through the coolant outlet. The bottoms were withdrawn from the bottom of the column into a bottoms tank."
+       },
+       {
+        "id": "SYN10-P004",
+        "section": "Methods",
+        "text": "The distillate from the condenser was collected in a receiver tank, and its composition was analysed by a gas chromatograph."
+       }
+      ]
+     }
+    },
+    "artifacts/figure-workorder.json": {
+     "figure_type": "apparatus",
+     "deliverables": [
+      "Editable SVG apparatus diagram with flow direction",
+      "PNG and PDF export"
+     ],
+     "requirements": [
+      "Connect each line to the inlet or outlet the text names",
+      "Show the coolant lines of the condenser"
+     ]
+    }
+   },
+   "spec": {
+    "01-main.json": [
+     {
+      "t": "fig",
+      "id": "F1",
+      "name": "distillation",
+      "kind": "apparatus",
+      "title": "Packed distillation set-up",
+      "layout": "train",
+      "page": "double"
+     },
+     {
+      "t": "group",
+      "id": "G1",
+      "label": "Feed",
+      "kind": "zone",
+      "s": "SYN10-P002.s1"
+     },
+     {
+      "t": "group",
+      "id": "G2",
+      "label": "Separation",
+      "kind": "zone",
+      "s": "SYN10-P002.s2"
+     },
+     {
+      "t": "group",
+      "id": "G3",
+      "label": "Collection and analysis",
+      "kind": "zone",
+      "s": "SYN10-P004"
+     },
+     {
+      "t": "node",
+      "id": "N01",
+      "label": "Feed",
+      "kind": "material",
+      "group": "G1",
+      "s": "SYN10-P002.s1"
+     },
+     {
+      "t": "node",
+      "id": "N02",
+      "label": "Metering pump",
+      "group": "G1",
+      "s": "SYN10-P002.s1"
+     },
+     {
+      "t": "node",
+      "id": "N03",
+      "label": "Packed distillation column",
+      "alias": "column",
+      "group": "G2",
+      "s": "SYN10-P001"
+     },
+     {
+      "t": "node",
+      "id": "N04",
+      "label": "Water-cooled condenser",
+      "alias": "condenser",
+      "group": "G2",
+      "s": "SYN10-P002.s2"
+     },
+     {
+      "t": "node",
+      "id": "N05",
+      "label": "Cooling water",
+      "kind": "material",
+      "group": "G2",
+      "s": "SYN10-P003.s1"
+     },
+     {
+      "t": "node",
+      "id": "N06",
+      "label": "Receiver tank",
+      "group": "G3",
+      "s": "SYN10-P004"
+     },
+     {
+      "t": "node",
+      "id": "N07",
+      "label": "Gas chromatograph",
+      "group": "G3",
+      "s": "SYN10-P004"
+     },
+     {
+      "t": "node",
+      "id": "N08",
+      "label": "Bottoms tank",
+      "group": "G3",
+      "s": "SYN10-P003.s2"
+     }
+    ],
+    "02-relations.json": [
+     {
+      "t": "edge",
+      "id": "E01",
+      "a": "N01",
+      "b": "N02",
+      "kind": "material",
+      "b_port": "suction",
+      "s": "SYN10-P002.s1"
+     },
+     {
+      "t": "edge",
+      "id": "E02",
+      "a": "N02",
+      "b": "N03",
+      "kind": "material",
+      "a_port": "discharge",
+      "b_port": "feed",
+      "label": "feed",
+      "s": "SYN10-P002.s1"
+     },
+     {
+      "t": "edge",
+      "id": "E03",
+      "a": "N03",
+      "b": "N04",
+      "kind": "material",
+      "a_port": "top",
+      "b_port": "process_in",
+      "label": "vapor",
+      "s": "SYN10-P002.s2"
+     },
+     {
+      "t": "edge",
+      "id": "E04",
+      "a": "N04",
+      "b": "N03",
+      "kind": "recycle",
+      "b_port": "reflux",
+      "label": "reflux",
+      "s": "SYN10-P002.s2"
+     },
+     {
+      "t": "edge",
+      "id": "E05",
+      "a": "N05",
+      "b": "N04",
+      "kind": "material",
+      "b_port": "coolant_in",
+      "label": "15 °C",
+      "s": "SYN10-P003.s1"
+     },
+     {
+      "t": "edge",
+      "id": "E06",
+      "a": "N04",
+      "b": "N06",
+      "kind": "material",
+      "a_port": "process_out",
+      "label": "distillate",
+      "s": "SYN10-P004"
+     },
+     {
+      "t": "edge",
+      "id": "E07",
+      "a": "N06",
+      "b": "N07",
+      "kind": "material",
+      "label": "sample",
+      "s": "SYN10-P004"
+     },
+     {
+      "t": "edge",
+      "id": "E08",
+      "a": "N03",
+      "b": "N08",
+      "kind": "material",
+      "a_port": "bottom",
+      "label": "bottoms",
+      "s": "SYN10-P003.s2"
+     },
+     {
+      "t": "param",
+      "of": "N02",
+      "k": "flow",
+      "v": "2",
+      "u": "mL/min",
+      "s": "SYN10-P002.s1"
+     }
+    ],
+    "03-requirements.json": [
+     {
+      "t": "req",
+      "id": "R1",
+      "from": "wo:/deliverables/0",
+      "text": "Editable SVG apparatus diagram with flow direction",
+      "status": "met",
+      "by": [
+       "F1"
+      ]
+     },
+     {
+      "t": "req",
+      "id": "R2",
+      "from": "wo:/deliverables/1",
+      "text": "PNG and PDF export",
+      "status": "met",
+      "by": [
+       "F1"
+      ]
+     },
+     {
+      "t": "req",
+      "id": "R3",
+      "from": "wo:/requirements/0",
+      "text": "Connect each line to the inlet or outlet the text names",
+      "status": "met",
+      "by": [
+       "E02",
+       "E03",
+       "E04",
+       "E05",
+       "E06",
+       "E08"
+      ]
+     },
+     {
+      "t": "req",
+      "id": "R4",
+      "from": "wo:/requirements/1",
+      "text": "Show the coolant lines of the condenser",
+      "status": "partial",
+      "by": [
+       "E05"
+      ],
+      "why": "the text names the coolant outlet but not where the water goes, so only the inlet line is drawn"
+     }
+    ]
+   },
+   "commands": [
+    "build"
+   ],
+   "expect": {
+    "status": "complete",
+    "gating_pass": [
+     "K1",
+     "K2",
+     "K3",
+     "K4",
+     "K5",
+     "K6"
+    ],
+    "files": [
+     "distillation.svg",
+     "distillation.pdf",
+     "distillation.png"
+    ],
+    "conflicts": 0,
+    "layout": {
+     "reading_order_breaks": 0,
+     "max_detour_mm": 6,
+     "min_text_pt": 6.0,
+     "crossings": 0,
+     "along": 0
+    }
+   }
+  },
+  {
+   "case_id": "SYN-011",
+   "title": "Combined figure: (a) the test apparatus as a train and (b) the technical route in bands, in one SVG",
+   "files": {
+    "case.json": {
+     "case_id": "SYN-011",
+     "domain": "figure",
+     "output_contract": [
+      "case_id",
+      "status",
+      "editable_source",
+      "export_artifact",
+      "content_map",
+      "compliance_checks",
+      "exceptions"
+     ]
+    },
+    "task.md": "# Task\n\nDraw one figure with two panels from material.json: (a) the test apparatus and (b) the technical route from catalyst preparation to characterisation. Deliver an editable SVG with PNG and PDF exports and record the source of every element in /app/output/result.json.\n",
+    "material.json": {
+     "paper": {
+      "title": "Synthetic example",
+      "paragraphs": [
+       {
+        "id": "SYN11-P001",
+        "section": "Methods",
+        "text": "The Ni/Al2O3 catalyst was prepared by incipient wetness impregnation of alumina with an aqueous solution of nickel nitrate, followed by drying at 110 °C for 12 h and calcination in air at 500 °C for 4 h."
+       },
+       {
+        "id": "SYN11-P002",
+        "section": "Methods",
+        "text": "Before the activity test, the catalyst was reduced in situ in flowing H2 at 450 °C for 2 h."
+       },
+       {
+        "id": "SYN11-P003",
+        "section": "Methods",
+        "text": "The CO2 methanation tests were carried out in a fixed-bed quartz tube reactor with an inner diameter of 8 mm, heated by a tube furnace. CO2 and H2 were supplied from gas cylinders and metered by two mass flow controllers before entering the reactor."
+       },
+       {
+        "id": "SYN11-P004",
+        "section": "Methods",
+        "text": "The reactor effluent passed through a cold trap to remove water, and the dry gas was analysed by an online gas chromatograph."
+       },
+       {
+        "id": "SYN11-P005",
+        "section": "Methods",
+        "text": "The fresh and spent catalysts were characterised by XRD and H2-TPR."
+       }
+      ]
+     }
+    },
+    "artifacts/figure-workorder.json": {
+     "figure_type": "apparatus_and_technical_route",
+     "deliverables": [
+      "One figure with (a) the test apparatus and (b) the technical route",
+      "PNG and PDF export"
+     ],
+     "requirements": [
+      "Show the preparation steps in order",
+      "Label operating values with units"
+     ]
+    }
+   },
+   "spec": {
+    "01-panels.json": [
+     {
+      "t": "fig",
+      "id": "F1",
+      "name": "apparatus-route",
+      "kind": "apparatus",
+      "page": "double",
+      "title": "CO2 methanation over Ni/Al2O3: test apparatus and technical route"
+     },
+     {
+      "t": "group",
+      "id": "PA",
+      "label": "Test apparatus",
+      "kind": "panel",
+      "layout": "train"
+     },
+     {
+      "t": "group",
+      "id": "PB",
+      "label": "Technical route",
+      "kind": "panel",
+      "layout": "bands"
+     },
+     {
+      "t": "group",
+      "id": "GA1",
+      "label": "Gas feed",
+      "kind": "zone",
+      "parent": "PA"
+     },
+     {
+      "t": "group",
+      "id": "GA2",
+      "label": "Reaction",
+      "kind": "zone",
+      "parent": "PA"
+     },
+     {
+      "t": "group",
+      "id": "GA3",
+      "label": "Analysis",
+      "kind": "zone",
+      "parent": "PA"
+     },
+     {
+      "t": "group",
+      "id": "GB1",
+      "label": "Catalyst preparation",
+      "kind": "stage",
+      "parent": "PB"
+     },
+     {
+      "t": "group",
+      "id": "GB2",
+      "label": "Activation and testing",
+      "kind": "stage",
+      "parent": "PB"
+     },
+     {
+      "t": "group",
+      "id": "GB3",
+      "label": "Characterisation",
+      "kind": "stage",
+      "parent": "PB"
+     }
+    ],
+    "02-apparatus.json": [
+     {
+      "t": "node",
+      "id": "N01",
+      "label": "CO2 cylinder",
+      "alias": "gas cylinders",
+      "group": "GA1",
+      "s": "SYN11-P003.s2"
+     },
+     {
+      "t": "node",
+      "id": "N02",
+      "label": "H2 cylinder",
+      "alias": "gas cylinders",
+      "group": "GA1",
+      "s": "SYN11-P003.s2"
+     },
+     {
+      "t": "node",
+      "id": "N03",
+      "label": "Mass flow controller (CO2)",
+      "alias": "mass flow controllers",
+      "group": "GA1",
+      "s": "SYN11-P003.s2"
+     },
+     {
+      "t": "node",
+      "id": "N04",
+      "label": "Mass flow controller (H2)",
+      "alias": "mass flow controllers",
+      "group": "GA1",
+      "s": "SYN11-P003.s2"
+     },
+     {
+      "t": "node",
+      "id": "N05",
+      "label": "Fixed-bed quartz tube reactor",
+      "alias": "reactor",
+      "group": "GA2",
+      "s": "SYN11-P003.s1"
+     },
+     {
+      "t": "node",
+      "id": "N06",
+      "label": "Tube furnace",
+      "group": "GA2",
+      "s": "SYN11-P003.s1"
+     },
+     {
+      "t": "node",
+      "id": "N07",
+      "label": "Cold trap",
+      "group": "GA3",
+      "s": "SYN11-P004"
+     },
+     {
+      "t": "node",
+      "id": "N08",
+      "label": "Online gas chromatograph",
+      "group": "GA3",
+      "s": "SYN11-P004"
+     },
+     {
+      "t": "edge",
+      "id": "E01",
+      "a": "N01",
+      "b": "N03",
+      "kind": "material",
+      "label": "CO2",
+      "s": "SYN11-P003.s2"
+     },
+     {
+      "t": "edge",
+      "id": "E02",
+      "a": "N02",
+      "b": "N04",
+      "kind": "material",
+      "label": "H2",
+      "s": "SYN11-P003.s2"
+     },
+     {
+      "t": "edge",
+      "id": "E03",
+      "a": "N03",
+      "b": "N05",
+      "kind": "material",
+      "s": "SYN11-P003.s2"
+     },
+     {
+      "t": "edge",
+      "id": "E04",
+      "a": "N04",
+      "b": "N05",
+      "kind": "material",
+      "s": "SYN11-P003.s2"
+     },
+     {
+      "t": "edge",
+      "id": "E05",
+      "a": "N06",
+      "b": "N05",
+      "kind": "energy",
+      "label": "heat",
+      "s": "SYN11-P003.s1"
+     },
+     {
+      "t": "edge",
+      "id": "E06",
+      "a": "N05",
+      "b": "N07",
+      "kind": "material",
+      "label": "effluent",
+      "s": "SYN11-P004"
+     },
+     {
+      "t": "edge",
+      "id": "E07",
+      "a": "N07",
+      "b": "N08",
+      "kind": "material",
+      "label": "dry gas",
+      "s": "SYN11-P004"
+     },
+     {
+      "t": "param",
+      "of": "N05",
+      "k": "inner diameter",
+      "v": "8",
+      "u": "mm",
+      "s": "SYN11-P003.s1"
+     }
+    ],
+    "03-route.json": [
+     {
+      "t": "node",
+      "id": "N11",
+      "label": "Incipient wetness impregnation",
+      "kind": "step",
+      "n": 1,
+      "group": "GB1",
+      "s": "SYN11-P001"
+     },
+     {
+      "t": "node",
+      "id": "N12",
+      "label": "Drying",
+      "kind": "step",
+      "n": 2,
+      "group": "GB1",
+      "s": "SYN11-P001"
+     },
+     {
+      "t": "node",
+      "id": "N13",
+      "label": "Calcination in air",
+      "kind": "step",
+      "n": 3,
+      "group": "GB1",
+      "s": "SYN11-P001"
+     },
+     {
+      "t": "node",
+      "id": "N14",
+      "label": "In situ reduction in H2",
+      "alias": "reduced in situ in flowing H2",
+      "kind": "step",
+      "n": 4,
+      "group": "GB2",
+      "s": "SYN11-P002"
+     },
+     {
+      "t": "node",
+      "id": "N15",
+      "label": "CO2 methanation test",
+      "alias": "CO2 methanation tests",
+      "kind": "step",
+      "n": 5,
+      "group": "GB2",
+      "s": "SYN11-P003.s1"
+     },
+     {
+      "t": "node",
+      "id": "N16",
+      "label": "XRD and H2-TPR",
+      "alias": "characterised by XRD and H2-TPR",
+      "kind": "step",
+      "n": 6,
+      "group": "GB3",
+      "s": "SYN11-P005"
+     },
+     {
+      "t": "edge",
+      "id": "E11",
+      "a": "N11",
+      "b": "N12",
+      "kind": "sequence",
+      "s": "SYN11-P001"
+     },
+     {
+      "t": "edge",
+      "id": "E12",
+      "a": "N12",
+      "b": "N13",
+      "kind": "sequence",
+      "s": "SYN11-P001"
+     },
+     {
+      "t": "edge",
+      "id": "E13",
+      "a": "N13",
+      "b": "N14",
+      "kind": "sequence",
+      "s": "SYN11-P002",
+      "s2": "SYN11-P001",
+      "ev": "supported",
+      "why": "the calcined catalyst is reduced before the test"
+     },
+     {
+      "t": "edge",
+      "id": "E14",
+      "a": "N14",
+      "b": "N15",
+      "kind": "sequence",
+      "s": "SYN11-P002",
+      "s2": "SYN11-P003.s1"
+     },
+     {
+      "t": "edge",
+      "id": "E15",
+      "a": "N15",
+      "b": "N16",
+      "kind": "sequence",
+      "s": "SYN11-P005",
+      "s2": "SYN11-P003.s1",
+      "ev": "supported",
+      "why": "the spent catalysts come from the test"
+     },
+     {
+      "t": "param",
+      "of": "N12",
+      "k": "T",
+      "v": "110",
+      "u": "°C",
+      "s": "SYN11-P001"
+     },
+     {
+      "t": "param",
+      "of": "N12",
+      "k": "t",
+      "v": "12",
+      "u": "h",
+      "s": "SYN11-P001"
+     },
+     {
+      "t": "param",
+      "of": "N13",
+      "k": "T",
+      "v": "500",
+      "u": "°C",
+      "s": "SYN11-P001"
+     },
+     {
+      "t": "param",
+      "of": "N13",
+      "k": "t",
+      "v": "4",
+      "u": "h",
+      "s": "SYN11-P001"
+     },
+     {
+      "t": "param",
+      "of": "N14",
+      "k": "T",
+      "v": "450",
+      "u": "°C",
+      "s": "SYN11-P002"
+     },
+     {
+      "t": "param",
+      "of": "N14",
+      "k": "t",
+      "v": "2",
+      "u": "h",
+      "s": "SYN11-P002"
+     }
+    ],
+    "04-requirements.json": [
+     {
+      "t": "req",
+      "id": "R1",
+      "from": "wo:/deliverables/0",
+      "text": "One figure with (a) the test apparatus and (b) the technical route",
+      "status": "met",
+      "by": [
+       "F1",
+       "PA",
+       "PB"
+      ]
+     },
+     {
+      "t": "req",
+      "id": "R2",
+      "from": "wo:/deliverables/1",
+      "text": "PNG and PDF export",
+      "status": "met",
+      "by": [
+       "F1"
+      ]
+     },
+     {
+      "t": "req",
+      "id": "R3",
+      "from": "wo:/requirements/0",
+      "text": "Show the preparation steps in order",
+      "status": "met",
+      "by": [
+       "N11",
+       "N12",
+       "N13",
+       "E11",
+       "E12"
+      ]
+     },
+     {
+      "t": "req",
+      "id": "R4",
+      "from": "wo:/requirements/1",
+      "text": "Label operating values with units",
+      "status": "met",
+      "by": [
+       "N05.inner diameter",
+       "N12.T",
+       "N12.t",
+       "N13.T",
+       "N13.t",
+       "N14.T",
+       "N14.t"
+      ]
+     }
+    ]
+   },
+   "commands": [
+    "build"
+   ],
+   "expect": {
+    "status": "complete",
+    "gating_pass": [
+     "K1",
+     "K2",
+     "K3",
+     "K4",
+     "K5",
+     "K6"
+    ],
+    "files": [
+     "apparatus-route.svg",
+     "apparatus-route.pdf",
+     "apparatus-route.png"
+    ],
+    "conflicts": 0,
+    "svg_contains": [
+     "(a) Test apparatus",
+     "(b) Technical route",
+     "data-icon=\"vessel\""
+    ],
+    "layout": {
+     "reading_order_breaks": 0,
+     "max_detour_mm": 6,
+     "min_text_pt": 6.0,
+     "crossings": 0,
+     "along": 0
+    }
+   }
+  },
+  {
+   "case_id": "SYN-012",
+   "title": "Route with three alternative steps numbered 2 to 4 between one step and the next: they share a column",
+   "files": {
+    "case.json": {
+     "case_id": "SYN-012",
+     "domain": "figure",
+     "output_contract": [
+      "case_id",
+      "status",
+      "editable_source",
+      "export_artifact",
+      "content_map",
+      "compliance_checks",
+      "exceptions"
+     ]
+    },
+    "task.md": "# Task\n\n根据 material.json 绘制电极制备与测试的技术路线图，三种涂布方式并列展示。交付可编辑 SVG 及 PNG、PDF 导出，并在 /app/output/result.json 中记录每个元素的来源。\n",
+    "material.json": {
+     "paper": {
+      "title": "Synthetic example",
+      "paragraphs": [
+       {
+        "id": "SYN12-P001",
+        "section": "Methods",
+        "text": "Three cathode coating routes were compared. The slurry was prepared by ball milling, and each electrode was then coated by doctor blading, spray coating or slot-die coating."
+       },
+       {
+        "id": "SYN12-P002",
+        "section": "Methods",
+        "text": "All coated electrodes were dried under vacuum at 120 °C for 12 h and calendered to a thickness of 60 μm."
+       },
+       {
+        "id": "SYN12-P003",
+        "section": "Methods",
+        "text": "Coin cells were assembled in an argon glove box and cycled at 0.5 C."
+       }
+      ]
+     }
+    },
+    "artifacts/figure-workorder.json": {
+     "figure_type": "apparatus_and_technical_route",
+     "deliverables": [
+      "Technical route from slurry to cell testing",
+      "PNG and PDF export"
+     ],
+     "requirements": [
+      "Show the three coating routes as alternatives"
+     ]
+    }
+   },
+   "spec": {
+    "01-route.json": [
+     {
+      "t": "fig",
+      "id": "F1",
+      "name": "route",
+      "kind": "route",
+      "layout": "bands",
+      "page": "double",
+      "title": "Cathode preparation and testing"
+     },
+     {
+      "t": "group",
+      "id": "G1",
+      "label": "Electrode preparation",
+      "kind": "stage"
+     },
+     {
+      "t": "group",
+      "id": "G2",
+      "label": "Cell testing",
+      "kind": "stage"
+     },
+     {
+      "t": "node",
+      "id": "N01",
+      "label": "Slurry preparation",
+      "alias": "slurry was prepared by ball milling",
+      "kind": "step",
+      "n": 1,
+      "group": "G1",
+      "s": "SYN12-P001.s2"
+     },
+     {
+      "t": "node",
+      "id": "N02",
+      "label": "Doctor blading",
+      "kind": "step",
+      "n": 2,
+      "group": "G1",
+      "s": "SYN12-P001.s2"
+     },
+     {
+      "t": "node",
+      "id": "N03",
+      "label": "Spray coating",
+      "kind": "step",
+      "n": 3,
+      "group": "G1",
+      "s": "SYN12-P001.s2"
+     },
+     {
+      "t": "node",
+      "id": "N04",
+      "label": "Slot-die coating",
+      "kind": "step",
+      "n": 4,
+      "group": "G1",
+      "s": "SYN12-P001.s2"
+     },
+     {
+      "t": "node",
+      "id": "N05",
+      "label": "Vacuum drying",
+      "alias": "dried under vacuum",
+      "kind": "step",
+      "n": 5,
+      "group": "G1",
+      "s": "SYN12-P002"
+     },
+     {
+      "t": "node",
+      "id": "N06",
+      "label": "Calendering",
+      "alias": "calendered",
+      "kind": "step",
+      "n": 6,
+      "group": "G1",
+      "s": "SYN12-P002"
+     },
+     {
+      "t": "node",
+      "id": "N07",
+      "label": "Coin cell assembly",
+      "alias": "coin cells were assembled",
+      "kind": "step",
+      "n": 7,
+      "group": "G2",
+      "s": "SYN12-P003"
+     },
+     {
+      "t": "node",
+      "id": "N08",
+      "label": "Cycling test",
+      "alias": "cycled",
+      "kind": "step",
+      "n": 8,
+      "group": "G2",
+      "s": "SYN12-P003"
+     }
+    ],
+    "02-relations.json": [
+     {
+      "t": "edge",
+      "id": "E01",
+      "a": "N01",
+      "b": "N02",
+      "kind": "sequence",
+      "s": "SYN12-P001.s2"
+     },
+     {
+      "t": "edge",
+      "id": "E02",
+      "a": "N01",
+      "b": "N03",
+      "kind": "sequence",
+      "s": "SYN12-P001.s2"
+     },
+     {
+      "t": "edge",
+      "id": "E03",
+      "a": "N01",
+      "b": "N04",
+      "kind": "sequence",
+      "s": "SYN12-P001.s2"
+     },
+     {
+      "t": "edge",
+      "id": "E04",
+      "a": "N02",
+      "b": "N05",
+      "kind": "sequence",
+      "s": "SYN12-P002",
+      "s2": "SYN12-P001.s2",
+      "ev": "supported",
+      "why": "all coated electrodes are dried"
+     },
+     {
+      "t": "edge",
+      "id": "E05",
+      "a": "N03",
+      "b": "N05",
+      "kind": "sequence",
+      "s": "SYN12-P002",
+      "s2": "SYN12-P001.s2",
+      "ev": "supported",
+      "why": "all coated electrodes are dried"
+     },
+     {
+      "t": "edge",
+      "id": "E06",
+      "a": "N04",
+      "b": "N05",
+      "kind": "sequence",
+      "s": "SYN12-P002",
+      "s2": "SYN12-P001.s2",
+      "ev": "supported",
+      "why": "all coated electrodes are dried"
+     },
+     {
+      "t": "edge",
+      "id": "E07",
+      "a": "N05",
+      "b": "N06",
+      "kind": "sequence",
+      "s": "SYN12-P002"
+     },
+     {
+      "t": "edge",
+      "id": "E08",
+      "a": "N06",
+      "b": "N07",
+      "kind": "sequence",
+      "s": "SYN12-P003",
+      "s2": "SYN12-P002",
+      "ev": "supported",
+      "why": "the calendered electrodes go into the cells"
+     },
+     {
+      "t": "edge",
+      "id": "E09",
+      "a": "N07",
+      "b": "N08",
+      "kind": "sequence",
+      "s": "SYN12-P003"
+     },
+     {
+      "t": "param",
+      "of": "N05",
+      "k": "T",
+      "v": "120",
+      "u": "°C",
+      "s": "SYN12-P002"
+     },
+     {
+      "t": "param",
+      "of": "N05",
+      "k": "t",
+      "v": "12",
+      "u": "h",
+      "s": "SYN12-P002"
+     },
+     {
+      "t": "param",
+      "of": "N06",
+      "k": "thickness",
+      "v": "60",
+      "u": "μm",
+      "s": "SYN12-P002"
+     },
+     {
+      "t": "param",
+      "of": "N08",
+      "k": "rate",
+      "v": "0.5",
+      "u": "C",
+      "s": "SYN12-P003"
+     }
+    ],
+    "03-requirements.json": [
+     {
+      "t": "req",
+      "id": "R1",
+      "from": "wo:/deliverables/0",
+      "text": "Technical route from slurry to cell testing",
+      "status": "met",
+      "by": [
+       "F1"
+      ]
+     },
+     {
+      "t": "req",
+      "id": "R2",
+      "from": "wo:/deliverables/1",
+      "text": "PNG and PDF export",
+      "status": "met",
+      "by": [
+       "F1"
+      ]
+     },
+     {
+      "t": "req",
+      "id": "R3",
+      "from": "wo:/requirements/0",
+      "text": "Show the three coating routes as alternatives",
+      "status": "met",
+      "by": [
+       "N02",
+       "N03",
+       "N04"
+      ]
+     }
+    ]
+   },
+   "commands": [
+    "build"
+   ],
+   "expect": {
+    "status": "complete",
+    "gating_pass": [
+     "K1",
+     "K2",
+     "K3",
+     "K4",
+     "K5",
+     "K6"
+    ],
+    "files": [
+     "route.svg",
+     "route.pdf",
+     "route.png"
+    ],
+    "conflicts": 0,
+    "layout": {
+     "reading_order_breaks": 0,
+     "max_detour_mm": 6,
+     "min_text_pt": 6.0,
+     "crossings": 0,
+     "along": 0,
+     "same_column": [
+      [
+       "N02",
+       "N03",
+       "N04"
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "case_id": "SYN-013",
+   "title": "Revision of a delivered figure from an edit request in JSON: before/after figure and changes.md named by the contract",
+   "base": "SYN-001",
+   "files": {
+    "case.json": {
+     "case_id": "SYN-013",
+     "domain": "figure",
+     "output_contract": {
+      "status": {
+       "type": "string",
+       "required": true
+      },
+      "editable_source": {
+       "type": "path",
+       "required": true,
+       "value": "apparatus.svg"
+      },
+      "export_artifact": {
+       "type": "path",
+       "required": true,
+       "value": "apparatus.pdf"
+      },
+      "content_map": {
+       "type": "object",
+       "required": true
+      },
+      "compliance_checks": {
+       "type": "object",
+       "required": true
+      },
+      "exceptions": {
+       "type": "array",
+       "required": true
+      },
+      "before_after": {
+       "type": "path",
+       "required": true,
+       "value": "before_after.png"
+      },
+      "changes": {
+       "type": "path",
+       "required": true,
+       "value": "changes.md"
+      }
+     }
+    },
+    "artifacts/edit-request.json": {
+     "edits": [
+      {
+       "target": "Condenser",
+       "change": "rename",
+       "to": "Water-cooled condenser"
+      },
+      {
+       "target": "line from the separator to the chromatograph",
+       "change": "relabel",
+       "to": "dry gas"
+      }
+     ]
+    }
+   },
+   "commands": [
+    "build",
+    {
+     "spec": {
+      "10-revision.json": [
+       {
+        "t": "node",
+        "id": "N05",
+        "label": "Water-cooled condenser",
+        "alias": "condenser",
+        "group": "G3",
+        "s": "SYN-P003.s1",
+        "s2": "edit-request:/edits/0",
+        "why_change": "edit-request:/edits/0"
+       },
+       {
+        "t": "edge",
+        "id": "E06",
+        "a": "N06",
+        "b": "N07",
+        "kind": "material",
+        "label": "dry gas",
+        "s": "SYN-P003.s2",
+        "s2": "edit-request:/edits/1",
+        "ev": "supported",
+        "why": "the edit request renames the uncondensed gas line",
+        "why_change": "edit-request:/edits/1"
+       }
+      ]
+     }
+    },
+    "build"
+   ],
+   "expect": {
+    "status": "complete",
+    "gating_pass": [
+     "K1",
+     "K2",
+     "K3",
+     "K4",
+     "K5",
+     "K6"
+    ],
+    "files": [
+     "apparatus.svg",
+     "apparatus.pdf",
+     "apparatus.png",
+     "before_after.png",
+     "changes.md"
+    ],
+    "conflicts": 0,
+    "svg_contains": [
+     "Water-cooled condenser",
+     "dry gas"
+    ],
+    "file_contains": {
+     "changes.md": [
+      "N05",
+      "Water-cooled condenser"
+     ]
+    }
+   }
+  }
+ ],
+ "mutations": [
+  {
+   "name": "edge drawn against the stated direction",
+   "case": "SYN-001",
+   "records": [
+    {
+     "t": "edge",
+     "id": "E06",
+     "a": "N07",
+     "b": "N06",
+     "kind": "material",
+     "label": "uncondensed gas",
+     "s": "SYN-P003.s2"
+    }
+   ],
+   "expect": {
+    "rule": "B09",
+    "level": "CONFLICT",
+    "id": "E06"
+   }
+  },
+  {
+   "name": "value bound to the wrong part",
+   "case": "SYN-001",
+   "records": [
+    {
+     "t": "param",
+     "of": "N05",
+     "k": "T",
+     "v": "350",
+     "u": "°C",
+     "s": "SYN-P002.s2"
+    }
+   ],
+   "expect": {
+    "rule": "B19",
+    "level": "CONFLICT",
+    "id": "N05.T"
+   }
+  },
+  {
+   "name": "number that occurs in no source",
+   "case": "SYN-001",
+   "records": [
+    {
+     "t": "param",
+     "of": "N03",
+     "k": "T",
+     "v": "360",
+     "u": "°C",
+     "s": "SYN-P002.s2"
+    }
+   ],
+   "expect": {
+    "rule": "B04",
+    "level": "ERROR",
+    "id": "N03.T"
+   }
+  },
+  {
+   "name": "edge to an element that does not exist",
+   "case": "SYN-001",
+   "records": [
+    {
+     "t": "edge",
+     "id": "E10",
+     "a": "N01",
+     "b": "N99",
+     "kind": "material",
+     "s": "SYN-P002.s1"
+    }
+   ],
+   "expect": {
+    "rule": "B02",
+    "level": "ERROR",
+    "id": "E10"
+   }
+  },
+  {
+   "name": "requirement met by an element that was not drawn",
+   "case": "SYN-001",
+   "records": [
+    {
+     "t": "req",
+     "id": "R2",
+     "from": "wo:/requirements/0",
+     "text": "Label operating values with units",
+     "status": "met",
+     "by": [
+      "N99.T"
+     ]
+    }
+   ],
+   "expect": {
+    "check": "K5",
+    "result": "fail"
+   }
+  },
+  {
+   "name": "label that occurs in no source",
+   "case": "SYN-001",
+   "records": [
+    {
+     "t": "node",
+     "id": "N11",
+     "label": "Cooling jacket",
+     "group": "G3",
+     "s": "SYN-P003.s1"
+    }
+   ],
+   "expect": {
+    "rule": "B03",
+    "level": "WARN",
+    "id": "N11"
+   }
+  },
+  {
+   "name": "two values swapped inside a sentence that names both parts",
+   "case": "SYN-001",
+   "records": [
+    {
+     "t": "param",
+     "of": "N03",
+     "k": "T",
+     "v": "5",
+     "u": "°C",
+     "s": "SYN-P003.s1"
+    },
+    {
+     "t": "param",
+     "of": "N05",
+     "k": "T",
+     "v": "350",
+     "u": "°C",
+     "s": "SYN-P002.s2"
+    }
+   ],
+   "expect": {
+    "rule": "B19",
+    "level": "CONFLICT",
+    "id": "N05.T",
+    "known_limit_for": "N03.T",
+    "limit": "the sentence 'The reactor effluent passed into a condenser held at 5 °C' names the reactor too, so a script cannot tell which part holds 5 °C; the Agent's value review must catch it"
+   }
+  },
+  {
+   "name": "labels and titles of one figure in two languages",
+   "case": "SYN-001",
+   "records": [
+    {
+     "t": "fig",
+     "id": "F1",
+     "name": "apparatus",
+     "kind": "apparatus",
+     "title": "连续流固定床反应系统",
+     "layout": "train",
+     "page": "double"
+    },
+    {
+     "t": "group",
+     "id": "G1",
+     "label": "进料区",
+     "kind": "zone",
+     "s": "SYN-P002.s1"
+    },
+    {
+     "t": "group",
+     "id": "G2",
+     "label": "反应区",
+     "kind": "zone",
+     "s": "SYN-P002.s2"
+    },
+    {
+     "t": "group",
+     "id": "G3",
+     "label": "产物处理",
+     "kind": "zone",
+     "s": "SYN-P003"
+    },
+    {
+     "t": "node",
+     "id": "N05",
+     "label": "冷凝器",
+     "alias": "condenser",
+     "group": "G3",
+     "s": "SYN-P003.s1"
+    }
+   ],
+   "expect": {
+    "rule": "B24",
+    "level": "WARN",
+    "id": "F1"
+   }
+  },
+  {
+   "name": "step numbers that run against a sequence edge",
+   "case": "SYN-002",
+   "records": [
+    {
+     "t": "node",
+     "id": "N01",
+     "label": "浸渍法",
+     "group": "G1",
+     "n": 2,
+     "s": "SYN2-P001.s2"
+    },
+    {
+     "t": "node",
+     "id": "N02",
+     "label": "煅烧",
+     "group": "G1",
+     "n": 1,
+     "s": "SYN2-P001.s2"
+    }
+   ],
+   "expect": {
+    "rule": "B26",
+    "level": "CONFLICT",
+    "id": "E01"
+   }
+  },
+  {
+   "name": "a loop whose returning edge is not marked recycle",
+   "case": "SYN-001",
+   "records": [
+    {
+     "t": "edge",
+     "id": "E10",
+     "a": "N06",
+     "b": "N03",
+     "kind": "material",
+     "s": "SYN-P003.s2"
+    }
+   ],
+   "expect": {
+    "rule": "B27",
+    "level": "WARN",
+    "id": "E10"
+   }
+  },
+  {
+   "name": "a temperature signal drawn as material flow",
+   "case": "SYN-001",
+   "records": [
+    {
+     "t": "edge",
+     "id": "E07",
+     "a": "N08",
+     "b": "N09",
+     "kind": "material",
+     "label": "T signal",
+     "s": "SYN-P004"
+    }
+   ],
+   "expect": {
+    "rule": "B28",
+    "level": "WARN",
+    "id": "E07"
+   }
+  },
+  {
+   "name": "a line drawn from the wrong outlet of a column",
+   "case": "SYN-010",
+   "records": [
+    {
+     "t": "edge",
+     "id": "E03",
+     "a": "N03",
+     "b": "N04",
+     "kind": "material",
+     "a_port": "bottom",
+     "b_port": "process_in",
+     "label": "vapor",
+     "s": "SYN10-P002.s2"
+    }
+   ],
+   "expect": {
+    "rule": "B22",
+    "level": "CONFLICT",
+    "id": "E03"
+   }
+  },
+  {
+   "name": "a port the symbol does not have",
+   "case": "SYN-010",
+   "records": [
+    {
+     "t": "edge",
+     "id": "E08",
+     "a": "N03",
+     "b": "N08",
+     "kind": "material",
+     "a_port": "side_draw",
+     "label": "bottoms",
+     "s": "SYN10-P003.s2"
+    }
+   ],
+   "expect": {
+    "rule": "B22",
+    "level": "WARN",
+    "id": "E08"
+   }
+  },
+  {
+   "name": "a line that leaves through an inlet",
+   "case": "SYN-010",
+   "records": [
+    {
+     "t": "edge",
+     "id": "E06",
+     "a": "N04",
+     "b": "N06",
+     "kind": "material",
+     "a_port": "coolant_in",
+     "label": "distillate",
+     "s": "SYN10-P004"
+    }
+   ],
+   "expect": {
+    "rule": "B22",
+    "level": "WARN",
+    "id": "E06"
+   }
+  },
+  {
+   "name": "a mass with unit placed in count instead of a param record",
+   "case": "SYN-001",
+   "records": [
+    {
+     "t": "node",
+     "id": "N04",
+     "label": "Catalyst",
+     "group": "G2",
+     "count": "0.5 g",
+     "s": "SYN-P002.s2"
+    }
+   ],
+   "expect": {
+    "rule": "B29",
+    "level": "CONFLICT",
+    "id": "N04"
+   }
+  },
+  {
+   "name": "an isolated node with no edge or rel in a connected apparatus",
+   "case": "SYN-001",
+   "records": [
+    {
+     "t": "node",
+     "id": "N11",
+     "label": "Fixed-bed reactor",
+     "tag": "spare",
+     "group": "G2",
+     "s": "SYN-P002.s2"
+    }
+   ],
+   "expect": {
+    "rule": "B30",
+    "level": "CONFLICT",
+    "id": "N11"
+   }
+  },
+  {
+   "name": "numbered steps in a route panel with zero connecting edges",
+   "case": "SYN-011",
+   "records": [
+    {"t": "drop", "id": "E11"},
+    {"t": "drop", "id": "E12"},
+    {"t": "drop", "id": "E13"},
+    {"t": "drop", "id": "E14"},
+    {"t": "drop", "id": "E15"}
+   ],
+   "expect": {
+    "rule": "B31",
+    "level": "CONFLICT",
+    "id": "N11"
+   }
+  }
+ ]
+}

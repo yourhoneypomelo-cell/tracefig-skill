@@ -1,0 +1,31 @@
+{
+  "version": "0.1.0",
+  "note": "Parametric pictogram symbols and named interface ports supported by TraceFig (scripts/tf_core.py and scripts/tf_draw.py).",
+  "generic_ports": {
+    "left": {"side": "left", "direction": "any"},
+    "right": {"side": "right", "direction": "any"},
+    "top": {"side": "top", "direction": "any"},
+    "bottom": {"side": "bottom", "direction": "any"},
+    "in": {"side": "auto", "direction": "in"},
+    "inlet": {"side": "auto", "direction": "in"},
+    "out": {"side": "auto", "direction": "out"},
+    "outlet": {"side": "auto", "direction": "out"}
+  },
+  "symbols": {
+    "cylinder": {"aliases": ["gas cylinder", "gas bottle", "气瓶", "钢瓶"], "ports": {}},
+    "pump": {"aliases": ["syringe pump", "peristaltic pump", "vacuum pump", "泵"], "ports": {"suction": ["left", "in"], "discharge": ["right", "out"]}},
+    "valve": {"aliases": ["back-pressure regulator", "regulator", "three-way valve", "阀"], "ports": {}},
+    "exchanger": {"aliases": ["heat exchanger", "condenser", "cooler", "chiller", "冷凝器", "换热器"], "ports": {"process_in": ["left", "in"], "process_out": ["right", "out"], "coolant_in": ["bottom", "in"], "coolant_out": ["top", "out"]}},
+    "furnace": {"aliases": ["tube furnace", "oven", "heater", "加热炉", "管式炉", "烘箱"], "ports": {}},
+    "column": {"aliases": ["tower", "distillation column", "塔", "色谱柱"], "ports": {"feed": ["left", "in"], "top": ["top", "out"], "bottom": ["bottom", "out"], "reflux": ["top", "in"]}},
+    "analyzer": {"aliases": ["chromatograph", "spectrometer", "detector", "microscope", "potentiostat", "色谱", "光谱", "分析仪"], "ports": {"sample_in": ["left", "in"], "signal": ["right", "out"]}},
+    "controller": {"aliases": ["mass flow controller", "flow controller", "computer", "data acquisition", "控制器"], "ports": {"signal_in": ["left", "in"], "signal_out": ["right", "out"]}},
+    "sensor": {"aliases": ["thermocouple", "gauge", "probe", "热电偶", "传感器"], "ports": {"signal": ["right", "out"]}},
+    "syringe": {"aliases": ["注射器"], "ports": {}},
+    "filter": {"aliases": ["过滤器"], "ports": {"filtrate": ["bottom", "out"], "retentate": ["right", "out"]}},
+    "mixer": {"aliases": ["stirrer", "agitator", "mixing chamber", "搅拌器", "混合器"], "ports": {}},
+    "tank": {"aliases": ["separator", "reservoir", "drum", "trap", "scrubber", "分离器", "储罐"], "ports": {"gas_out": ["top", "out"], "liquid_out": ["bottom", "out"]}},
+    "vessel": {"aliases": ["reactor", "flask", "autoclave", "beaker", "cell", "chamber", "saturator", "反应器", "反应釜", "烧瓶"], "ports": {"feed": ["top", "in"], "drain": ["bottom", "out"], "vent": ["top", "out"], "jacket_in": ["bottom", "in"], "jacket_out": ["top", "out"]}}
+  },
+  "flowchart_shapes": ["box", "decision", "milestone", "terminal", "start", "end"]
+}

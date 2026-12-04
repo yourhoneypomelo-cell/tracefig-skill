@@ -1,0 +1,7 @@
+{
+ "note": "Page presets, fonts, colours and line styles of TraceFig figures. Text is always dark; colour and dash pattern together mark the kind of a line, so the figure still reads in grey.",
+ "pages": {"single": 85, "double": 180, "slide": 254},
+ "max_height_mm": 240,
+ "margin_mm": 4,
+ "font_pt": {"label": 8, "param": 7, "edge": 7, "group": 8, "title": 10, "legend": 8.5, "min": 6.5}
+}
