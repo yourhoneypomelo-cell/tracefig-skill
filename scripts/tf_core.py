@@ -11,7 +11,7 @@ import re
 import time
 import unicodedata
 
-VERSION = "0.1.7"
+VERSION = "0.1.9"
 MIN_TEXT_PT = 6.0          # smallest text a delivered figure may show (gating, K3)
 MAX_PAGE_HEIGHT_MM = 297.0
 
@@ -653,6 +653,158 @@ def paragraphs(text):
     return [p.strip() for p in re.split(r"\n\s*\n", text.replace("\r\n", "\n")) if p.strip()]
 
 
+_CAPTION_RE = re.compile(
+    r"^(?:"
+    r"(?:(?:supplementary|extended\s+data)\s+)?(?:figure|fig\.?|scheme|chart|table)\s*s?\d+[a-z]?(?:\([a-z]\))?"
+    r"(?:\s*[:.|\-\u2013\u2014]|\s+(?!(?:shows?|illustrates?|depicts?|presents?|summarizes?|compares?|demonstrates?|"
+    r"displays?|lists?|gives?|indicates?|reveals?|plots?|reports?|provides?|contains?|highlights?|confirms?|"
+    r"is|are|was|were|has|have|can|may|will|also|further|clearly)\b))"
+    r"|\u9644?[\u56fe\u8868]\s*s?\d+(?:[.\-]\d+)?"
+    r"(?:\s*[:\uff1a.\-\u2013\u2014]|(?<!\s)(?!\s*(?:\u663e\u793a|\u8868\u660e|\u7ed9\u51fa|\u5217\u51fa|\u5c55\u793a|"
+    r"\u8bf4\u660e|\u53ef\u89c1|\u6240\u793a|\u6bd4\u8f83|\u5bf9\u6bd4|\u603b\u7ed3))(?:\s+|$|(?=[\u4e00-\u9fffA-Za-z(\uff08])))"
+    r")",
+    re.IGNORECASE,
+)
+_EN_HEAD_MOD = (
+    r"(?:general|experimental|materials?|catalytic|electrochemical|sample|catalyst|reactor|analytical|"
+    r"theoretical|numerical|statistical|computational|additional|further|detailed|other)\s+"
+)
+_EN_HEAD_NOUN = (
+    r"(?:abstract|summary|synopsis|highlights?|overview|introduction|background|motivation|related\s+work|literature\s+review|"
+    r"methods?|methodology|materials?|reagents?|chemicals?|experimental(?:\s+(?:section|part|details?|work|design|setup|set-up|apparatus|methods?|procedures?|protocol|measurements?|results?))?|"
+    r"apparatus|setup|set-up|equipment|instrumentation|procedures?|protocols?|preparation|synthesis|fabrication|construction|cultivation|"
+    r"characterization(?:\s+techniques?)?|measurements?|testing|tests?|evaluation|assay|analysis|simulation|modeling|modelling|"
+    r"results?|findings|observations|discussion|conclusions?|concluding\s+remarks|outlook|perspectives?|future\s+work|"
+    r"references?|bibliography|works?\s+cited|literature\s+cited|notes?\s+and\s+references?|acknowledg(?:e)?ments?|funding(?:\s+information)?|"
+    r"author\s+contributions?|competing\s+interests?|conflict(?:s)?\s+of\s+interest|declaration\s+of\s+(?:competing\s+)?interests?|"
+    r"data\s+availability|code\s+availability|ethics\s+statement|associated\s+content|supporting\s+information|"
+    r"supplementary\s+(?:information|materials?|data|methods?|figures?|tables?)|figure\s+(?:captions?|legends?)|list\s+of\s+(?:figures|tables)|captions?|appendix|appendices)"
+)
+_EN_HEAD_ITEM = r"(?:%s)?%s" % (_EN_HEAD_MOD, _EN_HEAD_NOUN)
+_ZH_HEAD_RE = (
+    u"(?:\u6458\u8981|\u5f15\u8a00|\u7eea\u8bba|\u524d\u8a00|\u80cc\u666f|\u5b9e\u9a8c\u90e8\u5206|\u5b9e\u9a8c\u65b9\u6cd5|\u5b9e\u9a8c\u6750\u6599|"
+    u"\u6750\u6599\u4e0e\u65b9\u6cd5|\u5b9e\u9a8c\u4e0e\u65b9\u6cd5|\u6750\u6599\u4e0e\u8868\u5f81|\u5b9e\u9a8c\u88c5\u7f6e|\u5b9e\u9a8c\u7cfb\u7edf|"
+    u"\u5b9e\u9a8c\u6d41\u7a0b|\u5b9e\u9a8c\u6b65\u9aa4|\u5236\u5907\u4e0e\u8868\u5f81|\u5236\u5907\u8fc7\u7a0b|\u5236\u5907\u65b9\u6cd5|"
+    u"\u8868\u5f81\u65b9\u6cd5|\u6d4b\u8bd5\u65b9\u6cd5|\u5206\u6790\u65b9\u6cd5|\u88c5\u7f6e\u4e0e\u65b9\u6cd5|\u7ed3\u679c\u4e0e\u8ba8\u8bba|"
+    u"\u5b9e\u9a8c\u7ed3\u679c|\u7ed3\u679c\u4e0e\u5206\u6790|\u7ed3\u679c|\u8ba8\u8bba|\u7ed3\u8bba\u4e0e\u5c55\u671b|\u7ed3\u8bba|\u603b\u7ed3|"
+    u"\u53c2\u8003\u6587\u732e|\u5f15\u7528\u6587\u732e|\u81f4\u8c22|\u9e23\u8c22|\u57fa\u91d1\u8d44\u52a9|\u4f5c\u8005\u8d21\u732e|\u5229\u76ca\u51b2\u7a81|"
+    u"\u652f\u6301\u4fe1\u606f|\u8865\u5145\u6750\u6599|\u56fe\u8868\u8bf4\u660e|\u9644\u5f55)"
+)
+_KNOWN_HEADING_RE = re.compile(
+    r"^(?:%s(?:\s*(?:,?\s*(?:and|&)|/|,)\s*%s){0,2}|%s)$" % (_EN_HEAD_ITEM, _EN_HEAD_ITEM, _ZH_HEAD_RE),
+    re.IGNORECASE,
+)
+_SUBHEAD_UNIT_RE = re.compile(
+    r"^(?:[a-z]|(?:mL|L|g|mg|kg|mm|cm|nm|\u03bcm|\u00b5m|\u00b0C|K|Pa|kPa|MPa|GPa|bar|atm|mol|M|mM|min|h|s|"
+    r"Hz|kHz|MHz|V|mV|kV|A|mA|W|mW|kW|J|kJ|eV|wt%|vol%|%|rpm|sccm)(?:\b|/))"
+)
+_UNSUPPORTED_BIN_EXT = (
+    ".doc", ".ppt", ".xls", ".xlsb", ".odt", ".ods", ".odp", ".rtf", ".pages", ".numbers", ".key",
+    ".eps", ".ai", ".cdr", ".psd", ".vsd", ".vsdx", ".cdx", ".cdxml", ".opj", ".opju", ".mat",
+    ".h5", ".hdf5", ".parquet", ".zip", ".tar", ".gz", ".7z", ".rar",
+)
+
+
+def is_caption_text(text):
+    return bool(_CAPTION_RE.match(re.sub(r"\s+", " ", str(text or "")).strip()))
+
+
+def is_caption_section(section):
+    return bool(CAPTION_SECTION.search(str(section or "")))
+
+
+def _detect_section_heading(line, top_num=None, top_sec=None):
+    """Detect a journal section heading (<=90 chars). Returns (section_label, new_top_num, new_top_sec) or None."""
+    s = re.sub(r"\s+", " ", str(line or "")).strip()
+    if not s or len(s) > 90:
+        return None
+    is_md = False
+    m_md = re.match(r"^#{1,6}\s+(.+?)\s*#*$", s)
+    if m_md:
+        s, is_md = m_md.group(1).strip(), True
+    else:
+        m_tex = re.match(r"^\\(?:sub)*section\*?\{(.+)\}$", s)
+        if m_tex:
+            s, is_md = m_tex.group(1).strip(), True
+    if not s or len(s) > 90 or _CAPTION_RE.match(s):
+        return None
+    major, has_sub, body = None, False, s
+    m_num = re.match(r"^(\d+)(?:\.(\d+(?:\.\d+)*))?\.?\s+(.+)$", s)
+    if m_num:
+        major, has_sub, body = m_num.group(1), bool(m_num.group(2)), m_num.group(3).strip()
+    else:
+        m_rom = re.match(r"^(?:[IVX]{1,4}\.|[IVX]{2,4}(?=\s+[A-Z])|S\d+(?:\.\d+)*\.?|[A-Z]\.)\s+(.+)$", s)
+        if m_rom:
+            body = m_rom.group(1).strip()
+        else:
+            m_zh = re.match(
+                u"^(?:[\u4e00\u4e8c\u4e09\u56db\u4e94\u516d\u4e03\u516b\u4e5d\u5341]+[\u3001.\uff0e\\s]+|"
+                u"[\uff08(][\u4e00\u4e8c\u4e09\u56db\u4e94\u516d\u4e03\u516b\u4e5d\u5341]+[\uff09)]\\s*|"
+                u"\u7b2c[\u4e00\u4e8c\u4e09\u56db\u4e94\u516d\u4e03\u516b\u4e5d\u5341\\d]+[\u7ae0\u8282\u90e8\u5206]\\s*)(.+)$",
+                s,
+            )
+            if m_zh:
+                body = m_zh.group(1).strip()
+    clean_body = body.rstrip(":\uff1a.").strip()
+    label = s.rstrip(":\uff1a.").strip()
+    if clean_body and _KNOWN_HEADING_RE.match(clean_body):
+        if has_sub:
+            return (label, top_num, top_sec)
+        return (label, major, label)
+    if is_md and clean_body and len(clean_body) <= 80:
+        if has_sub and major and major == top_num and top_sec:
+            return ("%s / %s" % (top_sec, label), top_num, top_sec)
+        return (label, major, label)
+    if (has_sub and major and major == top_num and top_sec
+            and not re.search(r"[.,;?!\u3002\uff0c\uff1b\uff1f\uff01]$", s)
+            and ". " not in body and len(body.split()) <= 12 and not _SUBHEAD_UNIT_RE.match(body)):
+        return ("%s / %s" % (top_sec, label), top_num, top_sec)
+    return None
+
+
+def _split_heading_paras(raw_paras, sec_state):
+    """Split any paragraph containing an embedded section heading line into clean chunks and resolve sections."""
+    out = []
+    for para in raw_paras:
+        lines = [ln.strip() for ln in para.splitlines() if ln.strip()]
+        if not lines:
+            continue
+        chunks, cur = [], [lines[0]]
+        for ln in lines[1:]:
+            if _detect_section_heading(ln, sec_state[1], sec_state[2]):
+                chunks.append("\n".join(cur))
+                cur = [ln]
+            else:
+                cur.append(ln)
+        chunks.append("\n".join(cur))
+        for ch in chunks:
+            ch_lines = [ln.strip() for ln in ch.splitlines() if ln.strip()]
+            hit = _detect_section_heading(ch_lines[0], sec_state[1], sec_state[2]) if ch_lines else None
+            if hit:
+                sec_state[0], sec_state[1], sec_state[2] = hit
+                para_sec = sec_state[0]
+            elif is_caption_text(ch):
+                para_sec = "Figure Caption"
+            else:
+                para_sec = sec_state[0]
+            out.append((ch, para_sec))
+    return out
+
+
+def _looks_binary(path):
+    try:
+        with open(path, "rb") as handle:
+            raw = handle.read(4096)
+        if not raw:
+            return False
+        if b"\x00" in raw:
+            return True
+        bad = sum(1 for b in raw if b < 9 or (13 < b < 32))
+        return bad > max(4, int(0.15 * len(raw)))
+    except OSError:
+        return False
+
+
 def json_rows(data):
     """Units of a JSON artifact that is not a paper (relations, terms, versions, settings): each flat object becomes
     one row "key=value; ...", each list of plain values one line, a long string its own unit, a lone short value
@@ -757,16 +909,48 @@ def index_input(paths):
                     info["problems"].append("unreadable JSON: %s" % rel)
             elif ext in (".md", ".txt", ".tex", ".rst"):
                 entry["kind"] = "text"
-                for number, para in enumerate(paragraphs(read_text(full)), 1):
-                    units.add_paragraph("%s:p%d" % (stem_name, number), "text", rel, para)
+                sec_state = [None, None, None]
+                for number, (para, sec) in enumerate(_split_heading_paras(paragraphs(read_text(full)), sec_state), 1):
+                    units.add_paragraph("%s:p%d" % (stem_name, number), "text", rel, para, section=sec)
             elif ext == ".pdf":
                 entry["kind"] = "pdf"
                 pages = pdf_pages(full)
                 if not any(p.strip() for p in pages):
                     info["problems"].append("no text could be read from %s (possibly scanned/image-only; render with show --pdf-page or run OCR)" % rel)
+                sec_state = [None, None, None]
                 for page_no, page_text in enumerate(pages, 1):
-                    for number, para in enumerate(paragraphs(page_text), 1):
-                        units.add_paragraph("pdf:%s#p%d.%d" % (stem_name, page_no, number), "pdf", rel, para)
+                    for number, (para, sec) in enumerate(_split_heading_paras(paragraphs(page_text), sec_state), 1):
+                        units.add_paragraph("pdf:%s#p%d.%d" % (stem_name, page_no, number), "pdf", rel, para, section=sec)
+            elif ext == ".docx":
+                entry["kind"] = "text"
+                items = _read_docx(full)
+                if not items:
+                    info["problems"].append("no text could be read from %s" % rel)
+                for number, (para, sec) in enumerate(items, 1):
+                    units.add_paragraph("%s:p%d" % (stem_name, number), "text", rel, para, section=sec)
+            elif ext == ".pptx":
+                entry["kind"] = "text"
+                items = _read_pptx(full)
+                if not items:
+                    info["problems"].append("no text could be read from %s" % rel)
+                slide_idx = {}
+                for slide_no, para, sec in items:
+                    slide_idx[slide_no] = slide_idx.get(slide_no, 0) + 1
+                    units.add_paragraph("%s:s%d.%d" % (stem_name, slide_no, slide_idx[slide_no]), "text", rel, para, section=sec)
+            elif ext == ".xml":
+                entry["kind"] = "text"
+                items = _read_xml_doc(full)
+                if not items:
+                    info["problems"].append("no text could be read from %s" % rel)
+                for number, (para, sec) in enumerate(items, 1):
+                    units.add_paragraph("%s:p%d" % (stem_name, number), "text", rel, para, section=sec)
+            elif ext in (".html", ".htm"):
+                entry["kind"] = "text"
+                items = _read_html_doc(full)
+                if not items:
+                    info["problems"].append("no text could be read from %s" % rel)
+                for number, (para, sec) in enumerate(items, 1):
+                    units.add_paragraph("%s:p%d" % (stem_name, number), "text", rel, para, section=sec)
             elif ext in (".csv", ".tsv"):
                 entry["kind"] = "data"
                 import csv
@@ -826,6 +1010,8 @@ def index_input(paths):
                     entry["kind"] = "text"
                     for number, para in enumerate(paragraphs(read_text(full)), 1):
                         units.add_paragraph("%s:p%d" % (stem_name, number), "text", rel, para)
+            elif not os.path.basename(rel).startswith(".") and (ext in _UNSUPPORTED_BIN_EXT or _looks_binary(full)):
+                info["problems"].append("unsupported binary format %s; not indexed" % rel)
         except Exception as error:  # one unreadable file must not stop the run
             info["problems"].append("could not read %s: %s" % (rel, type(error).__name__))
     return units, info
@@ -1027,6 +1213,377 @@ def xlsx_sheets(path):
     """Read an .xlsx workbook with the Python standard library only. Returns [(sheet_name, [[cell, ...], ...])]."""
     sheets, _ = _xlsx_sheets_detailed(path)
     return [(name, [vals for _, vals in rows]) for name, rows in sheets]
+
+
+def _format_table_rows(rows):
+    """Format extracted table rows as header + key=val rows (fallback ' | ' joined)."""
+    out, header = [], None
+    for row in rows:
+        cells = [re.sub(r"\s+", " ", str(c or "")).strip() for c in row]
+        if not any(cells):
+            continue
+        if header is None:
+            header = cells
+            out.append(" | ".join(c for c in cells if c))
+        elif len(cells) <= len(header) and all(len(h) <= 48 for h in header):
+            pairs = ["%s=%s" % (header[i] or "c%d" % (i + 1), c) for i, c in enumerate(cells) if c]
+            if pairs:
+                out.append("; ".join(pairs))
+        else:
+            out.append(" | ".join(c for c in cells if c))
+    return out
+
+
+def _read_docx(path):
+    """Pure-stdlib .docx reader: word/document.xml paragraphs and tables with heading section tracking."""
+    import xml.etree.ElementTree as ET
+    import zipfile
+    out, sec_state = [], [None, None, None]
+
+    def p_text(el):
+        parts = []
+        for ch in el:
+            tg = ch.tag.split("}")[-1]
+            if tg in ("del", "instrText"):
+                continue
+            if tg == "t":
+                parts.append(ch.text or "")
+            elif tg == "tab":
+                parts.append(" ")
+            elif tg in ("br", "cr"):
+                parts.append("\n")
+            else:
+                parts.append(p_text(ch))
+        return "".join(parts)
+
+    def p_style(el):
+        for ch in el:
+            if ch.tag.split("}")[-1] == "pPr":
+                for sub in ch:
+                    if sub.tag.split("}")[-1] == "pStyle":
+                        for k, v in sub.attrib.items():
+                            if k == "val" or k.endswith("}val"):
+                                return str(v or "")
+        return ""
+
+    def walk(container):
+        for el in container:
+            tg = el.tag.split("}")[-1]
+            if tg == "p":
+                txt = re.sub(r"\s+", " ", p_text(el)).strip()
+                if not txt:
+                    continue
+                st = p_style(el)
+                hit = _detect_section_heading(txt, sec_state[1], sec_state[2])
+                m_hs = re.match(r"^(?:heading\s*([1-6])|\u6807\u9898\s*([1-6])|title|subtitle)$", st.strip(), re.I)
+                if hit:
+                    sec_state[0], sec_state[1], sec_state[2] = hit
+                    psec = sec_state[0]
+                elif m_hs and len(txt) <= 120 and not is_caption_text(txt):
+                    lvl = int(m_hs.group(1) or m_hs.group(2) or 1)
+                    if lvl <= 1 or not sec_state[2]:
+                        sec_state[0], sec_state[1], sec_state[2] = txt, None, txt
+                    else:
+                        sec_state[0] = "%s / %s" % (sec_state[2], txt) if sec_state[2] != txt else txt
+                    psec = sec_state[0]
+                elif is_caption_text(txt):
+                    psec = "Figure Caption"
+                else:
+                    psec = sec_state[0]
+                out.append((txt, psec))
+            elif tg == "tbl":
+                rows = []
+                for tr in el:
+                    if tr.tag.split("}")[-1] != "tr":
+                        continue
+                    cells = []
+                    for tc in tr:
+                        if tc.tag.split("}")[-1] == "tc":
+                            ct = " ".join(re.sub(r"\s+", " ", p_text(p)).strip() for p in tc if p.tag.split("}")[-1] == "p").strip()
+                            cells.append(ct)
+                    if any(cells):
+                        rows.append(cells)
+                for line in _format_table_rows(rows)[:300]:
+                    out.append((line, sec_state[0]))
+            elif tg in ("sdt", "sdtContent", "body"):
+                walk(el)
+
+    try:
+        with zipfile.ZipFile(path) as zf:
+            lmap = dict((n.lower(), n) for n in zf.namelist())
+            doc_m = lmap.get("word/document.xml")
+            raw = _zip_read_safe(zf, doc_m) if doc_m else None
+            if not raw:
+                return []
+            root = ET.fromstring(raw)
+            body = next((el for el in root if el.tag.split("}")[-1] == "body"), root)
+            walk(body)
+    except Exception:
+        return []
+    return out
+
+
+def _read_pptx(path):
+    """Pure-stdlib .pptx reader: ppt/slides/slide*.xml sorted numerically, tagged 'Slide N'."""
+    import xml.etree.ElementTree as ET
+    import zipfile
+    out = []
+    try:
+        with zipfile.ZipFile(path) as zf:
+            slides = []
+            for name in zf.namelist():
+                m = re.match(r"^ppt/slides/slide(\d+)\.xml$", name, re.I)
+                if m:
+                    slides.append((int(m.group(1)), name))
+            for slide_no, member in sorted(slides):
+                raw = _zip_read_safe(zf, member)
+                if not raw:
+                    continue
+                root = ET.fromstring(raw)
+                sec, seen_p = "Slide %d" % slide_no, set()
+                for tbl in root.iter():
+                    if tbl.tag.split("}")[-1] != "tbl":
+                        continue
+                    rows = []
+                    for tr in tbl:
+                        if tr.tag.split("}")[-1] != "tr":
+                            continue
+                        row = []
+                        for tc in tr:
+                            if tc.tag.split("}")[-1] == "tc":
+                                for p in tc.iter():
+                                    if p.tag.split("}")[-1] == "p":
+                                        seen_p.add(id(p))
+                                row.append(re.sub(r"\s+", " ", "".join(t.text or "" for t in tc.iter() if t.tag.split("}")[-1] == "t")).strip())
+                        if any(row):
+                            rows.append(row)
+                    for line in _format_table_rows(rows)[:100]:
+                        out.append((slide_no, line, sec))
+                for p in root.iter():
+                    if p.tag.split("}")[-1] == "p" and id(p) not in seen_p:
+                        txt = re.sub(r"\s+", " ", "".join(t.text or "" for t in p.iter() if t.tag.split("}")[-1] == "t")).strip()
+                        if txt:
+                            out.append((slide_no, txt, sec))
+    except Exception:
+        return []
+    return out
+
+
+def _read_xml_doc(path):
+    """Pure-stdlib JATS / PubMed / Elsevier XML reader with section, caption, table and reference tagging."""
+    import xml.etree.ElementTree as ET
+    try:
+        root = ET.fromstring(read_text(path).encode("utf-8"))
+    except Exception:
+        return []
+    out = []
+    clean = lambda el: re.sub(r"\s+", " ", "".join(el.itertext())).strip()
+    skip_tags = set(("journal-meta", "contrib-group", "aff", "permissions", "issn", "pub-date",
+                     "history", "counts", "custom-meta-group", "article-id", "elocation-id"))
+
+    def extract_table(el, sec):
+        rows = []
+        for tr in el.iter():
+            if tr.tag.split("}")[-1].lower() == "tr":
+                row = [clean(c) for c in tr if c.tag.split("}")[-1].lower() in ("th", "td", "entry")]
+                if any(row):
+                    rows.append(row)
+        for line in _format_table_rows(rows)[:200]:
+            out.append((line, sec))
+
+    def walk(el, sec):
+        tg = el.tag.split("}")[-1].lower()
+        if tg in skip_tags:
+            return
+        if tg in ("ref-list", "bibliography", "references"):
+            refs = [ch for ch in el.iter() if ch.tag.split("}")[-1].lower() in ("ref", "bib-reference")]
+            for r in refs[:60]:
+                t = clean(r)
+                if t:
+                    out.append((t, "References"))
+            return
+        if tg in ("ack", "acknowledgments", "acknowledgements", "funding-group"):
+            ps = [ch for ch in el.iter() if ch.tag.split("}")[-1].lower() in ("p", "para", "simple-para")]
+            for node in (ps or [el]):
+                t = clean(node)
+                if t:
+                    out.append((t, "Acknowledgments"))
+            return
+        if tg in ("article-title",):
+            t = clean(el)
+            if t:
+                out.append((t, "Title"))
+            return
+        if tg == "abstract":
+            for ch in el:
+                walk(ch, "Abstract")
+            return
+        if tg in ("fig", "figure", "scheme"):
+            parts = []
+            for ch in el:
+                ctg = ch.tag.split("}")[-1].lower()
+                if ctg in ("label", "caption", "title"):
+                    t = clean(ch)
+                    if t:
+                        parts.append(t)
+            if parts:
+                out.append((" ".join(parts), "Figure Caption"))
+            return
+        if tg in ("table-wrap",):
+            parts = []
+            for ch in el:
+                ctg = ch.tag.split("}")[-1].lower()
+                if ctg in ("label", "caption", "title"):
+                    t = clean(ch)
+                    if t:
+                        parts.append(t)
+            if parts:
+                out.append((" ".join(parts), "Figure Caption"))
+            extract_table(el, sec or "Figure Caption")
+            return
+        if tg == "table":
+            extract_table(el, sec)
+            return
+        if tg in ("sec", "section"):
+            lbl, ttl = "", ""
+            for ch in el:
+                ctg = ch.tag.split("}")[-1].lower()
+                if ctg == "label" and not lbl:
+                    lbl = clean(ch)
+                elif ctg in ("title", "section-title") and not ttl:
+                    ttl = clean(ch)
+            heading = (" ".join(x for x in (lbl, ttl) if x)).strip() or (el.get("sec-type") or "").strip()
+            new_sec = ("%s / %s" % (sec, heading)) if (sec and heading and heading != sec) else (heading or sec)
+            for ch in el:
+                if ch.tag.split("}")[-1].lower() in ("label", "title", "section-title"):
+                    continue
+                walk(ch, new_sec)
+            return
+        if tg in ("p", "para", "simple-para"):
+            t = clean(el)
+            if t:
+                out.append((t, "Figure Caption" if is_caption_text(t) else sec))
+            return
+        for ch in el:
+            walk(ch, sec)
+
+    walk(root, None)
+    if not out:
+        for el in root.iter():
+            if len(el) == 0 and el.text and el.text.strip():
+                out.append((re.sub(r"\s+", " ", el.text).strip(), None))
+                if len(out) >= 400:
+                    break
+    return out
+
+
+def _read_html_doc(path):
+    """Pure-stdlib HTML reader: strips script/style and extracts headings, paragraphs, list items, captions and tables."""
+    from html.parser import HTMLParser
+    out, sec_state = [], [None, None, None]
+
+    class _Parser(HTMLParser):
+        def __init__(self):
+            HTMLParser.__init__(self)
+            self.skip = 0
+            self.buf, self.kind = [], None
+            self.in_table, self.in_cell, self.trows, self.crow, self.cbuf = False, False, [], [], []
+
+        def flush(self, kind=None):
+            txt = re.sub(r"\s+", " ", "".join(self.buf)).strip()
+            self.buf = []
+            k = kind or self.kind
+            self.kind = None
+            if not txt:
+                return
+            if k == "heading":
+                hit = _detect_section_heading(txt, sec_state[1], sec_state[2])
+                if hit:
+                    sec_state[0], sec_state[1], sec_state[2] = hit
+                elif len(txt) <= 120 and not is_caption_text(txt):
+                    sec_state[0], sec_state[1], sec_state[2] = txt, None, txt
+                out.append((txt, sec_state[0]))
+            elif k == "caption":
+                out.append((txt, "Figure Caption"))
+            elif k == "title":
+                out.append((txt, "Title"))
+            else:
+                hit = _detect_section_heading(txt, sec_state[1], sec_state[2])
+                if hit:
+                    sec_state[0], sec_state[1], sec_state[2] = hit
+                    psec = sec_state[0]
+                elif is_caption_text(txt):
+                    psec = "Figure Caption"
+                else:
+                    psec = sec_state[0]
+                out.append((txt, psec))
+
+        def handle_starttag(self, tag, attrs):
+            t = tag.lower()
+            if t in ("script", "style", "noscript", "template"):
+                self.skip += 1
+                return
+            if self.skip:
+                return
+            if t == "table":
+                self.flush(); self.in_table, self.trows = True, []
+            elif t == "tr" and self.in_table:
+                self.crow = []
+            elif t in ("td", "th") and self.in_table:
+                self.in_cell, self.cbuf = True, []
+            elif t in ("h1", "h2", "h3", "h4", "h5", "h6") and not self.in_cell:
+                self.flush(); self.kind = "heading"
+            elif t in ("figcaption", "caption") and not self.in_cell:
+                self.flush(); self.kind = "caption"
+            elif t == "title":
+                self.flush(); self.kind = "title"
+            elif t in ("p", "li", "dd", "dt", "blockquote", "pre", "div", "section", "article"):
+                if self.in_cell:
+                    self.cbuf.append(" ")
+                else:
+                    self.flush()
+            elif t == "br":
+                (self.cbuf if self.in_cell else self.buf).append(" ")
+
+        def handle_endtag(self, tag):
+            t = tag.lower()
+            if t in ("script", "style", "noscript", "template"):
+                self.skip = max(0, self.skip - 1)
+                return
+            if self.skip:
+                return
+            if t in ("td", "th") and self.in_cell:
+                self.crow.append(re.sub(r"\s+", " ", "".join(self.cbuf)).strip())
+                self.in_cell, self.cbuf = False, []
+            elif t == "tr" and self.in_table:
+                if any(self.crow):
+                    self.trows.append(self.crow)
+                self.crow = []
+            elif t == "table" and self.in_table:
+                for line in _format_table_rows(self.trows)[:200]:
+                    out.append((line, sec_state[0]))
+                self.in_table, self.trows = False, []
+            elif t in ("h1", "h2", "h3", "h4", "h5", "h6") and not self.in_cell:
+                self.flush("heading")
+            elif t in ("figcaption", "caption") and not self.in_cell:
+                self.flush("caption")
+            elif t == "title":
+                self.flush("title")
+            elif t in ("p", "li", "dd", "dt", "blockquote", "pre", "div", "section", "article") and not self.in_cell:
+                self.flush()
+
+        def handle_data(self, data):
+            if not self.skip and data:
+                (self.cbuf if self.in_cell else self.buf).append(data)
+
+    try:
+        parser = _Parser()
+        parser.feed(read_text(path))
+        parser.close()
+        parser.flush()
+    except Exception:
+        return []
+    return out
 
 
 def svg_summary(path):
@@ -1481,7 +2038,8 @@ def _svgop_sig(obj):
     if do != "resize_canvas" and target in (None, "") and text in (None, ""):
         return None
     return (obj.get("file"), target, text, do, obj.get("attr") or obj.get("prop"),
-            obj.get("nth"), obj.get("group_id") or obj.get("in_group"))
+            obj.get("nth") if obj.get("nth") is not None else obj.get("occurrence"),
+            obj.get("group_id") or obj.get("in_group") or obj.get("near_id"))
 
 
 def load_spec(paths):
@@ -2338,6 +2896,15 @@ def run_rules(ledger, units):
         "energy": tuple("heat heated heating power voltage current irradiat light laser cooled cooling 加热 电压 功率 冷却".split()),
         "signal": tuple("signal control controller data measured sensor feedback monitor 信号 控制 数据".split()),
     }
+    own_extra = {
+        "material": ("buffer", "lysate", "lysed", "protein", "extract", "elut", "reagent", "supernatant", "pellet",
+                     "filtrate", "permeate", "retentate", "load", "transfer", u"\u7f13\u51b2\u6db2", u"\u88c2\u89e3\u6db2",
+                     u"\u63d0\u53d6", u"\u8bd5\u5242", u"\u6d17\u8131"),
+        "signal": ("microscop", "confocal", "imag", "fluorescen", "puncta", "score", "assess", "quantif", "readout",
+                   "assay", "blot", "qpcr", "pcr", "spectr", "chromatogra", "absorbance", "intensity", "detect",
+                   "reporter", "count", u"\u6d4b\u5b9a", u"\u68c0\u6d4b", u"\u5b9a\u91cf", u"\u8367\u5149", u"\u6210\u50cf"),
+    }
+    optical_sig_re = re.compile(r"\b(?:laser[- ]scanning|laser[- ]confocal|confocal[- ]laser|excitation)\b")
     for edge in edges:
         kind = edge.get("kind")
         if kind not in medium or edge.get("_tier") in ("assumed", "derived") or edge["id"] in done:
@@ -2345,8 +2912,10 @@ def run_rules(ledger, units):
         text = norm(cited_text(edge, units))
         if not text:
             continue
-        own = any(word in text for word in medium[kind])
-        other = [k for k, words in medium.items() if k != kind and any(re.search(r"(?<![a-z])%s" % re.escape(w), text) for w in words)]
+        own_text = norm("%s %s" % (text, edge.get("label") or ""))
+        own = any(word in own_text for word in (medium[kind] + own_extra.get(kind, ())))
+        other_text = optical_sig_re.sub(" ", text) if kind == "signal" else text
+        other = [k for k, words in medium.items() if k != kind and any(re.search(r"(?<![a-z])%s" % re.escape(w), other_text) for w in words)]
         if not own and other:
             ledger.find("B28", "WARN", edge["id"], "kind_unsupported: kind %s, but the cited sentence speaks of %s; check the kind of "
                         "the edge" % (kind, " and ".join(other)))
@@ -2463,7 +3032,7 @@ def run_rules(ledger, units):
 
 
 METADATA_LEAF = re.compile(r"/(id|name|title|type|figure_type|topic|domain|format|formats(/\d+)?|version|language|lang|kind|"
-                           r"schema|case_id)$", re.IGNORECASE)
+                           r"schema|schema_version|case_id|source_svg|source_profile|source_file|source_files(/\d+)?|input_svg)$", re.IGNORECASE)
 
 
 def is_requirement_leaf(unit):
@@ -2611,17 +3180,42 @@ DIMENSION = re.compile(r"(?<![\w.\-])\d+(?:\.\d+)?\s?[x×]\s?\d+(?:\.\d+)?(?:\s?
 METHOD_SECTION = re.compile(
     r"method|experiment|procedure|preparation|fabrication|test|technique|material|setup|set-up|apparatus|"
     r"process|protocol|synthesis|measurement|assay|determination|cultivation|construction|characterization|"
-    r"quantification|方法|实验|工艺|材料|装置|流程|测试|制备|测定|表征|培养|构建|定量", re.I
+    r"quantification|instrumentation|reagent|reactor|\u65b9\u6cd5|\u5b9e\u9a8c|\u5de5\u827a|\u6750\u6599|\u88c5\u7f6e|\u6d41\u7a0b|\u6d4b\u8bd5|\u5236\u5907|\u6d4b\u5b9a|\u8868\u5f81|\u57f9\u517b|\u6784\u5efa|\u5b9a\u91cf",
+    re.I,
 )
-BACKGROUND_SECTION = re.compile(r"abstract|introduction|background|discussion|conclusion|caption|reference|acknowledg|摘要|引言|背景|讨论|结论", re.I)
+CAPTION_SECTION = re.compile(r"(?:figure|fig\.?|scheme|table)?\s*caption|figure\s+legend|\u56fe\u6ce8|\u8868\u6ce8|\u56fe\u8868\u8bf4\u660e", re.I)
+RESULTS_SECTION = re.compile(r"\b(?:results?|findings|observations)\b|\u7ed3\u679c|\u5b9e\u9a8c\u7ed3\u679c", re.I)
+ABSTRACT_SECTION = re.compile(r"\b(?:abstract|summary|synopsis|highlights?|title)\b|\u6458\u8981|\u6982\u8981", re.I)
+INTRO_DISC_SECTION = re.compile(r"\b(?:introduction|background|discussion|conclusions?|concluding|outlook|related\s+work|literature\s+review)\b|\u5f15\u8a00|\u7eea\u8bba|\u524d\u8a00|\u80cc\u666f|\u8ba8\u8bba|\u7ed3\u8bba|\u603b\u7ed3", re.I)
+REFERENCE_SECTION = re.compile(
+    r"\b(?:references?|bibliography|works?\s+cited|literature\s+cited|acknowledg(?:e)?ments?|funding|"
+    r"author\s+contributions?|competing\s+interests?|conflict(?:s)?\s+of\s+interest|declaration\s+of\s+(?:competing\s+)?interests?)\b|"
+    r"\u53c2\u8003\u6587\u732e|\u5f15\u7528\u6587\u732e|\u81f4\u8c22|\u9e23\u8c22|\u57fa\u91d1\u8d44\u52a9|\u5229\u76ca\u51b2\u7a81",
+    re.I,
+)
+BACKGROUND_SECTION = INTRO_DISC_SECTION
 
 
 def section_rank(unit):
-    """0 for method-like sections, 1 for others, 2 for background; used to order reading hints."""
-    section = unit.get("section") or ""
-    if BACKGROUND_SECTION.search(section):
+    """0=Caption/Methods/Experimental/Apparatus/Procedure, 1=Results, 2=Abstract/Summary, 3=Intro/Discussion/Conclusion, 4=Other/None, 9=References/Acknowledgments/Funding."""
+    section = str((unit.get("section") if isinstance(unit, dict) else unit) or "")
+    if not section:
+        return 4
+    if REFERENCE_SECTION.search(section):
+        return 9
+    if CAPTION_SECTION.search(section):
+        return 0
+    if METHOD_SECTION.search(section) and not re.match(r"^(?:\d+(?:\.\d+)*\.?\s+)?(?:experimental\s+results?|\u5b9e\u9a8c\u7ed3\u679c)$", section.strip(), re.I):
+        return 0
+    if RESULTS_SECTION.search(section):
+        return 1
+    if re.search(r"\bconclusions?\b|\u7ed3\u8bba", section, re.I) and not re.search(r"\babstract\b|\u6458\u8981", section, re.I):
+        return 3
+    if ABSTRACT_SECTION.search(section):
         return 2
-    return 0 if METHOD_SECTION.search(section) else 1
+    if INTRO_DISC_SECTION.search(section):
+        return 3
+    return 4
 
 
 def quantities_in(text):
@@ -2746,7 +3340,7 @@ def not_in_ledger(ledger, units, lexicon, limit=16):
         (t, re.compile(r"(?<![a-z])%s(?![a-z])" % re.escape(t)) if re.search(r"[a-z]", t) else re.compile(re.escape(t)))
         for t in (norm(x) for x in (lexicon or {}).get("steps", [])) if t and t not in used_steps
     ]
-    reading = sorted((u for u in units.sentences() if u["kind"] in ("material", "text", "pdf")), key=section_rank)
+    reading = sorted((u for u in units.sentences() if u["kind"] in ("material", "text", "pdf") and section_rank(u) < 9), key=section_rank)
     has_vis_cjk = has_cjk(visible)
     for unit in reading:
         raw_text, text, text_no_bal = unit["text"], norm(unit["text"]), None

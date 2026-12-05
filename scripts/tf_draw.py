@@ -104,6 +104,7 @@ ICON_NAMES = set(tf_core.SYMBOL_NAMES) | set(_CANONICAL_ICONS)
 
 _ICON_PATTERNS = None
 _ICON_MATCH_CACHE = {}
+BIO_AUTO_ICONS = frozenset(("receptor", "kinase", "vesicle", "small_molecule", "antibody", "dna", "cell"))
 
 
 def _compile_icon_patterns():
@@ -133,23 +134,26 @@ def _compile_icon_patterns():
     return _ICON_PATTERNS
 
 
-def _match_icon_text(text_norm):
+def _match_icon_text(text_norm, allowed=None):
     if not text_norm:
         return None
-    cached = _ICON_MATCH_CACHE.get(text_norm)
+    cache_key = text_norm if allowed is None else (text_norm, allowed)
+    cached = _ICON_MATCH_CACHE.get(cache_key)
     if cached is not None:
         return cached if cached != "" else None
     found = None
     for name, pat in _compile_icon_patterns():
+        if allowed is not None and name not in allowed:
+            continue
         if pat.search(text_norm):
             found = name
             break
     if len(_ICON_MATCH_CACHE) < 4096:
-        _ICON_MATCH_CACHE[text_norm] = found or ""
+        _ICON_MATCH_CACHE[cache_key] = found or ""
     return found
 
 
-def icon_for(node, apparatus):
+def icon_for(node, apparatus, bio_auto=False):
     symbol = tf_core.norm(node.get("sym", ""))
     if symbol:
         if symbol in ICON_NAMES:
@@ -157,15 +161,18 @@ def icon_for(node, apparatus):
         if symbol in tf_core.FLOWCHART_SHAPES:
             return None
         return _match_icon_text(symbol)
-    if not apparatus or str(node.get("kind", "")).lower() in ("step", "milestone", "stage", "material"):
+    if str(node.get("kind", "")).lower() in ("step", "milestone", "stage", "material"):
         return None
+    if not apparatus and not bio_auto:
+        return None
+    allowed = None if apparatus else BIO_AUTO_ICONS
     raw_label = str(node.get("label", ""))
     outside = re.sub(u"[\uff08(][^\uff09)]*[\uff09)]", " ", raw_label)
-    matched = _match_icon_text(tf_core.norm(outside))
+    matched = _match_icon_text(tf_core.norm(outside), allowed=allowed)
     if matched:
         return matched
     text = tf_core.norm(" ".join([raw_label] + [str(a) for a in tf_core.as_list(node.get("alias"))]))
-    return _match_icon_text(text)
+    return _match_icon_text(text, allowed=allowed)
 
 
 _DEFAULT_SYMBOL_TONES = {
@@ -2196,10 +2203,10 @@ def _layout_aesthetic(option, fig, style, ledger=None):
             0 if le_bad == 0 else -le_bad, 0 if soft_bad == 0 else -soft_bad, round(score, 4), round(scale, 4))
 
 
-def best_layout(ledger, fig, style):
+def best_layout(ledger, fig, style, _bio_auto=True):
     """Pick the cleanest, most balanced arrangement of groups (avoiding sparse corner chasms and tiny text)."""
     geom_cache = {}
-    first = layout_figure(ledger, fig, style, _gc=geom_cache)
+    first = layout_figure(ledger, fig, style, _gc=geom_cache, _bio_auto=_bio_auto)
     outer, inner = figure_direction(fig)
     flip = {"LR": "TB", "TB": "LR"}
     candidates = [(True, first)]
@@ -2207,7 +2214,7 @@ def best_layout(ledger, fig, style):
     for o, i in ((flip[outer], inner), (outer, flip[inner]), (flip[outer], flip[inner])):
         if (o, i) not in seen:
             seen.add((o, i))
-            candidates.append((False, layout_figure(ledger, fig, style, outer_override=o, inner_override=i, _gc=geom_cache)))
+            candidates.append((False, layout_figure(ledger, fig, style, outer_override=o, inner_override=i, _gc=geom_cache, _bio_auto=_bio_auto)))
 
     def _rank(pair):
         is_def, opt = pair
@@ -2242,7 +2249,7 @@ def best_layout(ledger, fig, style):
         done = False
         for wmult, gscale in attempts:
             for o, i in dirs:
-                opt = layout_figure(ledger, fig, style, outer_override=o, inner_override=i, wrap_mult=wmult, gap_scale=gscale, _gc=geom_cache, _mps=pre_floor, _sb=skip_top)
+                opt = layout_figure(ledger, fig, style, outer_override=o, inner_override=i, wrap_mult=wmult, gap_scale=gscale, _gc=geom_cache, _mps=pre_floor, _sb=skip_top, _bio_auto=_bio_auto)
                 if opt is None:
                     continue
                 cand = (False, opt)
@@ -2257,14 +2264,14 @@ def best_layout(ledger, fig, style):
             if done:
                 break
         if k3_rescue and best_score[1] == 0 and skip_top and skip_top[0][0] > best_score[6] + 0.02:
-            opt = layout_figure(ledger, fig, style, *skip_top[0][1:], _gc=geom_cache)
+            opt = layout_figure(ledger, fig, style, *skip_top[0][1:], _gc=geom_cache, _bio_auto=_bio_auto)
             cs = _rank((False, opt))
             if cs > best_score:
                 best_pair, best_score = (False, opt), cs
     return best_pair[1]
 
 
-def layout_figure(ledger, fig, style, outer_override=None, inner_override=None, wrap_mult=1.0, gap_scale=1.0, _gc=None, _mps=0.0, _sb=None):
+def layout_figure(ledger, fig, style, outer_override=None, inner_override=None, wrap_mult=1.0, gap_scale=1.0, _gc=None, _mps=0.0, _sb=None, _bio_auto=True):
     fonts = style["font_pt"]
     label_px = fonts["label"] * PX_PER_PT
     param_px = fonts["param"] * PX_PER_PT
@@ -2312,7 +2319,10 @@ def layout_figure(ledger, fig, style, outer_override=None, inner_override=None, 
         width, height = max(width, 64.0), max(height, 32.0)
         if str(node.get("sym", "")).lower() == "decision":
             width, height = width * 1.35, height * 1.5
-        icon = icon_for(node, str(fig.get("kind", "")).lower() == "apparatus" and not in_route_panel(node, groups))
+        fig_kind = str(fig.get("kind", "")).lower()
+        not_route = not in_route_panel(node, groups)
+        icon = icon_for(node, fig_kind == "apparatus" and not_route,
+                        bio_auto=_bio_auto and fig_kind in ("mechanism", "pathway") and not_route)
         if icon:
             width, height = width + ICON_W, max(height, 36.0)
         sizes[node["id"]] = (width, height)
@@ -3875,15 +3885,62 @@ def render_figure(ledger, fig, style=None, units=None):
     elif not isinstance(style, dict):
         if units is None or isinstance(units, dict):
             units, style = style, (units if isinstance(units, dict) else dict(DEFAULT_STYLE))
-    figure = best_layout(ledger, fig, style)
     fonts = style["font_pt"]
     margin = style["margin_mm"] * PX_PER_MM
 
-    for item in figure.edges:
-        kind = item["record"].get("kind") if item["record"].get("kind") in style["edges"] else "sequence"
-        item["kind"] = kind
+    def _prepare_metrics(cand):
+        for item in cand.edges:
+            kind = item["record"].get("kind") if item["record"].get("kind") in style["edges"] else "sequence"
+            item["kind"] = kind
+        ch_ = _prepare_chrome(cand, fig, style, ledger)
+        cw_ = ch_["content_w"]
+        ch_h = ch_["title_h"] + cand.height + ch_["notes_h"] + ch_["legend_h"]
+        pw_mm = page_width_mm(fig, style)
+        fh_ = page_height_mm(fig)
+        aw_ = max(pw_mm * PX_PER_MM - 2 * margin, 40.0)
+        sc_ = min(1.0, aw_ / cw_) if cw_ > 0 else 1.0
+        min_sc = max(fonts["min"] / float(fonts["label"]),
+                     tf_core.MIN_TEXT_PT / float(min(fonts["param"], fonts["edge"], fonts["legend"])))
+        if sc_ < min_sc and not fig.get("page_fixed"):
+            wider = min(style["pages"]["slide"], (cw_ * min_sc + 2 * margin) / PX_PER_MM)
+            if wider > pw_mm and isinstance(fig.get("page", "double"), str) and str(fig.get("page", "double")).lower() in style["pages"]:
+                pw_mm = round(wider + 0.5)
+                aw_ = max(pw_mm * PX_PER_MM - 2 * margin, 40.0)
+                sc_ = min(1.0, aw_ / cw_)
+        mh_ = max((fh_ or style["max_height_mm"]) * PX_PER_MM - 2 * margin, 40.0)
+        if ch_h * sc_ > mh_ and not fh_:
+            # a tall figure gets a taller page (up to A4 height) before its text is shrunk
+            mh_ = min(max(tf_core.MAX_PAGE_HEIGHT_MM * PX_PER_MM - 2 * margin, 40.0), max(mh_, ch_h * max(sc_, min_sc)))
+        w_sc = sc_                     # what the width of the page allows; below it, the height is the limit
+        if ch_h * sc_ > mh_:
+            sc_ = mh_ / ch_h
+        b_pt = min(fonts["param"], fonts["edge"], fonts["legend"]) * sc_
+        s_txts = [str(it["record"].get("n")) for it in cand.nodes.values() if it["record"].get("n") not in (None, "")]
+        if s_txts:
+            min_bpt = min(
+                max(float(tf_core.MIN_TEXT_PT), fonts["label"] * (0.75 if len(st) >= 2 else 0.80) * sc_)
+                for st in s_txts
+            )
+            sm_pt = round(min(b_pt, min_bpt), 2)
+        else:
+            sm_pt = round(b_pt, 2)
+        iss_ = getattr(cand, "issues", {}) or {}
+        det_b = 1 if (detour(cand) * sc_ / PX_PER_MM > 5.8) else 0
+        hb_ = (len(iss_.get("overlaps", [])) + len(iss_.get("crossings", []))
+               + len(iss_.get("title_crossings", [])) + len(iss_.get("labels", []))
+               + len(iss_.get("bad_entries", [])) + det_b)
+        return ch_, cw_, ch_h, pw_mm, fh_, aw_, sc_, min_sc, mh_, w_sc, sm_pt, hb_
 
-    ch = _prepare_chrome(figure, fig, style, ledger)
+    figure = best_layout(ledger, fig, style)
+    ch, content_w, content_h, page_w_mm, fixed_h, avail_w, scale, min_scale, max_h, width_scale, smallest_pt, hard_bad = _prepare_metrics(figure)
+    if str(fig.get("kind", "")).lower() in ("mechanism", "pathway"):
+        has_auto_bio = any(it.get("icon") and not str((it.get("record") or {}).get("sym") or "").strip() for it in figure.nodes.values())
+        if has_auto_bio and (smallest_pt < 6.4 or hard_bad > 0):
+            fb = best_layout(ledger, fig, style, _bio_auto=False)
+            fb_m = _prepare_metrics(fb)
+            if hard_bad > fb_m[11] or (smallest_pt < 6.4 and fb_m[10] > smallest_pt + 1e-6 and fb_m[11] <= hard_bad):
+                figure = fb
+                ch, content_w, content_h, page_w_mm, fixed_h, avail_w, scale, min_scale, max_h, width_scale, smallest_pt, hard_bad = fb_m
     title = ch["title"]
     title_px = ch["title_px"]
     title_lines = ch["title_lines"]
@@ -3896,39 +3953,7 @@ def render_figure(ledger, fig, style=None, units=None):
     note_px = ch["note_px"]
     note_entries = ch["note_entries"]
     notes_h = ch["notes_h"]
-    content_w = ch["content_w"]
-    content_h = title_h + figure.height + notes_h + legend_h
-
-    page_w_mm = page_width_mm(fig, style)
-    fixed_h = page_height_mm(fig)
-    avail_w = max(page_w_mm * PX_PER_MM - 2 * margin, 40.0)
-    scale = min(1.0, avail_w / content_w) if content_w > 0 else 1.0
-    min_scale = max(fonts["min"] / float(fonts["label"]),
-                    tf_core.MIN_TEXT_PT / float(min(fonts["param"], fonts["edge"], fonts["legend"])))
     overflow = None
-    if scale < min_scale and not fig.get("page_fixed"):
-        wider = min(style["pages"]["slide"], (content_w * min_scale + 2 * margin) / PX_PER_MM)
-        if wider > page_w_mm and isinstance(fig.get("page", "double"), str) and str(fig.get("page", "double")).lower() in style["pages"]:
-            page_w_mm = round(wider + 0.5)
-            avail_w = max(page_w_mm * PX_PER_MM - 2 * margin, 40.0)
-            scale = min(1.0, avail_w / content_w)
-    max_h = max((fixed_h or style["max_height_mm"]) * PX_PER_MM - 2 * margin, 40.0)
-    if content_h * scale > max_h and not fixed_h:
-        # a tall figure gets a taller page (up to A4 height) before its text is shrunk
-        max_h = min(max(tf_core.MAX_PAGE_HEIGHT_MM * PX_PER_MM - 2 * margin, 40.0), max(max_h, content_h * max(scale, min_scale)))
-    width_scale = scale                    # what the width of the page allows; below it, the height is the limit
-    if content_h * scale > max_h:
-        scale = max_h / content_h
-    base_pt = min(fonts["param"], fonts["edge"], fonts["legend"]) * scale
-    step_texts = [str(it["record"].get("n")) for it in figure.nodes.values() if it["record"].get("n") not in (None, "")]
-    if step_texts:
-        min_badge_pt = min(
-            max(float(tf_core.MIN_TEXT_PT), fonts["label"] * (0.75 if len(st) >= 2 else 0.80) * scale)
-            for st in step_texts
-        )
-        smallest_pt = round(min(base_pt, min_badge_pt), 2)
-    else:
-        smallest_pt = round(base_pt, 2)
     overflow_axis = None
     if smallest_pt < tf_core.MIN_TEXT_PT - 0.05:
         # the test of K3, so a figure that passes K3 is never reported as too small
@@ -4171,6 +4196,16 @@ def render_figure(ledger, fig, style=None, units=None):
             n_fill = style["node"]["fill"]
         paint = 'fill="%s" stroke="%s" stroke-width="%s" filter="url(#node-shadow)"%s' % (
             n_fill, style["node"]["stroke"], fmt(S(style["node"]["width"])), dash)
+        n_acc = _node_accent(item, figure, style)
+        step_txt = str(record.get("n")) if record.get("n") not in (None, "") else ""
+        badge_px = radius = pill_bw = badge_half_w = 0.0
+        if step_txt:
+            multi_digit = len(step_txt) >= 2
+            badge_pt = max(float(tf_core.MIN_TEXT_PT), fonts["label"] * (0.75 if multi_digit else 0.80) * scale)
+            badge_px = badge_pt * PX_PER_PT
+            radius = max(S(7.7 if multi_digit else 7.2), badge_px * (0.94 if multi_digit else 0.78))
+            pill_bw = max(2.0 * radius, text_width(step_txt, badge_px, bold=True) + badge_px * 0.8) if len(step_txt) >= 3 else (2.0 * radius)
+            badge_half_w = pill_bw * 0.5
         if symbol == "decision":
             add('<path d="M%s,%s L%s,%s L%s,%s L%s,%s Z" %s/>' % (
                 fmt(x + w / 2), fmt(y), fmt(x + w), fmt(y + h / 2),
@@ -4180,9 +4215,11 @@ def render_figure(ledger, fig, style=None, units=None):
         else:
             add('<rect x="%s" y="%s" width="%s" height="%s" rx="%s" %s/>' % (fmt(x), fmt(y), fmt(w), fmt(h), fmt(S(5)), paint))
             if w > S(10):
-                n_acc = _node_accent(item, figure, style)
-                add('<rect x="%s" y="%s" width="%s" height="%s" rx="%s" fill="%s" fill-opacity="0.9"/>' % (
-                    fmt(x + S(3)), fmt(y + S(1.2)), fmt(w - S(6)), fmt(S(2.4)), fmt(S(1.2)), n_acc))
+                stripe_x = max(x + S(16), x + badge_half_w + S(3.0)) if step_txt else (x + S(3))
+                stripe_w = (x + w - S(3)) - stripe_x
+                if stripe_w > S(4):
+                    add('<rect x="%s" y="%s" width="%s" height="%s" rx="%s" fill="%s" fill-opacity="0.9"/>' % (
+                        fmt(stripe_x), fmt(y + S(1.2)), fmt(stripe_w), fmt(S(2.4)), fmt(S(1.2)), n_acc))
         centre = x + w / 2
         if item.get("icon"):
             ic_pal = _icon_palette(item["icon"], style)
@@ -4215,19 +4252,13 @@ def render_figure(ledger, fig, style=None, units=None):
                     fill=param_fill)
             labels.append(text)
         label_boxes.append((nid, x, y, w, h))
-        if record.get("n") not in (None, ""):
-            step_txt = str(record.get("n"))
-            multi_digit = len(step_txt) >= 2
-            badge_pt = max(float(tf_core.MIN_TEXT_PT), fonts["label"] * (0.75 if multi_digit else 0.80) * scale)
-            badge_px = badge_pt * PX_PER_PT
-            radius = max(S(7.7 if multi_digit else 7.2), badge_px * (0.94 if multi_digit else 0.78))
+        if step_txt:
             if len(step_txt) >= 3:
-                pill_bw = max(2.0 * radius, text_width(step_txt, badge_px, bold=True) + badge_px * 0.8)
-                add('<rect x="%s" y="%s" width="%s" height="%s" rx="%s" fill="#0f172a" stroke="#ffffff" stroke-width="%s"/>' % (
-                    fmt(x - pill_bw * 0.5), fmt(y - radius), fmt(pill_bw), fmt(2.0 * radius), fmt(radius), fmt(S(1.5))))
+                add('<rect x="%s" y="%s" width="%s" height="%s" rx="%s" fill="%s" stroke="#ffffff" stroke-width="%s" filter="url(#pill-shadow)"/>' % (
+                    fmt(x - pill_bw * 0.5), fmt(y - radius), fmt(pill_bw), fmt(2.0 * radius), fmt(radius), n_acc, fmt(S(1.5))))
             else:
-                add('<circle cx="%s" cy="%s" r="%s" fill="#0f172a" stroke="#ffffff" stroke-width="%s"/>' % (
-                    fmt(x), fmt(y), fmt(radius), fmt(S(1.5))))
+                add('<circle cx="%s" cy="%s" r="%s" fill="%s" stroke="#ffffff" stroke-width="%s" filter="url(#pill-shadow)"/>' % (
+                    fmt(x), fmt(y), fmt(radius), n_acc, fmt(S(1.5))))
             add('<text x="%s" y="%s" font-size="%s" text-anchor="middle" fill="#ffffff" font-weight="bold">%s</text>' % (
                 fmt(x), fmt(y + badge_px * 0.35), fmt(badge_px), escape(step_txt)))
         add("</g>")

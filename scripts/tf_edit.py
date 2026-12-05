@@ -675,14 +675,37 @@ def _resolve_dom_path(els, ps):
     cur = cs[ix]
   return cur
 def _el_gxy(els, el, ms):
-  m = ms[el["index"]]; xs, ys = number_list(el["attrs"].get("x")), number_list(el["attrs"].get("y"))
+  m = ms[el["index"]]
+  bb = _box_bbox(el, m, set())
+  if bb: return (bb[0]+0.5*bb[2], bb[1]+0.5*bb[3])
+  xs, ys = number_list(el["attrs"].get("x")), number_list(el["attrs"].get("y"))
   if xs and ys: return _am(m, (xs[0], ys[0]))
   pts = line_points(el, m)
   if pts: return (sum(p[0] for p in pts)/len(pts), sum(p[1] for p in pts)/len(pts))
-  bb = _box_bbox(el, m, set()); return (bb[0]+0.5*bb[2], bb[1]+0.5*bb[3]) if bb else None
+  gbb = _el_gbb(els, el, ms, set()); return (gbb[0]+0.5*gbb[2], gbb[1]+0.5*gbb[3]) if gbb else None
+
+def _el_norm_text(els, el):
+  if el["children"]:
+    parts = []
+    dt = re.sub(r"\s+", " ", el.get("direct_text") or "").strip()
+    if dt: parts.append(dt)
+    for ci in el["children"]:
+      ct = _el_norm_text(els, els[ci])
+      if ct: parts.append(ct)
+    if parts: return re.sub(r"\s+", " ", " ".join(parts)).strip()
+  return el["text"]
+
+def _set_text_val(op):
+  if "to" in op and op["to"] is not None: return str(op["to"]), None
+  if "new" in op and op["new"] is not None: return str(op["new"]), None
+  rt = str(op.get("target") or "").strip()
+  if rt and "text" in op and op["text"] is not None:
+    if rt.lower() not in ("text", "tspan") or str(op.get("old") or "").strip() != "":
+      return str(op["text"]), None
+  return None, "set_text requires 'to' (replacement text)"
 
 def _find_target_err(els, op):
-  rt = op.get("target")
+  rt, sel_txt = op.get("target"), None
   if rt is not None and str(rt).strip() != "":
     ts = str(rt).strip()
     if ts.startswith("idx:"):
@@ -695,14 +718,22 @@ def _find_target_err(els, op):
       el = _resolve_dom_path(els, ts); return (el, None) if el else (None, "no match for %r" % ts)
     hits = [e for e in els if e["attrs"].get("id") == ts]
     if hits: return hits[0], None
-    w = re.sub(r"\s+", " ", ts).strip()
-    if w:
-      th = [e for e in els if e["text"] == w and not e["children"] and e["tag"] in _TEXT_TAGS]
-      if len(th) == 1: return th[0], None
-      if len(th) > 1: return None, "ambiguous text %r (%d matches); use id/idx/nth/group_id" % (ts, len(th))
-    return None, "no element %r" % ts
-  if op.get("text") is not None and str(op["text"]).strip() != "":
-    w = re.sub(r"\s+", " ", str(op["text"])).strip()
+    if ts.lower() in ("text", "tspan"):
+      if str(op.get("old") or "").strip() != "": sel_txt = str(op["old"])
+      elif str(op.get("text") or "").strip() != "": sel_txt = str(op["text"])
+    if sel_txt is None:
+      w = re.sub(r"\s+", " ", ts).strip()
+      if w:
+        th = [e for e in els if e["text"] == w and not e["children"] and e["tag"] in _TEXT_TAGS]
+        if len(th) == 1: return th[0], None
+        if len(th) > 1:
+          if any(op.get(k) is not None for k in ("nth", "occurrence", "near", "near_id", "group_id", "in_group")): sel_txt = ts
+          else: return None, "ambiguous text %r (%d matches); use id/idx/nth/occurrence/near_id/group_id" % (ts, len(th))
+      if sel_txt is None: return None, "no element %r" % ts
+  if sel_txt is None and op.get("text") is not None and str(op["text"]).strip() != "":
+    sel_txt = str(op["text"])
+  if sel_txt is not None and str(sel_txt).strip() != "":
+    w = re.sub(r"\s+", " ", str(sel_txt)).strip()
     hits = [e for e in els if e["text"] == w and e["tag"] in _TEXT_TAGS]
     cs = [e for e in hits if not any(els[c]["text"] == w for c in e["children"])] or hits
     gid = op.get("group_id") or op.get("in_group")
@@ -711,10 +742,20 @@ def _find_target_err(els, op):
       if g is None: return None, "group_id %r not found" % gid
       ds = _desc(els, g["index"]); cs = [e for e in cs if e["index"] in ds]
     if not cs: return None, "no element with text %r" % w
-    if op.get("nth") is not None:
-      try: nth = int(op["nth"])
-      except (TypeError, ValueError): return None, "nth must be integer"
+    nth_raw = op.get("nth") if op.get("nth") is not None else op.get("occurrence")
+    if nth_raw is not None:
+      try: nth = int(nth_raw)
+      except (TypeError, ValueError): return None, "nth/occurrence must be integer"
       return (cs[nth-1], None) if 1 <= nth <= len(cs) else (None, "nth=%d out of 1..%d" % (nth, len(cs)))
+    nid = op.get("near_id")
+    if nid is not None and str(nid).strip() != "":
+      ref = next((e for e in els if e["attrs"].get("id") == str(nid).strip()), None)
+      if ref is None: return None, "near_id %r not found" % nid
+      if len(cs) > 1:
+        ms = element_transforms(els); pt = _el_gxy(els, ref, ms)
+        if pt is None: return None, "near_id %r has no coordinates" % nid
+        sc = sorted(((_dist(xy, pt), e) for e in cs for xy in (_el_gxy(els, e, ms),) if xy), key=lambda x: x[0])
+        if sc: return sc[0][1], None
     if op.get("near") is not None and len(cs) > 1:
       pt, err = _parse_xy(op["near"], "near")
       if err: return None, err
@@ -722,7 +763,7 @@ def _find_target_err(els, op):
       sc = sorted(((_dist(xy, pt), e) for e in cs for xy in (_el_gxy(els, e, ms),) if xy), key=lambda x: x[0])
       if sc: return sc[0][1], None
     if len(cs) > 1 and len(set(e["parent"] for e in cs)) > 1:
-      return None, "ambiguous text %r (%d matches); specify nth or group_id" % (w, len(cs))
+      return None, "ambiguous text %r (%d matches); specify nth/occurrence, near_id, or group_id" % (w, len(cs))
     cs.sort(key=lambda e: (len(e["children"]), -e["index"])); return cs[0], None
   return None, "needs target or text"
 find_target = lambda els, op: _find_target_err(els, op)[0]
@@ -1099,11 +1140,20 @@ def patch_svg(data, ops, file_key=None):
         else: probs.append("%s: %r has %d child elements; target tspan by id or text" % (oid, lbl, len(tg["children"]))); continue
       if old is not None and re.sub(r"\s+", " ", str(old)).strip() != tg["text"]:
         probs.append("%s: text %r is not the expected old value %r" % (oid, tg["text"], old)); continue
-      tt = str(op.get("to", "")); ee = _raw_ent_err(oid, tt)
+      tt, terr = _set_text_val(op)
+      if terr: probs.append("%s: %s" % (oid, terr)); continue
+      ee = _raw_ent_err(oid, tt)
       if ee: probs.append(ee); continue
+      tt_norm = tt.replace("\r\n", "\n").replace("\r", "\n")
+      if "\n" in tt_norm:
+        ox = tg["attrs"].get("x")
+        if ox in (None, "") and tg["parent"] is not None: ox = els[tg["parent"]]["attrs"].get("x")
+        ox = "0" if ox in (None, "") else str(ox)
+        inner = "".join('<tspan x="%s" dy="%s">%s</tspan>' % (xml_attr(ox), "0" if i == 0 else "1.2em", xml_text(ln)) for i, ln in enumerate(tt_norm.split("\n")))
+      else: inner = xml_text(tt)
       if tg["end_begin"] == tg["start_end"] and wd[tg["start_end"]-2:tg["start_end"]] == b"/>":
-        patches.append((tg["start_end"]-2, tg["start_end"], (">" + xml_text(tt) + "</" + (tg.get("raw_tag") or tg["tag"]) + ">").encode("utf-8")))
-      else: patches.append((tg["start_end"], tg["end_begin"], xml_text(tt).encode("utf-8")))
+        patches.append((tg["start_end"]-2, tg["start_end"], (">" + inner + "</" + (tg.get("raw_tag") or tg["tag"]) + ">").encode("utf-8")))
+      else: patches.append((tg["start_end"], tg["end_begin"], inner.encode("utf-8")))
       rchg(_el_lbl(tg), "text", tg["text"], tt, why)
 
     elif do in ("set_attr", "set_style", "resize_canvas"):
@@ -1295,8 +1345,8 @@ def patch_svg(data, ops, file_key=None):
     if ch["change"] == "text":
       exp = re.sub(r"\s+", " ", str(ch["after"])).strip()
       if el is not None:
-        if el["text"] != exp: return data, [], ["internal: text of %s not found after edit" % ch["element"]]
-      elif not any(e["text"] == exp for e in after if e["tag"] in _TEXT_TAGS):
+        if el["text"] != exp and _el_norm_text(after, el) != exp: return data, [], ["internal: text of %s not found after edit" % ch["element"]]
+      elif not any((e["text"] == exp or _el_norm_text(after, e) == exp) for e in after if e["tag"] in _TEXT_TAGS):
         return data, [], ["internal: text %r not found after edit" % exp]
     if ch["change"] == "deleted" and el is not None and ch["element"] not in re_inserted:
       return data, [], ["internal: %s still present after delete" % ch["element"]]

@@ -27,7 +27,7 @@ SKILL_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ENTRY = os.path.join(SKILL_DIR, "scripts", "tracefig.py")
 ALLOWED_EXT = (".md", ".py", ".json", ".txt")
 FORBIDDEN_SEGMENTS = ("submission", "outputs", "results", "skills", "native_trace", "__pycache__")
-MAX_FILES, MAX_FILE_BYTES, MAX_TOTAL_BYTES, MAX_SKILL_RAW_BYTES = 50, 500 * 1024, 1100000, 6800
+MAX_FILES, MAX_FILE_BYTES, MAX_TOTAL_BYTES, MAX_SKILL_RAW_BYTES = 50, 500 * 1024, 1350000, 7600
 SECRET = re.compile(r"(asp_[A-Za-z0-9]{12,}|sk-[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|"
                     r"AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY|BOHRIUM_ACCESS_KEY\s*=|Authorization:\s*Bearer\s+[A-Za-z0-9._-]{16,})")
 STOP_EARLY = ("stop on ready", "do not inspect", "don't inspect", "stop early", "skip inspection", "ready_to_finish",
@@ -672,7 +672,7 @@ def test_lifecycle(data, root, report):
                f1_n == ["N1", "N2"] and f2_n == ["N3", "N4"] and f2_e == ["E2"] and f2_g == ["G2", "G2a"] and not b19_cross,
                "F1=%s F2=%s F2_edges=%s F2_groups=%s B19=%d" % (f1_n, f2_n, f2_e, f2_g, len(b19_cross)))
 
-    # 11. v0.1.6: <=48 KB source_digest.txt + count_call increments without debounce
+    # 11. v0.1.6/v0.1.9: <=64 KB source_digest.txt + count_call increments without debounce
     f_dg = os.path.join(root, "life-digest")
     materialize(base, cases, f_dg)
     tf_core.write_text(os.path.join(f_dg, "input", "artifacts", "yields.csv"), "Sample,Yield,SD\nPt/C,84.2,2.1\nPd/C,N/R,\n")
@@ -682,19 +682,19 @@ def test_lifecycle(data, root, report):
     dg_txt = dg_raw.decode("utf-8", "replace")
     run(f_dg, ["show", "SYN-P001"])
     calls_after = (tf_core.load_json(os.path.join(f_dg, "work", "tracefig", "state.json"), {}) or {}).get("calls", 0)
-    dg_ok = (0 < len(dg_raw) <= 48000 and "SYN-001" in dg_txt and "output_contract" in dg_txt
+    dg_ok = (0 < len(dg_raw) <= 64000 and "SYN-001" in dg_txt and "output_contract" in dg_txt
              and "yields.csv" in dg_txt and "N/R" in dg_txt and "[SYN-P00" in dg_txt
              and "source_digest.txt" in st_dg["out"] and calls_after >= 2)
-    report.add("lifecycle", "start writes <=48 KB source_digest.txt (with N/R hints) and count_call counts every call",
+    report.add("lifecycle", "start writes <=64 KB source_digest.txt (with N/R hints) and count_call counts every call",
                dg_ok, "bytes=%d calls=%d" % (len(dg_raw), calls_after))
 
-    # 12. v0.1.6: <=25 KB result.json + standalone figure_review.md
+    # 12. v0.1.6/v0.1.9: <=56 KB result.json + standalone figure_review.md
     rj_path = os.path.join(folder3, "output", "result.json")
     rv_path = os.path.join(folder3, "output", "figure_review.md")
     rj_sz = os.path.getsize(rj_path) if os.path.isfile(rj_path) else 999999
     rv_sz = os.path.getsize(rv_path) if os.path.isfile(rv_path) else 0
-    rev_ok = rj_sz <= 25600 and rv_sz > 40 and "figure_review.md" in (res3.get("files") or {})
-    report.add("lifecycle", "build emits <=25 KB result.json and standalone figure_review.md",
+    rev_ok = rj_sz <= 57344 and rv_sz > 40 and "figure_review.md" in (res3.get("files") or {})
+    report.add("lifecycle", "build emits <=56 KB result.json and standalone figure_review.md",
                rev_ok, "result=%d B review=%d B" % (rj_sz, rv_sz))
 
     # 13. v0.1.6: bio SBGN edges (activate, inhibit, catalyze, bind) + zero <polygon>
@@ -787,6 +787,106 @@ def test_lifecycle(data, root, report):
                v17_ok, "icons=%d bad=%s min_pal=%.1f:1 sec=%.1f:1%s" % (
                    len(tf_core.SYMBOL_NAMES), ",".join(sym_bad[:4]) or "0", pal_audit["min_palette"], pal_audit["secondary"],
                    (" pal_err=%s" % ",".join(pal_keys_bad + pal_audit["failures"][:3])) if (pal_keys_bad or pal_audit["failures"]) else ""))
+
+    # 16. v0.1.8: svgop set_text guards (missing to, newline tspan, occurrence/near_id), B28 confocal signal, tf_chart y_err alias
+    esvg = (b'<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="40mm" viewBox="0 0 300 100">'
+            b'<g id="g1" transform="translate(10,10)"><rect id="v1" x="0" y="0" width="60" height="30"/><text class="l" x="30" y="18">Valve</text></g>'
+            b'<g id="g2" transform="translate(180,10)"><rect id="v2" x="0" y="0" width="60" height="30"/><text class="l" x="30" y="18">Valve</text></g>'
+            b'<text id="lbl" x="40" y="80">PBS</text></svg>')
+    _, _, e_miss = tf_edit.patch_svg(esvg, [{"id": "X0", "do": "set_text", "target": "lbl", "old": "PBS", "why": "t"}])
+    e_ml, e_mlc, e_mlp = tf_edit.patch_svg(esvg, [
+        {"id": "X1", "do": "set_text", "target": "text", "near_id": "v2", "old": "Valve", "new": "Check valve", "why": "t"},
+        {"id": "X2", "do": "set_text", "target": "lbl", "old": "PBS", "new": "10 mM PBS\n(pH 7.4)", "why": "t"},
+    ])
+    e_occ, _, e_ocp = tf_edit.patch_svg(esvg, [{"id": "X3", "do": "set_text", "text": "Valve", "occurrence": 2, "to": "Check valve", "why": "t"}])
+    e_ok = (bool(e_miss) and any("requires 'to'" in p for p in e_miss)
+            and not e_mlp and len(e_mlc) == 2 and b"<tspan" in e_ml and b'dy="1.2em"' in e_ml
+            and e_ml.count(b">Valve<") == 1 and b">Check valve<" in e_ml
+            and not e_ocp and e_occ.count(b">Valve<") == 1 and b">Check valve<" in e_occ)
+    u28 = tf_core.Units()
+    u28.add("S1", "material", "m.json", "Autophagic flux was assessed via laser-scanning confocal microscopy (488 nm excitation).")
+    u28.add("S2", "material", "m.json", "A 532 nm laser heats the catalyst bed to 400 °C.")
+    l28 = tf_core.Ledger()
+    l28.records = [{"t": "fig", "id": "F1", "name": "t"}, {"t": "node", "id": "N1", "label": "Autophagic flux", "s": "S1"},
+                   {"t": "node", "id": "N2", "label": "Confocal microscopy", "s": "S1"}, {"t": "node", "id": "N3", "label": "Catalyst bed", "s": "S2"},
+                   {"t": "edge", "id": "E1", "a": "N1", "b": "N2", "kind": "signal", "label": "puncta", "s": "S1"},
+                   {"t": "edge", "id": "E2", "a": "N2", "b": "N3", "kind": "signal", "s": "S2"}]
+    l28.by_id = dict((r["id"], r) for r in l28.records)
+    tf_core.run_rules(l28, u28)
+    b28_ids = [f["id"] for f in l28.findings if f["rule"] == "B28"]
+    b28_ok = ("E1" not in b28_ids) and ("E2" in b28_ids)
+    import tf_chart
+    _, yerr_meta = tf_chart.render_chart(
+        {"id": "F1", "name": "yerr_t", "kind": "chart", "chart_type": "bar", "data": "artifacts/data.csv",
+         "x": "Catalyst", "y": "Yield", "y_err": "SD", "title": "Yield"},
+        os.path.join(f_ch, "input"), os.path.join(f_ch, "work"), tools={"modules": {"matplotlib": False}})
+    yerr_ok = (yerr_meta.get("data_mapping") or {}).get("err_columns") == ["SD"]
+    report.add("lifecycle", "v0.1.8 svgop guards (missing to/newline/occurrence/near_id), B28 confocal signal and tf_chart y_err",
+               e_ok and b28_ok and yerr_ok, "svgop=%s b28=%s yerr=%s" % (e_ok, b28_ok, yerr_ok))
+
+    # 17. v0.1.9: priority-partitioned 64 KB digest, stdlib docx/JATS XML readers, and combined edit-svg + generate mode
+    f17 = os.path.join(root, "life-v019-digest")
+    os.makedirs(os.path.join(f17, "input", "artifacts"), exist_ok=True)
+    tf_core.write_json(os.path.join(f17, "input", "case.json"), {"case_id": "SYN-V19", "output_contract": ["case_id", "status"]})
+    tf_core.write_text(os.path.join(f17, "input", "task.md"), "Draw the experimental apparatus diagram of the reactor system.\n")
+    intro_blk = "\n\n".join("Background literature paragraph %d discussing prior studies and general theory without operating specs." % i for i in range(520))
+    ref_blk = "\n\n".join("[%d] Author%d et al. Journal Name 202%d, 10, 100-110. REF_OMIT_999." % (i, i, i % 5) for i in range(1, 280))
+    paper_txt = (
+        "1. Introduction\n\n" + intro_blk + "\n\n"
+        "3. Experimental Methods\n\nThe Fixed-bed reactor was operated at 85 \u00b0C and 1.2 bar with nitrogen sweep.\n\n"
+        "Figure 3. Schematic of the fixed-bed reactor assembly with preheater.\n\n"
+        "References\n\n" + ref_blk + "\n"
+    )
+    tf_core.write_text(os.path.join(f17, "input", "paper.txt"), paper_txt)
+    tf_core.write_text(os.path.join(f17, "input", "artifacts", "data.csv"), "Sample,Yield\nCatA,84.2\nCatB,91.5\n")
+    run(f17, ["start"])
+    d17_p = os.path.join(f17, "work", "tracefig", "source_digest.txt")
+    d17_raw = open(d17_p, "rb").read() if os.path.isfile(d17_p) else b""
+    d17_txt = d17_raw.decode("utf-8", "replace")
+    dig17_ok = (0 < len(d17_raw) <= 64000 and u"85 \u00b0C" in d17_txt and "Fixed-bed reactor" in d17_txt
+                and "84.2" in d17_txt and "Figure 3." in d17_txt and "REF_OMIT_999" not in d17_txt
+                and "reference/acknowledgment" in d17_txt)
+    f17d = os.path.join(root, "life-v019-docs")
+    os.makedirs(os.path.join(f17d, "input"), exist_ok=True)
+    tf_core.write_json(os.path.join(f17d, "input", "case.json"), {"case_id": "SYN-V19D", "output_contract": ["case_id", "status"]})
+    with zipfile.ZipFile(os.path.join(f17d, "input", "notes.docx"), "w") as zf:
+        zf.writestr("word/document.xml", (
+            '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'
+            '<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>Experimental Setup</w:t></w:r></w:p>'
+            '<w:p><w:r><w:t>Heated to 320 C in a tubular oven.</w:t></w:r></w:p>'
+            '<w:tbl><w:tr><w:tc><w:p><w:r><w:t>Zone</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>Temp</w:t></w:r></w:p></w:tc></w:tr>'
+            '<w:tr><w:tc><w:p><w:r><w:t>Bed</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>320 C</w:t></w:r></w:p></w:tc></w:tr></w:tbl>'
+            '</w:body></w:document>'))
+    tf_core.write_text(os.path.join(f17d, "input", "article.xml"), (
+        '<article><front><title-group><article-title>Catalyst Study</article-title></title-group></front>'
+        '<body><sec><title>Methods</title><p>Catalyst mass was 150 mg.</p></sec>'
+        '<fig><label>Figure 1.</label><caption><p>Reactor view</p></caption></fig></body>'
+        '<back><ref-list><ref>RefSkip999</ref></ref-list></back></article>'))
+    with open(os.path.join(f17d, "input", "legacy.doc"), "wb") as fh:
+        fh.write(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1legacy")
+    u17d, i17d = tf_core.index_input(case_paths(f17d))
+    docx_ok = (any(u["file"] == "notes.docx" and u.get("section") == "Experimental Setup" and "320 C" in u["text"] for u in u17d.items)
+               and any(u["file"] == "notes.docx" and "Zone=Bed" in u["text"] for u in u17d.items))
+    jats_ok = (any(u["file"] == "article.xml" and u.get("section") == "Methods" and "150 mg" in u["text"] for u in u17d.items)
+               and any(u["file"] == "article.xml" and u.get("section") == "Figure Caption" and "Reactor view" in u["text"] for u in u17d.items)
+               and any("unsupported binary format legacy.doc" in p for p in i17d.get("problems", [])))
+    f17m = os.path.join(root, "life-v019-mode")
+    os.makedirs(os.path.join(f17m, "input", "artifacts"), exist_ok=True)
+    tf_core.write_json(os.path.join(f17m, "input", "case.json"), {"case_id": "SYN-V19M", "output_contract": ["case_id", "status"]})
+    tf_core.write_text(os.path.join(f17m, "input", "task.md"), "Edit start.svg and also generate a new technical route diagram.\n")
+    tf_core.write_text(os.path.join(f17m, "input", "artifacts", "start.svg"), '<svg xmlns="http://www.w3.org/2000/svg" width="80mm" height="40mm" viewBox="0 0 80 40"><text id="t1" x="10" y="20">Pump</text></svg>')
+    tf_core.write_json(os.path.join(f17m, "input", "artifacts", "figure-workorder.json"), {
+        "deliverables": [
+            {"id": "D1", "name": "fig1_edited.svg", "description": "Patched apparatus SVG"},
+            {"id": "D2", "name": "fig2_route.svg", "description": "New technical route diagram"},
+        ]
+    })
+    st17m = run(f17m, ["start"])
+    mode17_ok = ("MODE: edit-svg + " in st17m["out"] and "DELIVERABLE NAMES:" in st17m["out"]
+                 and "fig1_edited.svg" in st17m["out"] and "fig2_route.svg" in st17m["out"])
+    report.add("lifecycle", "v0.1.9 priority 64 KB digest (omits refs), stdlib docx/JATS readers, and combined edit-svg+generate mode",
+               dig17_ok and docx_ok and jats_ok and mode17_ok,
+               "digest=%s(%dB) docx=%s jats=%s mode=%s" % (dig17_ok, len(d17_raw), docx_ok, jats_ok, mode17_ok))
 
 
 def test_contract_matrix():

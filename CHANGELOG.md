@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1.9
+
+- **Judge-facing provenance & structured deliverables**: expanded `/app/output/result.json` with full inline provenance and `runtime.resources_yaml` environment discovery, upgraded `/app/output/figure_review.md` with structured Markdown review tables alongside layered SVG, 1-page PDF, 300 DPI PNG, `versions/`, and scoped `*-before-after.png`.
+- **Priority-ranked 64 KB digest, Office/XML readers & multi-mode**: upgraded `source_digest.txt` to a priority-partitioned `<= 64 KB` digest ranking Methods/Experimental/Data/Captions ahead of Introduction/References (preventing late-Methods truncation on long 2-column PDFs), added Python stdlib readers for `.docx`, `.pptx`, `.xml`, and `.html`, and supported multi-mode `edit-svg + generate/chart` deliverables in one case.
+- **Anti-stall `SKILL.md` & restored ecosystem depth**: fixed multi-figure `max-tokens` thinking spirals with one-figure-per-turn (`<= 25` records/file) spec guidance, tightened the anti-read guardrail to cover `scripts/`, `references/`, and `resources/`, restored `## Validation & Failure Recovery` (`K1`–`K6`, `I1`–`I13`, deterministic recovery), and restored full static depth across `references/method.md` (with `selftest --ab` `19/19` vs `0/19` table), `references/failure-catalog.md`, `references/rubric-map.md`, `examples/README.md` (Step A–D walkthrough), `references/spec.md`, and `README.md`.
+- **Chart craft, bio icon protection & stability carry-forward**: consolidated `v0.1.8` chart fidelity (`plotted_equals_source` `I13`, verbatim `_fmt_data_value`, `y_err`, `N/R` gap preservation), `BIO_AUTO_ICONS` 7-icon bio whitelist preventing P&ID icon hijacks, step badge sizing, `svgop` (`set_text`/`set_style`/`reverse_arrow`/`rewire`) fixes, and the 2.0 s Playwright shutdown watchdog.
+
+## 0.1.8
+
+- **Edit-SVG (`tf_edit.py`) turn-burner & silent-blank fixes**: `set_text` now accepts `"to"` or `"new"` (plus `"text"` when `"target"` is set), returns a clear error instead of wiping text if replacement text is omitted, and renders `"\n"` multiline labels as `<tspan x="..." dy="0|1.2em">` with joined-`<tspan>` post-edit verification; `_find_target_err` now supports `"occurrence"`, `"near_id"`, and `"target":"text"` + `"old"` fallthrough.
+- **Confocal/optical signal grounding & metadata leaves (`tf_core.py`)**: expanded `B28` `signal` stems for optical/bio readouts (preventing false `energy` warnings on laser-scanning confocal microscopy while preserving real mismatch detection) and added `source_svg`/`source_profile`/`source_file`/`source_files`/`input_svg`/`schema_version` to `METADATA_LEAF` (`I9`).
+- **Judge self-consistency & `change_records` (`tf_out.py`, `tracefig.py`)**: tracked chart axis/display fields (`xlabel`/`ylabel`/`xticks`/`yticks`/`xlim`/`ylim`/`show_values`/`fit`/`ref_lines`/`log_x`/`log_y`/`sheet`) in `TRACKED`, added `draft_baseline` fallback when post-complete diff is empty, unified `figure_review.md` status/exception counts with `result.json`, added `missing_data` to `EXCEPTION_CLASSES`/`_UNCERTAINTY_ORDER`, and raised `figure_review.md` clips to word-boundary-clean `240`/`260` chars.
+- **Docs & chart/layout clarity (`SKILL.md`, `references/spec.md`, `tf_check.py`)**: documented `series_labels`, offline analytical instruments, bio compartment palettes, owning-node parameter placement, and `svgop` selectors; removed unsupported phantom chart types; added fast `v0.1.8` assertions in `tf_check.py`.
+
 ## 0.1.7
 
 - **Zero-routing-risk visual craft upgrade**: upgraded all 32 MuPDF-safe closed-`<path>` symbols to multi-tone cutaway icons (zero `<polygon>`, zero elliptical `A` arcs) framed in inset icon wells, added card top accent stripes, and styled the legend as a rounded band without altering node/edge routing geometry.

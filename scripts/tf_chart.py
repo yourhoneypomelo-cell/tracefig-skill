@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""TraceFig lean chart engine (v0.1.6). Stdlib + optional matplotlib; zero <polygon>/A-arc. Py3.8."""
+"""TraceFig lean chart engine (v0.1.9). Stdlib + optional matplotlib; zero <polygon>/A-arc. Py3.8."""
 import sys
 sys.dont_write_bytecode = True
 import argparse, csv, hashlib, importlib.util, io, json, math, os, re, subprocess, tempfile  # noqa: E402
@@ -8,7 +8,7 @@ from xml.sax.saxutils import escape as _E, quoteattr as _Q  # noqa: E402
 try: import tf_core  # noqa: E402
 except ImportError: tf_core = None
 
-VERSION = CHART_VERSION = "0.1.6"
+VERSION = CHART_VERSION = "0.1.9"
 PX_PER_MM, PX_PER_PT = 96. / 25.4, 96. / 72.
 CHART_TYPES = ("line", "bar", "grouped_bar", "stacked_bar", "barh", "scatter")
 PAGE_WIDTHS_MM = {"single": 85., "double": 180., "slide": 254.}
@@ -341,7 +341,8 @@ def _extract_series(tbl, fig, rec_w=True):
   if not fig.get("x"): warns.append("x defaulted to %r" % xc)
   ry = fig.get("y"); ycs = [ry] if isinstance(ry, str) else list(ry or [])
   if not ycs: raise ValueError("fig['y'] is required")
-  re_ = fig.get("err"); ecs = (([re_] if isinstance(re_, str) else [c or None for c in list(re_ or ())]) + [None] * len(ycs))[:len(ycs)]
+  re_ = fig.get("err") if fig.get("err") is not None else fig.get("y_err")
+  ecs = (([re_] if isinstance(re_, str) else [c or None for c in list(re_ or ())]) + [None] * len(ycs))[:len(ycs)]
   y2c, y2e, gb = fig.get("y2") or None, fig.get("y2_err") or None, fig.get("group_by") or None
   for c, lb in [(xc, "x")] + [(y, "y") for y in ycs] + [(e, "err") for e in ecs if e] + [(c, k) for c, k in ((y2c, "y2"), (y2e, "y2_err"), (gb, "group_by")) if c]:
     if c not in hs: raise ValueError("%s col %r missing" % (lb, c))
@@ -535,7 +536,8 @@ pal,mks,dsh=p["pal"],p["mks"],["-",(0,(6,3)),(0,(2,2.5)),(0,(6,2.5,2,2.5))]
 ct,xr,xv,xn,ss,y2,sv=p["ct"],p["xr"],p["xv"],p["xn"],p["ss"],p["y2"],p["sv"]
 nx,ns,bh=len(xr),len(ss),ct=="barh";fn=lambda v:float("nan") if v is None else float(v)
 _S=str.maketrans("0123456789-+","\u2070\u00b9\u00b2\u00b3\u2074\u2075\u2076\u2077\u2078\u2079\u207b\u207a")
-ann=lambda t,xy,ox,oy,ha,va,fs=6.8,c=KE:ax.annotate(t,xy,xytext=(ox,oy),textcoords="offset points",ha=ha,va=va,fontsize=fs,color=c,zorder=6)
+ann=lambda t,xy,ox,oy,ha,va,fs=6.8,c=KE,bb=None:ax.annotate(t,xy,xytext=(ox,oy),textcoords="offset points",ha=ha,va=va,fontsize=fs,color=c,bbox=bb,zorder=6)
+VB=dict(facecolor=WH,edgecolor="none",pad=.7,alpha=.88)
 EB=dict(fmt="none",elinewidth=.85,capsize=2.5,capthick=.85);TK=dict(direction="out",width=.75,length=3.2,labelsize=7.)
 sw=lambda a,b:(b,a) if bh else (a,b);ymn,ymx=[],[]
 if ct in ("line","scatter"):
@@ -546,7 +548,7 @@ if ct in ("line","scatter"):
     px.append(xi);py.append(yi);ymn.append(yi-(ei or 0.));ymx.append(yi+(ei or 0.))
     if ei and ei>0: ex.append(xi);ey.append(yi);ee.append(ei)
     if sv: ann(rl,(xi,yi+(ei or 0.)),0,4,"center","bottom")
-  if ct=="line": ax.plot([fn(v) for v in xv],[fn(v) for v in s["v"]],color=c,marker=mk,ms=4.4,lw=1.45,ls=ls,label=s["lb"],zorder=3)
+  if ct=="line": ax.plot([fn(v) for v in xv],[fn(v) for v in s["v"]],color=c,marker=mk,ms=4.4,mec=WH,mew=.7,lw=1.45,ls=ls,label=s["lb"],zorder=3)
   else: ax.scatter(px,py,color=c,marker=mk,s=26,label=s["lb"],edgecolors=WH,lw=.5,zorder=3)
   if ex: ax.errorbar(ex,ey,yerr=ee,ecolor=c,zorder=2,**EB)
 elif ct in ("bar","grouped_bar","barh"):
@@ -561,8 +563,8 @@ elif ct in ("bar","grouped_bar","barh"):
    if ei and ei>0: ep.append(pos);ev.append(yi);ee.append(ei)
    if sv:
     rf=max([yi+(ei or 0.)]+[r[0] for r in (rps[j] if j<len(rps) else ())]) if yi>=0 else (yi-(ei or 0.))
-    ann(rl,sw(pos,rf),(3.5 if yi>=0 else -3.5) if bh else 0,0 if bh else (3 if yi>=0 else -3),("left" if yi>=0 else "right") if bh else "center","center" if bh else ("bottom" if yi>=0 else "top"))
-  if bp: (ax.barh if bh else ax.bar)(bp,bv,bw*.92,color=c,edgecolor="none",lw=0.,label=s["lb"],zorder=3)
+    ann(rl,sw(pos,rf),(3.5 if yi>=0 else -3.5) if bh else 0,0 if bh else (3 if yi>=0 else -3),("left" if yi>=0 else "right") if bh else "center","center" if bh else ("bottom" if yi>=0 else "top"),bb=VB)
+  if bp: (ax.barh if bh else ax.bar)(bp,bv,bw*.92,color=c,edgecolor=K0,lw=.55,alpha=.92,label=s["lb"],zorder=3)
   if ep: ax.errorbar(*sw(ep,ev),xerr=(ee if bh else None),yerr=(None if bh else ee),ecolor=K0,zorder=4,**EB)
   if rp: ax.scatter(*sw(rp,rvl),s=13,facecolors=WH,edgecolors=K0,lw=.65,alpha=.88,zorder=5)
  if bh: ax.invert_yaxis()
@@ -575,12 +577,12 @@ elif ct=="stacked_bar":
    b=pb[j] if yi>=0 else nb[j];bx.append(j);by.append(yi);bb.append(b)
    if yi>=0: pb[j]+=yi
    else: nb[j]+=yi
-  if bx: ax.bar(bx,by,bottom=bb,width=.58,color=pal[i%len(pal)],edgecolor="none",lw=0.,label=s["lb"],zorder=3)
+  if bx: ax.bar(bx,by,bottom=bb,width=.58,color=pal[i%len(pal)],edgecolor=K0,lw=.55,alpha=.92,label=s["lb"],zorder=3)
  ymn.extend(nb);ymx.extend(pb)
  if sv:
   for j,(pl,nl) in enumerate(zip(p["spl"],p["snl"])):
-   if pb[j]>0: ann(pl,(j,pb[j]),0,3,"center","bottom")
-   if nb[j]<0: ann(nl,(j,nb[j]),0,-3,"center","top")
+   if pb[j]>0: ann(pl,(j,pb[j]),0,3,"center","bottom",bb=VB)
+   if nb[j]<0: ann(nl,(j,nb[j]),0,-3,"center","top",bb=VB)
 for ft in p["ft"]: ax.plot([ft["x0"],ft["x1"]],[ft["y0"],ft["y1"]],color=pal[ft["si"]%len(pal)],ls=(0,(5,3)),lw=1.15,alpha=.88,zorder=2.5);ymn.extend((ft["y0"],ft["y1"]));ymx.extend((ft["y0"],ft["y1"]))
 if p["ft"]:
  fc=p["fc"];ax.text(.03 if "L" in fc else .97,.96 if "T" in fc else .04,"\n".join(ft["t"] for ft in p["ft"]),transform=ax.transAxes,ha="left" if "L" in fc else "right",va="top" if "T" in fc else "bottom",fontsize=6.8,color=K0,bbox=dict(fc=WH,alpha=.84,ec="#cbd5e1",lw=.5,boxstyle="round,pad=0.25"),zorder=6)
@@ -620,6 +622,8 @@ else:
    if lt: sl_(lt[0],lt[1]);axn.set_major_locator(mt.FixedLocator(lt[2]));axn.set_major_formatter(mt.FuncFormatter(lambda v,_p:_fl(v,True)))
    else: (sl_(ax.get_ylim()[0],max(ax.get_ylim()[1],hk)) if hk else None);axn.set_major_formatter(mt.FuncFormatter(lambda v,_p:_fl(v,False)))
  if not p["ly"] and (p["bz"] or sv) and ymn: _lim(ax.set_ylim,ax.axhline,1.18 if sv else 1.1,.18)
+ if xn and not p["lx"]: ax.margins(x=.03)
+ if ct=="line" and not p["ly"] and not p["ylm"] and ymn and min(ymn)>=0 and ax.get_ylim()[0]<=0: ax.set_ylim(bottom=0.)
  for ls,fn_,lg_,ok in ((p["xlm"],ax.set_xlim,p["lx"],xn),(p["ylm"],ax.set_ylim,p["ly"],True)):
   if ok and ls: fn_(None if (lg_ and ls[0] is not None and ls[0]<=0) else ls[0],None if (lg_ and ls[1] is not None and ls[1]<=0) else ls[1])
  if stop is not None and stop>ax.get_ylim()[1]: ax.set_ylim(bottom=ax.get_ylim()[0],top=stop)
@@ -636,18 +640,72 @@ if y1t: ax.spines["left"].set_color(y1t);ax.tick_params(axis="y",colors=y1t,labe
 if p["xl"]: ax.set_xlabel(p["xl"],fontsize=8.,color=K0,labelpad=4)
 if p["yl"]: ax.set_ylabel(p["yl"],fontsize=8.,color=(y1t or K0),labelpad=4)
 hd,lb=ax.get_legend_handles_labels()
+ax2=None
 if y2 and not bh:
- ax2,c2=ax.twinx(),p["y2c"];ax2.plot([fn(v) for v in xv],[fn(v) for v in y2["v"]],color=c2,marker=mks[ns%len(mks)],ms=4.2,lw=1.3,ls=(0,(4,2.5)),label=y2["lb"],zorder=4)
+ ax2,c2=ax.twinx(),p["y2c"];ax2.plot([fn(v) for v in xv],[fn(v) for v in y2["v"]],color=c2,marker=mks[ns%len(mks)],ms=4.2,mec=WH,mew=.7,lw=1.3,ls=(0,(4,2.5)),label=y2["lb"],zorder=4)
  e2=[(xi,yi,ei) for xi,yi,ei in zip(xv,y2["v"],y2["e"]) if xi is not None and yi is not None and ei and ei>0]
  if e2: ax2.errorbar([q[0] for q in e2],[q[1] for q in e2],yerr=[q[2] for q in e2],ecolor=c2,zorder=3,**EB)
  for s_ in ("top","left"): ax2.spines[s_].set_visible(False)
  ax2.spines["right"].set_color(c2);ax2.spines["right"].set_linewidth(.8);ax2.tick_params(colors=c2,labelcolor=c2,**TK);ax2.set_ylabel(p["y2l"] or y2["lb"],fontsize=8.,color=c2,labelpad=4)
  h2,l2=ax2.get_legend_handles_labels();hd+=h2;lb+=l2
-hp=max(120.,hm*72./25.4);tl,nl=p["tl"],p["nl"];tr=1.-(4.5+len(tl)*9.2*1.18+2.5)/hp if tl else 1.-4./hp;br=(3.5+len(nl)*6.5*1.18+2.5)/hp if nl else .015
+if ct=="line" and p.get("gaps") and not bh:
+ gx0,gx1=ax.get_xlim();gy0,gy1=ax.get_ylim()
+ nx_=lambda v:((math.log10(v)-math.log10(gx0))/max(1e-12,math.log10(gx1)-math.log10(gx0))) if (p["lx"] and v>0 and gx0>0 and gx1>0) else ((v-gx0)/max(1e-12,gx1-gx0))
+ ny_=lambda v:((math.log10(v)-math.log10(gy0))/max(1e-12,math.log10(gy1)-math.log10(gy0))) if (p["ly"] and v>0 and gy0>0 and gy1>0) else ((v-gy0)/max(1e-12,gy1-gy0))
+ iy_=lambda u:(10.**(math.log10(gy0)+u*(math.log10(gy1)-math.log10(gy0)))) if (p["ly"] and gy0>0 and gy1>0) else (gy0+u*(gy1-gy0))
+ obs_p,obs_s=[],[]
+ for s in ss:
+  prev=None
+  for xi,yi,ei in zip(xv,s["v"],s["e"]):
+   if xi is None or yi is None or (p["lx"] and xi<=0) or (p["ly"] and yi<=0): prev=None;continue
+   ux_,uy_=nx_(xi),ny_(yi);elo=ny_(max(gy0,yi-(ei or 0.))) if (p["ly"] and (yi-(ei or 0.))<=0) else ny_(yi-(ei or 0.));ehi=ny_(yi+(ei or 0.))
+   obs_p.append((ux_,min(elo,ehi),max(elo,ehi)+(.07 if sv else 0.)))
+   if prev is not None: obs_s.append((prev,(ux_,uy_)))
+   prev=(ux_,uy_)
+ if ax2 and y2:
+  y20,y21=ax2.get_ylim();ny2_=lambda v:(v-y20)/max(1e-12,y21-y20);prev=None
+  for xi,yi,ei in zip(xv,y2["v"],y2["e"]):
+   if xi is None or yi is None or (p["lx"] and xi<=0): prev=None;continue
+   ux_,uy_=nx_(xi),ny2_(yi);obs_p.append((ux_,ny2_(yi-(ei or 0.)),ny2_(yi+(ei or 0.))))
+   if prev is not None: obs_s.append((prev,(ux_,uy_)))
+   prev=(ux_,uy_)
+ for ft in p["ft"]: obs_s.append(((nx_(ft["x0"]),ny_(ft["y0"])),(nx_(ft["x1"]),ny_(ft["y1"]))))
+ hw,hh=max(.045,16./max(wm*72./25.4*.82,40.)),max(.06,10./max(hm*72./25.4*.68,40.));placed=[]
+ def _gok(ug,vg):
+  if not (hw+.02<=ug<=1.-hw-.02 and hh+.04<=vg<=1.-hh-.04): return False
+  if any(abs(ux-ug)<hw+.025 and (vlo-hh-.02)<=vg<=(vhi+hh+.02) for ux,vlo,vhi in obs_p): return False
+  for (u0,v0),(u1,v1) in obs_s:
+   if min(u0,u1)-hw<=ug<=max(u0,u1)+hw:
+    t_=0. if abs(u1-u0)<1e-12 else max(0.,min(1.,(ug-u0)/(u1-u0)))
+    if abs(v0+t_*(v1-v0)-vg)<hh+.025: return False
+  for rl in p["rf"]:
+   if rl.get("y") is not None and abs(ny_(float(rl["y"]))-vg)<hh+.02: return False
+   if rl.get("x") is not None and abs(nx_(float(rl["x"]))-ug)<hw+.02: return False
+  if any(abs(pu-ug)<2.*hw+.02 and abs(pv-vg)<2.*hh+.02 for pu,pv in placed): return False
+  return True
+ for gp in p["gaps"]:
+  ug,vg0=nx_(gp["x"]),ny_(gp["y"])
+  for dv in (0.,.06,-.06):
+   vg=vg0+dv
+   if _gok(ug,vg):
+    ax.text(gp["x"],iy_(vg),"N/R",ha="center",va="center",fontsize=7.5,fontstyle="italic",color=K2,zorder=5);placed.append((ug,vg));break
+hp=max(120.,hm*72./25.4);tl,nl=p["tl"],p["nl"];tr=1.-(4.5+len(tl)*9.2*1.18+3.5)/hp if tl else 1.-4./hp;br=(3.5+len(nl)*6.5*1.18+2.5)/hp if nl else .015
+if hd and (len(hd)>1 or (y2 and not bh)):
+ leg=ax.legend(hd,lb,loc="lower center",bbox_to_anchor=(.5,1.02),ncol=min(len(hd),2 if wm<110 else 4),frameon=True,facecolor="#f8fafc",edgecolor="#e2e8f0",framealpha=1.,fancybox=True,fontsize=7.,handlelength=2.6,columnspacing=1.2,borderaxespad=.15,handletextpad=.5)
+ leg.get_frame().set_linewidth(.75)
+fig.tight_layout(rect=[.01,min(.32,br),.99,max(.60,tr)],pad=.45)
 if tl: fig.suptitle("\n".join(tl),fontsize=9.2,fontweight="bold",color=K0,y=1.-4.5/hp,va="top",linespacing=1.18)
-if hd and (len(hd)>1 or (y2 and not bh)): ax.legend(hd,lb,loc="lower center",bbox_to_anchor=(.5,1.01),ncol=min(len(hd),2 if wm<110 else 4),frameon=False,fontsize=7.,handlelength=2.,columnspacing=1.1,borderaxespad=.15,handletextpad=.45)
 if nl: fig.text(.02,3.5/hp,"\n".join(nl),fontsize=6.5,color=K3,ha="left",va="bottom",linespacing=1.18)
-fig.tight_layout(rect=[.01,min(.32,br),.99,max(.60,tr)],pad=.45);fig.savefig(sys.argv[2],format="svg",metadata={"Date":None,"Creator":None});plt.close(fig)
+fig.canvas.draw()
+if bh:
+ gl0,gl1=ax.get_xlim();gsp=max(abs(gl1-gl0),1e-9)
+ for tv,tk in zip(ax.get_xticks(),ax.xaxis.get_major_ticks()):
+  if abs(tv-gl0)<=1e-6*gsp: tk.gridline.set_visible(False)
+else:
+ gl0,gl1=ax.get_ylim();gsp=max(abs(gl1-gl0),1e-9)
+ for tv,tk in zip(ax.get_yticks(),ax.yaxis.get_major_ticks()):
+  if abs(tv-gl0)<=1e-6*gsp: tk.gridline.set_visible(False)
+fig.savefig(sys.argv[2],format="svg",metadata={"Date":None,"Creator":None});plt.close(fig)
 """
 
 def _render_mpl(payload, wdir, timeout):
@@ -730,8 +788,11 @@ def _render_stdlib_svg(p, fid, rd, sha, rt):
   if xn:
     xvf = [v for v in xv if v is not None] + [float(rl["x"]) for rl in refs if rl.get("x") is not None]
     if lx: xp_ = [v for v in xvf if v > 0] or [1.]; xlo, xhi, xtks = _log_ticks(min(xp_), max(xp_))
+    elif p["nxt"]:
+      x0_, x1_ = min(min(xvf), min(p["nxt"])), max(max(xvf), max(p["nxt"]))
+      pad = max(x1_ - x0_, 1.) * .03; xlo, xhi, xtks = x0_ - pad, x1_ + pad, list(p["nxt"])
     else: xlo, xhi, xtks, _ = _nice_ticks(min(xvf), max(xvf), 6, False); pad = (xhi - xlo) * .03; xlo -= pad; xhi += pad
-    if p["nxt"]: xtks, xlo, xhi = p["nxt"], min(xlo, min(p["nxt"])), max(xhi, max(p["nxt"]))
+    if lx and p["nxt"]: xtks, xlo, xhi = p["nxt"], min(xlo, min(p["nxt"])), max(xhi, max(p["nxt"]))
     xlo, xhi, xtks = _clamp(xlo, xhi, xtks, p["xlm"], lx, keep=bool(p["nxt"]))
   else: xlo, xhi, xtks = -.5, max(.5, nx - .5), p["cxt"]
 
@@ -740,12 +801,12 @@ def _render_stdlib_svg(p, fid, rd, sha, rt):
   if y2 and not bh: li.append((y2["lb"], y2c, MARKERS[ns % len(MARKERS)], "4 2.5", False))
   lrs = []
   if len(li) > 1:
-    cr, cw, mlw = [], 0., max(60., W - 28.)
+    cr, cw, mlw = [], 0., max(60., W - 36.)
     for it in li:
-      iw = 32. + _tw(it[0], fk)
-      if cr and cw + iw > mlw: lrs.append((cr, cw - 12.)); cr, cw = [(it, iw)], iw
+      iw = (28. if it[4] else 40.) + _tw(it[0], fk)
+      if cr and cw + iw > mlw: lrs.append((cr, cw - 14.)); cr, cw = [(it, iw)], iw
       else: cr.append((it, iw)); cw += iw
-    if cr: lrs.append((cr, cw - 12.))
+    if cr: lrs.append((cr, cw - 14.))
 
   if bh:
     if p["ylm"]: xlo, xhi = (float(p["ylm"][0]) if p["ylm"][0] is not None else xlo), (float(p["ylm"][1]) if p["ylm"][1] is not None else xhi)
@@ -753,7 +814,7 @@ def _render_stdlib_svg(p, fid, rd, sha, rt):
   else: myw = max([_tw(_fmt_tick(t), fk) for t in ytks] or [20.])
   lm = max(36., myw + (25. if p["yl"] else 13.))
   rm = max(36., max([_tw(_fmt_tick(t), fk) for t in y2tks] or [20.]) + 25.) if (y2 and not bh) else (20. if (bh and (sb_l or sv)) else 14.)
-  tbh = (len(tl) * (ft * 1.24) + 3.) if tl else 0.; tm = 8. + tbh + ((len(lrs) * (fk * 1.46) + 5.) if lrs else 3.)
+  tbh = (len(tl) * (ft * 1.24) + 3.) if tl else 0.; tm = 8. + tbh + ((len(lrs) * (fk * 1.46) + 12.) if lrs else 3.)
   sxl = [xd[int(t)] for t in xtks] if (not xn and not bh and xtks) else []
   rotx = (not xn) and (not bh) and sum(_tw(lb, fk) + 8. for lb in sxl) > max(60., W - lm - rm) * .88
   if rotx and nx > 0:
@@ -779,8 +840,12 @@ def _render_stdlib_svg(p, fid, rd, sha, rt):
   for t in ytks:
     q = mv(t)
     if bh:
-      if px0 - .5 <= q <= px1 + .5: ln(q, py0, q, py1, "#e2e8f0", "0.7", "3 2.5"); ln(q, py1, q, py1 + 3.6); tx(q, py1 + fk + 5.5, fk, "middle", E(_fmt_tick(t)))
-    else: ln(px0, q, px1, q, "#e2e8f0", "0.7", "3 2.5"); ln(px0 - 3.6, q, px0, q, y1s); tx(px0 - 6., q + fk * .34, fk, "end", E(_fmt_tick(t)), y1l)
+      if px0 - .5 <= q <= px1 + .5:
+        if abs(q - px0) > .75: ln(q, py0, q, py1, "#e2e8f0", "0.7", "3 2.5")
+        ln(q, py1, q, py1 + 3.6); tx(q, py1 + fk + 5.5, fk, "middle", E(_fmt_tick(t)))
+    else:
+      if abs(q - py1) > .75: ln(px0, q, px1, q, "#e2e8f0", "0.7", "3 2.5")
+      ln(px0 - 3.6, q, px0, q, y1s); tx(px0 - 6., q + fk * .34, fk, "end", E(_fmt_tick(t)), y1l)
   for t in xtks:
     q = mc(t)
     if bh:
@@ -821,6 +886,11 @@ def _render_stdlib_svg(p, fid, rd, sha, rt):
       if sv_: tx(cx, my(yi + (ei or 0.)) - 4.5, fk, "middle", E(rl), _KE)
     A("</g>")
 
+  def vtx(x_, y_, an, txt):
+    tw_ = _tw(txt, fk); rw_, rh_ = tw_ + 4., fk * 1.08
+    rx_ = (x_ - rw_ / 2.) if an == "middle" else ((x_ - 2.) if an == "start" else (x_ - rw_ + 2.))
+    rc(rx_, y_ - fk * .88, rw_, rh_, _KW, ' rx="1.2" fill-opacity="0.88" stroke="none"')
+    tx(x_, y_, fk, an, E(txt), _KE)
   if ct in ("line", "scatter"):
     for i, s in enumerate(ss): dls("series-%d" % (i + 1), s, PALETTE[i % len(PALETTE)], MARKERS[i % len(MARKERS)], DASHES[i % len(DASHES)], "1.65", 3.2 if ct == "line" else 3.4, sy, ly, ylo, ct == "line", sv)
   elif ct in ("bar", "grouped_bar", "barh"):
@@ -831,7 +901,7 @@ def _render_stdlib_svg(p, fid, rd, sha, rt):
         c = mc(j) + (i - (ns - 1) / 2.) * bw
         if yi is not None:
           vp = mv(yi); lp, ln_ = min(vp, bp_), max(.5, abs(vp - bp_))
-          rc(*((lp, c - bw * .46, ln_, bw * .92) if bh else (c - bw * .46, lp, bw * .92, ln_)), col, ' stroke="none"')
+          rc(*((lp, c - bw * .46, ln_, bw * .92) if bh else (c - bw * .46, lp, bw * .92, ln_)), col, ' fill-opacity="0.92" stroke="%s" stroke-width="0.55"' % _K0)
           eb_(c, yi, ei, _K0, mv, lgv, ylo, bh)
         for rv, jf in (rps[j] if j < len(rps) else ()):
           if (not lgv) or rv > 0:
@@ -839,7 +909,7 @@ def _render_stdlib_svg(p, fid, rd, sha, rt):
             A('<circle cx="%s" cy="%s" r="2.0" fill="%s" fill-opacity="0.82" stroke="%s" stroke-width="0.75"/>' % (f(pr), f(qr), _KW, _K0))
         if sv and yi is not None:
           rf = max([yi + (ei or 0.)] + [r[0] for r in (rps[j] if j < len(rps) else ())]) if yi >= 0 else (yi - (ei or 0.))
-          tx(*((mv(rf) + (4. if yi >= 0 else -4.), c + fk * .34, fk, "start" if yi >= 0 else "end") if bh else (c, mv(rf) - 3.5 if yi >= 0 else mv(rf) + fk + 1.5, fk, "middle")), E(rl), _KE)
+          vtx(*((mv(rf) + (4. if yi >= 0 else -4.), c + fk * .34, "start" if yi >= 0 else "end") if bh else (c, mv(rf) - 3.5 if yi >= 0 else mv(rf) + fk + 1.5, "middle")), rl)
       A("</g>")
   elif ct == "stacked_bar":
     bw, pb, nb = (pw / max(1, nx)) * .56, [0.] * nx, [0.] * nx
@@ -848,17 +918,56 @@ def _render_stdlib_svg(p, fid, rd, sha, rt):
       for j, yi in enumerate(s["v"]):
         if yi is None: continue
         b0 = pb[j] if yi >= 0 else nb[j]; b1 = b0 + yi; (pb if yi >= 0 else nb).__setitem__(j, b1)
-        y0p, y1p = sy(b0), sy(b1); rc(sx(j) - bw / 2., min(y0p, y1p), bw, max(.5, abs(y0p - y1p)), PALETTE[i % len(PALETTE)], ' stroke="none"')
+        y0p, y1p = sy(b0), sy(b1); rc(sx(j) - bw / 2., min(y0p, y1p), bw, max(.5, abs(y0p - y1p)), PALETTE[i % len(PALETTE)], ' fill-opacity="0.92" stroke="%s" stroke-width="0.55"' % _K0)
       A("</g>")
     if sv:
       for j, (pl, nl_) in enumerate(zip(p["spl"], p["snl"])):
-        if pb[j] > 0: tx(sx(j), sy(pb[j]) - 3.5, fk, "middle", E(pl), _KE)
-        if nb[j] < 0: tx(sx(j), sy(nb[j]) + fk + 1.5, fk, "middle", E(nl_), _KE)
+        if pb[j] > 0: vtx(sx(j), sy(pb[j]) - 3.5, "middle", pl)
+        if nb[j] < 0: vtx(sx(j), sy(nb[j]) + fk + 1.5, "middle", nl_)
   for z in fits: ln(sx(z["x0"]), sy(z["y0"]), sx(z["x1"]), sy(z["y1"]), PALETTE[z["si"] % len(PALETTE)], "1.2", "5 3")
   if y2 and not bh: dls("series-y2", y2, y2c, MARKERS[ns % len(MARKERS)], "4 2.5", "1.45", 3.0, sy2, False, y2lo, True, False)
   A("</g>")
 
   ly_("annotations")
+  if ct == "line" and p.get("gaps") and not bh:
+    fg = 7.5 * PX_PER_PT; hw_, hh_ = max(18., _tw("N/R", fg) * .62 + 5.), max(10., fg * .72 + 4.)
+    obs_p, obs_s, placed = [], [], []
+    for s in ss:
+      prev = None
+      for xi, yi, ei in zip(xv, s["v"], s["e"]):
+        if xi is None or yi is None or (xn and lx and xi <= 0) or (ly and yi <= 0): prev = None; continue
+        px_, py_ = sx(xi), sy(yi); ylo_ = sy(ylo) if (ly and (yi - (ei or 0.)) <= 0) else sy(yi - (ei or 0.)); yhi_ = sy(yi + (ei or 0.))
+        obs_p.append((px_, min(ylo_, yhi_) - (fg + 4. if sv else 0.), max(ylo_, yhi_)))
+        if prev is not None: obs_s.append((prev, (px_, py_)))
+        prev = (px_, py_)
+    if y2:
+      prev = None
+      for xi, yi, ei in zip(xv, y2["v"], y2["e"]):
+        if xi is None or yi is None or (xn and lx and xi <= 0): prev = None; continue
+        px_, py_ = sx(xi), sy2(yi); ylo_, yhi_ = sy2(yi - (ei or 0.)), sy2(yi + (ei or 0.))
+        obs_p.append((px_, min(ylo_, yhi_), max(ylo_, yhi_)))
+        if prev is not None: obs_s.append((prev, (px_, py_)))
+        prev = (px_, py_)
+    for z in fits: obs_s.append(((sx(z["x0"]), sy(z["y0"])), (sx(z["x1"]), sy(z["y1"]))))
+    def _sgok(gx_, gy_):
+      if not (px0 + hw_ + 4. <= gx_ <= px1 - hw_ - 4. and py0 + hh_ + 4. <= gy_ <= py1 - hh_ - 4.): return False
+      if any(abs(ox - gx_) < hw_ + 4. and (oy0 - hh_ - 3.) <= gy_ <= (oy1 + hh_ + 3.) for ox, oy0, oy1 in obs_p): return False
+      for (ax_, ay_), (bx_, by_) in obs_s:
+        if min(ax_, bx_) - hw_ <= gx_ <= max(ax_, bx_) + hw_:
+          t_ = 0. if abs(bx_ - ax_) < 1e-12 else max(0., min(1., (gx_ - ax_) / (bx_ - ax_)))
+          if abs(ay_ + t_ * (by_ - ay_) - gy_) < hh_ + 4.: return False
+      for rl in refs:
+        if rl.get("y") is not None and abs(sy(float(rl["y"])) - gy_) < hh_ + 3.: return False
+        if rl.get("x") is not None and abs(sx(float(rl["x"])) - gx_) < hw_ + 3.: return False
+      return not any(abs(px_ - gx_) < 2. * hw_ + 4. and abs(py_ - gy_) < 2. * hh_ + 4. for px_, py_ in placed)
+    for gp in p["gaps"]:
+      if (xn and lx and gp["x"] <= 0) or (ly and gp["y"] <= 0): continue
+      gx_, gy0_ = sx(gp["x"]), sy(gp["y"])
+      for dy_ in (0., -ph * .06, ph * .06):
+        gy_ = gy0_ + dy_
+        if _sgok(gx_, gy_):
+          A('<text x="%s" y="%s" font-size="%s" font-style="italic" text-anchor="middle" fill="%s">N/R</text>' % (f(gx_), f(gy_ + fg * .34), f(fg), _K2))
+          placed.append((gx_, gy_)); break
   if fits:
     ff, fls = 6.8 * PX_PER_PT, [z["t"] for z in fits]; fw, fh, fc = max(_tw(fl, ff) for fl in fls) + 8., len(fls) * (ff * 1.25) + 5., p["fc"]
     bx, by = (px0 + 6. if "L" in fc else px1 - fw - 6.), (py0 + 5. if "T" in fc else py1 - fh - 5.)
@@ -886,13 +995,17 @@ def _render_stdlib_svg(p, fid, rd, sha, rt):
     for ni, n_ in enumerate(nl): tx(11., ny0 + ni * (fn * 1.24), fn, "start", R(n_), _K3)
   A("</g>")
 
-  ly_("legend"); ly0 = 8. + tbh + fk * .88
-  for ri, (rit, rw) in enumerate(lrs):
-    cx, cy = max(12., (W - rw) / 2.), ly0 + ri * (fk * 1.46)
-    for (lb, col, mk, dsh, sw_), iw in rit:
-      if sw_: rc(cx, cy - 5.8, 11, 7, col)
-      else: ln(cx, cy - 2.4, cx + 15., cy - 2.4, col, "1.5", dsh); A(_mk_svg(mk, cx + 7.5, cy - 2.4, 2.7, col))
-      tx(cx + (14.5 if sw_ else 18.5), cy + .5, fk, "start", R(lb)); cx += iw
+  ly_("legend")
+  if lrs:
+    mrw = max(rw for _, rw in lrs); lbw = min(W - 16., mrw + 18.); lbx, lby, lbh = (W - lbw) / 2., 8. + tbh + 1.5, len(lrs) * (fk * 1.46) + 5.5
+    rc(lbx, lby, lbw, lbh, "#f8fafc", ' rx="4.5" stroke="#e2e8f0" stroke-width="0.8"')
+    ly0 = lby + 3.2 + fk * .88
+    for ri, (rit, rw) in enumerate(lrs):
+      cx, cy = max(lbx + 8., (W - rw) / 2.), ly0 + ri * (fk * 1.46)
+      for (lb, col, mk, dsh, sw_), iw in rit:
+        if sw_: rc(cx, cy - 5.8, 11, 7, col, ' fill-opacity="0.92" stroke="%s" stroke-width="0.55"' % _K0)
+        else: ln(cx, cy - 2.4, cx + 22., cy - 2.4, col, "1.5", dsh); A(_mk_svg(mk, cx + 11., cy - 2.4, 2.7, col))
+        tx(cx + (15. if sw_ else 26.), cy + .5, fk, "start", R(lb)); cx += iw
   A("</g>")
 
   ly_("title")
@@ -904,7 +1017,9 @@ def render_chart(fig, input_dir, work_dir, tools=None, timeout=30.0):
   if not isinstance(fig, dict): raise ValueError("fig must be a dict")
   dp, rel = _resolve_dp(fig.get("data"), input_dir)
   tbl = load_table(dp, sheet=fig.get("sheet"), json_path=fig.get("json_path")); prep = _extract_series(tbl, fig)
-  warns, pmm, fid, ttl = list(tbl["warnings"]) + list(prep["warnings"]), _page_mm(fig), str(fig.get("id") or "fig1"), str(fig.get("title") or "").strip()
+  has_gap_w = any("(gap, not 0)" in str(w) for w in prep["warnings"])
+  warns = [w for w in tbl["warnings"] if not (has_gap_w and str(w).startswith("missing->None:"))] + list(prep["warnings"])
+  pmm, fid, ttl = _page_mm(fig), str(fig.get("id") or "fig1"), str(fig.get("title") or "").strip()
   rxl, ryl, ry2l = (fig.get(a) if fig.get(a) is not None else fig.get(b) for a, b in (("xlabel", "x_label"), ("ylabel", "y_label"), ("y2label", "y2_label")))
   dyl = prep["y_cols"][0] if len(prep["y_cols"]) == 1 else ""
   xl, yl = (str(dyl if rxl is None else rxl).strip(), str(prep["x_col"] if ryl is None else ryl).strip()) if prep["eff_type"] == "barh" else (str(prep["x_col"] if rxl is None else rxl).strip(), str(dyl if ryl is None else ryl).strip())
@@ -931,9 +1046,32 @@ def render_chart(fig, input_dir, work_dir, tools=None, timeout=30.0):
     elif len(rxt) == nx and not all(_isint(t) for t in rxt): cxa = [_format_rich_unicode(str(t)) for t in rxt]
     elif all(_isint(t) and 0 <= t < nx for t in rxt): cxt = list(rxt)
     elif len(rxt) == nx: cxa = [_format_rich_unicode(str(t)) for t in rxt]
+  if nxt is None and prep["x_is_numeric"] and not prep["log_x"] and prep["eff_type"] != "barh":
+    ux = sorted({float(v) for v in prep["x_vals"] if v is not None})
+    if 3 <= len(ux) <= 10:
+      ds_ = [ux[i + 1] - ux[i] for i in range(len(ux) - 1)]
+      d0 = ds_[0]
+      if d0 > 0 and all(abs(d - d0) <= max(1e-9, abs(d0) * 1e-4) for d in ds_):
+        if xlim is None or ((xlim[0] is None or ux[0] >= xlim[0] - 1e-9) and (xlim[1] is None or ux[-1] <= xlim[1] + 1e-9)):
+          nxt = ux
   cxl = [cxa[i] for i in cxt]; crot = 28 if (not prep["x_is_numeric"] and sum(len(str(lb)) + 2 for lb in cxl) > max(24, pmm[0] * .34)) else 0
   pack = lambda s: {"lb": _format_rich_unicode(s["label"]), "v": s["values"], "e": s["errors"], "rl": s["raw_labels"], "rf": s["refs"], "rp": [[[rv, _rep_jitter_frac(s["key"], j, ri, len(rvl))] for ri, rv in enumerate(rvl)] for j, rvl in enumerate(s["replicates"])]}
   ds, dy2, drefs, svf = [pack(s) for s in prep["series"]], (pack(prep["y2"]) if prep["y2"] else None), [dict(r, lb=_format_rich_unicode(r["lb"])) for r in refs], bool(fig.get("show_values", False))
+  gaps = []
+  if prep["eff_type"] == "line":
+    for si, s in enumerate(ds):
+      vs = s["v"]; valid = [j for j in range(nx) if prep["x_vals"][j] is not None and vs[j] is not None]
+      if len(valid) < 2: continue
+      v0, v1 = valid[0], valid[-1]
+      miss_in = [j for j in range(v0 + 1, v1) if prep["x_vals"][j] is not None and vs[j] is None]
+      if 1 <= len(miss_in) <= 2:
+        for j in miss_in:
+          il, ir = max(k for k in valid if k < j), min(k for k in valid if k > j)
+          xl_, xr_, xg = float(prep["x_vals"][il]), float(prep["x_vals"][ir]), float(prep["x_vals"][j])
+          yl_, yr_ = float(vs[il]), float(vs[ir])
+          fr = ((math.log10(xg) - math.log10(xl_)) / (math.log10(xr_) - math.log10(xl_))) if (prep["log_x"] and xg > 0 and xl_ > 0 and xr_ > 0 and xr_ != xl_) else ((xg - xl_) / (xr_ - xl_) if xr_ != xl_ else .5)
+          ym = (10. ** (math.log10(yl_) + fr * (math.log10(yr_) - math.log10(yl_)))) if (prep["log_y"] and yl_ > 0 and yr_ > 0) else (yl_ + fr * (yr_ - yl_))
+          gaps.append({"si": si, "x": xg, "y": ym})
   spv, snv = [0.] * nx, [0.] * nx
   if prep["eff_type"] == "stacked_bar":
     for s in ds:
@@ -976,7 +1114,7 @@ def render_chart(fig, input_dir, work_dir, tools=None, timeout=30.0):
   wpx = pmm[0] * PX_PER_MM
   tl, nl = _wrap(td, max(60., wpx - 24.), 9.2 * PX_PER_PT), _wrap(nd, max(60., wpx - 22.), 6.5 * PX_PER_PT)
   atxt = " ".join([td, xld, yld, y2ld, nd] + xrd + [s["lb"] for s in ds] + ([dy2["lb"]] if dy2 else []) + [r["lb"] for r in drefs] + [b["lb"] for b in sb if b.get("lb")])
-  payload = {"pm": pmm, "ct": prep["eff_type"], "xr": xrd, "xv": prep["x_vals"], "xn": prep["x_is_numeric"], "ss": ds, "y2": dy2, "y2c": _y2c(PALETTE, len(ds)), "lx": prep["log_x"], "ly": prep["log_y"], "lxs": lxs, "lys": lys, "lyh": lyh, "bz": prep["baseline_zero"], "t": td, "tl": tl, "xl": xld, "yl": yld, "y2l": y2ld, "sv": svf, "rf": drefs, "ft": fp_, "fc": fc, "sb": sb, "st": stop, "nl": nl, "xlm": xlim, "ylm": ylim, "nxt": nxt, "cxt": cxt, "cxl": cxl, "cxa": cxa, "crot": crot, "spv": spv, "snv": snv, "spl": [_fmt_data_value(v) for v in spv], "snl": [_fmt_data_value(v) for v in snv], "pal": PALETTE, "mks": MARKERS, "cf": CJK_FONTS, "cjk": _cjk(atxt)}
+  payload = {"pm": pmm, "ct": prep["eff_type"], "xr": xrd, "xv": prep["x_vals"], "xn": prep["x_is_numeric"], "ss": ds, "y2": dy2, "y2c": _y2c(PALETTE, len(ds)), "lx": prep["log_x"], "ly": prep["log_y"], "lxs": lxs, "lys": lys, "lyh": lyh, "bz": prep["baseline_zero"], "t": td, "tl": tl, "xl": xld, "yl": yld, "y2l": y2ld, "sv": svf, "rf": drefs, "ft": fp_, "fc": fc, "sb": sb, "st": stop, "nl": nl, "xlm": xlim, "ylm": ylim, "nxt": nxt, "cxt": cxt, "cxl": cxl, "cxa": cxa, "crot": crot, "spv": spv, "snv": snv, "spl": [_fmt_data_value(v) for v in spv], "snl": [_fmt_data_value(v) for v in snv], "gaps": gaps, "pal": PALETTE, "mks": MARKERS, "cf": CJK_FONTS, "cjk": _cjk(atxt)}
 
   allow = (os.environ.get("TRACEFIG_NO_MPL") != "1" and not (isinstance(tools, dict) and tools.get("modules", {}).get("matplotlib") is False) and importlib.util.find_spec("matplotlib") is not None)
   svg, rend = None, "stdlib_svg"
