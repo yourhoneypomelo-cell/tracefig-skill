@@ -608,7 +608,7 @@ def convert_export_artifact(src_png, src_pdf, src_svg, dst_path, extension, dpi,
     return False, "unsupported export format %s (no automatic converter; PDF is never renamed to %s)" % (ext, ext), "tool_unavailable"
 
 
-def export_figure(svg_path, pdf_path, png_path, page_mm, dpi, deadline, tools, paths, measure_edit_boxes=False):
+def export_figure(svg_path, pdf_path, png_path, page_mm, dpi, deadline, tools, paths, measure_edit_boxes=False, audit_dom=False):
     """Try the backends in order until a PDF passes the size check. Returns a dict with what was produced."""
     attempts = []
     svg_text = tf_core.read_text(svg_path)
@@ -618,7 +618,7 @@ def export_figure(svg_path, pdf_path, png_path, page_mm, dpi, deadline, tools, p
     payload = {"html": html_path, "svg": svg_path, "pdf": pdf_path, "png": png_path, "w_mm": page_mm[0], "h_mm": page_mm[1],
                "dpi": dpi, "flags": CHROME_FLAGS, "chrome": tools["commands"].get("chrome"),
                "rsvg": tools["commands"].get("rsvg-convert"), "inkscape": tools["commands"].get("inkscape"),
-               "need_png": not has_pdf_raster, "measure_edit_boxes": bool(measure_edit_boxes), "work": paths.work}
+               "need_png": not has_pdf_raster, "measure_edit_boxes": bool(measure_edit_boxes), "audit_dom": bool(audit_dom), "work": paths.work}
     produced = {"pdf": None, "png": None, "backend": None, "png_tool": None, "attempts": attempts, "glyphs_ok": None,
                 "browser_version": None, "edit_boxes": None}
     state = browser_state(paths)
@@ -673,6 +673,7 @@ def export_figure(svg_path, pdf_path, png_path, page_mm, dpi, deadline, tools, p
             continue
         produced.update(pdf=pdf_path, backend=mode, glyphs_ok=result.get("glyphs_ok"),
                         browser_version=result.get("version"), edit_boxes=result.get("edit_boxes"))
+        if audit_dom: produced["dom_audit"] = result.get("dom_audit")
         tool = pdf_to_png(pdf_path, png_path, dpi, tools)
         if tool:
             produced.update(png=png_path, png_tool=tool)
@@ -683,6 +684,10 @@ def export_figure(svg_path, pdf_path, png_path, page_mm, dpi, deadline, tools, p
         os.remove(html_path)
     except OSError:
         pass
+    if audit_dom:
+        da = produced.get("dom_audit") if isinstance(produced.get("dom_audit"), dict) else (produced.get("pdf") and tools["modules"].get("fitz") and _audit_dom_fitz(produced["pdf"])) or dict(source="static_xml", dom_geometry_checked=False)
+        sf = svg_facts(svg_path)
+        produced["dom_audit"] = {**da, **{k: sf[k] for k in ("polygons", "has_xmlns", "bad_images", "layers", "legend")}}
     return produced
 
 
@@ -1004,43 +1009,45 @@ def _parse_svg_root(path):
 
 
 def svg_facts(path):
-    """Parse an SVG. Returns dict(ok, error, ids, texts, param_ids, images, layers, root)."""
-    facts = {"ok": False, "error": None, "ids": [], "texts": [], "param_ids": [], "images": 0, "layers": [], "root": {}}
-    try:
-        root, _ = _parse_svg_root(path)
+    """Parse SVG facts."""
+    fa = dict(ok=False, error=None, ids=[], texts=[], param_ids=[], images=0, layers=[], legend=[], polygons=0, has_xmlns=False, bad_images=[], root={})
+    try: root, _ = _parse_svg_root(path)
     except Exception as error:
-        facts["error"] = "%s: %s" % (type(error).__name__, str(error)[:80])
-        return facts
+        fa["error"] = "%s: %s" % (type(error).__name__, str(error)[:80])
+        return fa
     if root.tag.split("}")[-1] != "svg":
-        facts["error"] = "root element is %s, not svg" % root.tag
-        return facts
-    facts["ok"] = True
-    facts["root"] = {"width": root.get("width"), "height": root.get("height"), "viewBox": root.get("viewBox")}
+        fa["error"] = "root element is %s, not svg" % root.tag
+        return fa
+    fa["ok"], fa["has_xmlns"] = True, root.tag == "{http://www.w3.org/2000/svg}svg"
+    fa["root"] = {k: root.get(k) for k in ("width", "height", "viewBox")}
+    ink = "{http://www.inkscape.org/namespaces/inkscape}"
 
-    def walk(element, hidden):
-        tag = element.tag.split("}")[-1]
-        is_hidden = hidden or tag == "defs" or _is_display_none(element)
-        eid = element.get("id")
-        if eid:
-            facts["ids"].append(eid)
-            if eid.startswith("layer-"):
-                facts["layers"].append(eid[6:])
-        pid = element.get("data-param")
-        if pid and not is_hidden:
-            facts["param_ids"].append(pid)
+    def walk(el, hid, nr):
+        tag, g = el.tag.split("}")[-1], el.get
+        ih, inr = hid or tag == "defs" or _is_display_none(el), nr or tag.lower() in ("defs", "clippath", "mask", "pattern", "symbol", "marker")
+        eid = g("id")
+        if eid: fa["ids"].append(eid)
+        lb = (g(ink + "label") or "").strip()
+        ln = (eid[6:] or lb) if (eid and eid.startswith("layer-")) else ((lb or eid) if (g(ink + "groupmode") or "").strip().lower() == "layer" else None)
+        if ln and ln not in fa["layers"]: fa["layers"].append(ln)
+        lg = (g("data-legend") or "").strip()
+        if lg and not ih and not inr and lg not in fa["legend"]: fa["legend"].append(lg)
+        if g("data-param") and not ih: fa["param_ids"].append(g("data-param"))
         if tag == "text":
-            if not is_hidden:
-                text = re.sub(r"\s+", " ", _visible_text(element)).strip()
-                if text:
-                    facts["texts"].append(text)
+            if not ih:
+                t = " ".join(_visible_text(el).split())
+                if t: fa["texts"].append(t)
             return
-        if tag == "image":
-            facts["images"] += 1
-        for child in element:
-            walk(child, is_hidden)
+        if tag == "polygon" and not ih and not inr and (g("visibility") or "").lower() != "hidden": fa["polygons"] += 1
+        elif tag == "image":
+            fa["images"] += 1
+            for ak in ("href", "{http://www.w3.org/1999/xlink}href"):
+                hv = (g(ak) or "").strip()
+                if re.match(r"^(?:file|https?|javascript):", hv, re.I) and hv not in fa["bad_images"]: fa["bad_images"].append(hv)
+        for ch in el: walk(ch, ih, inr)
 
-    walk(root, False)
-    return facts
+    walk(root, False, False)
+    return fa
 
 
 def svg_page_mm(root):
@@ -1392,6 +1399,32 @@ def measure_edit_bboxes_fitz(pdf_path, svg_bytes=None):
         return None
 
 
+def _audit_dom_fitz(pdf):
+    try:
+        import fitz
+        with fitz.open(pdf) as d:
+            p, k = d[0], 4/3.; w, h = p.rect.width*k, p.rect.height*k; assert w > 0 and h > 0
+            td = p.get_text("dict", clip=getattr(fitz, "INFINITE_RECT", lambda: None)())
+    except Exception: return None
+    rc, sm, cl, ov, mp, r = [], [], [], [], 1e9, round
+    for s in (s for b in td.get("blocks", ()) for l in b.get("lines", ()) for s in l.get("spans", ())):
+        tx, bb = " ".join(str(s.get("text") or "").split())[:48], s.get("bbox")
+        if not tx or not s.get("alpha", 1) or not bb: continue
+        i, pt, (x, y, X, Y) = "s%d" % len(rc), float(s.get("size") or 0), [v*k for v in bb]
+        if pt > 0:
+            mp = min(mp, pt)
+            if pt*k < 7.95 and len(sm) < 25: sm.append(dict(id=i, txt=tx, px=r(pt*k, 2), pt=r(pt, 2)))
+        if (x < -.5 or y < -.5 or X > w+.5 or Y > h+.5) and len(cl) < 25: cl.append(dict(id=i, txt=tx, kind="viewBox"))
+        rc.append((x, y, X, Y, (X-x)*(Y-y), i))
+    rc.sort()
+    for n, (al, at, ar, ab, aa, ai) in enumerate(rc):
+        for bl, bt, br, bb, ba, bi in rc[n+1:]:
+            if len(ov) > 29 or bl >= ar-1.5: break
+            ix, iy = min(ar, br)-max(al, bl), min(ab, bb)-max(at, bt)
+            if ix > 1.5 and iy > 1.5: ov.append(dict(a=ai, b=bi, ix=r(ix, 1), iy=r(iy, 1), iou=r(ix*iy/(aa+ba-ix*iy), 3)))
+    return dict(source="fitz_fallback", w_px=r(w, 1), h_px=r(h, 1), text_count=len(rc), min_text_pt=r(mp, 2) if mp < 1e9 else None, small_text=sm, clipped=cl, overlaps=ov, port_gaps=None)
+
+
 def _measure_orig_edit_bboxes_cached(orig_path, page_mm, tools, cache_dir=None):
     """Measure original supplied SVG bboxes using fitz fallback, cached by SHA-256 in cache/."""
     if not orig_path or not os.path.isfile(orig_path):
@@ -1571,8 +1604,9 @@ def inspect_figure(item, ledger, tools, supplied_raster=False):
     checks = []
     source = item.get("source", "engine")
     facts = svg_facts(item["svg"]) if item.get("svg") and os.path.isfile(item["svg"]) else {"ok": False, "error": "no SVG file"}
-    item["svg_facts"] = {"texts": len(facts.get("texts", [])), "ids": len(facts.get("ids", [])), "layers": facts.get("layers", []),
-                         "images": facts.get("images", 0)}
+    item["svg_facts"] = dict(texts=len(facts.get("texts", ())), ids=len(facts.get("ids", ())), layers=facts.get("layers", []), images=facts.get("images", 0),
+                             **{k: facts[k] for k in ("polygons", "has_xmlns", "bad_images", "legend") if k in facts})
+    if source == "hand" and not item.get("legend") and facts.get("legend"): item["legend"] = list(facts["legend"])
     item["svg_ids"] = facts.get("ids", [])
     item["svg_texts"] = facts.get("texts", [])
     item["svg_param_ids"] = facts.get("param_ids", [])
@@ -1632,7 +1666,10 @@ def inspect_figure(item, ledger, tools, supplied_raster=False):
                                     len(facts["layers"]), len(facts["texts"]))))
     else:
         missing = [w for w in wanted if w not in facts["ids"]]
-        if missing:
+        h_err = "missing xmlns" if facts.get("has_xmlns") is False else ("external/unsafe image: %s" % ", ".join(facts["bad_images"][:4]) if facts.get("bad_images") else None)
+        if h_err:
+            checks.append(check("K1", "editable SVG", "fail", "hand SVG " + h_err))
+        elif missing:
             checks.append(check("K1", "editable SVG", "fail", "hand-written SVG lacks an element id for ledger records: %s" % ", ".join(missing[:10])))
         elif facts["images"] and not supplied_raster:
             checks.append(check("K1", "editable SVG", "fail", "the SVG embeds %d raster image(s) that the input did not supply" % facts["images"]))
@@ -2281,8 +2318,9 @@ TRACKED = (
     "cond", "a_port", "b_port", "uses", "zoom_of", "n_src", "ev", "s", "s2", "s3",
 )
 FIG_TRACKED = (
-    "name", "kind", "type", "chart_type", "data", "sheet", "json_path",
+    "name", "kind", "type", "mode", "chart_type", "data", "sheet", "json_path",
     "x", "y", "y2", "err", "errors", "group_by", "series_labels",
+    "sig_brackets", "replicates", "fit",
     "title", "subtitle", "caption", "xlabel", "ylabel", "y2label",
     "show_values", "log_x", "log_y", "baseline_zero", "ref_lines", "note",
     "layout", "dir", "page", "width_mm", "height_mm", "dpi", "legend", "palette", "edit",
@@ -2804,14 +2842,30 @@ def requirement_check(ledger, units, figures, published_names, has_workorder):
     known = set(
         r["id"] for r in ledger.records
         if not r.get("_skip") and r.get("t") not in ("req", "issue", "ack", "drop")
-    ) | set(f["fig"] for f in figures)
+    ) | set(f["fig"] for f in figures) | set(("result.json",))
+    for f in figures:
+        fname = f.get("name")
+        if not fname:
+            continue
+        if f.get("svg_ok"):
+            known.add(fname + ".svg")
+            known.add(fname + ".spec.json")
+        if f.get("pdf_ok"):
+            known.add(fname + ".pdf")
+        if f.get("png_ok"):
+            known.add(fname + ".png")
     for pname in published_names:
-        known.add(str(pname))
-        known.add(os.path.basename(str(pname)))
+        pn = str(pname).replace("\\", "/")
+        known.add(pn)
+        known.add(os.path.basename(pn))
     for req in reqs:
         status = REQ_STATUS.get(str(req.get("status", "")).lower())
         by = [str(b) for b in tf_core.as_list(req.get("by"))]
-        missing = [b for b in by if b not in known and os.path.basename(b) not in known]
+        missing = [
+            b for b in by
+            if b not in known and b.replace("\\", "/") not in known
+            and os.path.basename(b.replace("\\", "/")) not in known
+        ]
         from_list = tf_core.as_list(req.get("from"))
         source = _match_wo_unit(from_list[0], units) if from_list else None
         row = {"id": req["id"], "requirement": _clip_text(req.get("text"), 360), "status": status or str(req.get("status")),
@@ -4080,7 +4134,11 @@ def build_result(paths, state, units, ledger, figures, fig_checks, published, no
             worst = sorted(rows, key=lambda c: order[c["result"]])[0]
             gating.append(check(cid, name, worst["result"], _clip_text(" | ".join(c["detail"] for c in rows), 400)))
     has_workorder = any(u["kind"] == "workorder" for u in units.items)
-    k5_names = set(published.keys()) | predicted_side
+    k5_names = set(published.keys()) | predicted_side | set(("result.json",))
+    if isinstance(state.get("output_files"), (list, tuple, set)):
+        k5_names |= set(str(x) for x in state["output_files"] if x)
+    elif isinstance(state.get("output_files"), dict):
+        k5_names |= set(str(x) for x in state["output_files"].keys() if x)
     k5, requirement_rows = requirement_check(ledger, units, figures, sorted(k5_names), has_workorder)
     k6 = check("K6", "conflicts resolved", "fail" if conflicts else "pass",
                "%d unresolved: %s" % (len(conflicts), ", ".join(str(c["id"]) for c in conflicts)) if conflicts else
@@ -4205,27 +4263,28 @@ def build_result(paths, state, units, ledger, figures, fig_checks, published, no
             ks.add("rel")
         return ks
 
+    legend_figs = engine_figs + [f for f in hand_figs if f.get("legend")]
     kinds_set = set(e.get("kind", "sequence") for e in edges)
     any_rel_rendered = ("rel" in legend) or any(
-        r["id"] in set(f.get("svg_ids") or ()) for f in engine_figs for r in rels
+        r["id"] in set(f.get("svg_ids") or ()) for f in legend_figs for r in rels
     )
     if any_rel_rendered:
         kinds_set.add("rel")
     kinds_used = sorted(kinds_set)
 
-    if not engine_figs:
+    if not legend_figs:
         i3_check = check("I3", "legend equals the encodings in use", "not_run",
                          "not an engine figure; supplied/hand SVG styling preserved")
     else:
         i3_mismatches = []
         per_fig_parts = []
-        for ef in engine_figs:
-            need = _fig_edge_kinds(ef["fig"], ef)
+        for ef in legend_figs:
+            need = _fig_edge_kinds(ef.get("fig"), ef) if ef.get("fig") is not None else set()
             have = set(ef.get("legend", []))
             miss = sorted(need - have)
             if miss:
                 i3_mismatches.append("%s missing %s" % (ef["name"], ", ".join(miss)))
-            if len(engine_figs) > 1:
+            if len(legend_figs) > 1:
                 per_fig_parts.append("%s: use=[%s] legend=[%s]" % (
                     ef["name"], ", ".join(sorted(need)) or "none", ", ".join(sorted(have)) or "none"))
         i3_detail = ((("; ".join(i3_mismatches) + "; ") if i3_mismatches else "")
@@ -4509,6 +4568,27 @@ def build_result(paths, state, units, ledger, figures, fig_checks, published, no
         i13_name = "plotted_equals_source" if pes_records else "adopted chart numeric grounding"
         i13_check = check("I13", i13_name, i13_res, _clip_text("; ".join(i13_parts), 400))
 
+    _dk = "overlaps clipped small_text port_gaps bad_images b04_ungrounded polygons".split()
+    _dn = lambda v: None if v is None else (len(v) if isinstance(v, (list, tuple, set, dict)) else (v if type(v) is int else int(bool(v))))
+    da_m = {}
+    for f in figures:
+        da = f.get("dom_audit")
+        if not isinstance(da, dict): continue
+        src = da.get("source") or "static_xml"
+        sm = dict(source=src, polygons=_dn(da.get("polygons")) or 0, has_xmlns=bool(da.get("has_xmlns", True)), bad_images=_dn(da.get("bad_images")) or 0)
+        if src == "static_xml": sm["dom_geometry_checked"] = False
+        else: sm.update({k: da[k] for k in ("w_px", "h_px", "text_count", "min_text_pt") if da.get(k) is not None}, **{k: _dn(da.get(k)) for k in _dk[:4]})
+        b4 = da.get("b04_ungrounded", f.get("b04_ungrounded"))
+        if b4 is not None: sm["b04_ungrounded"] = _dn(b4) or 0
+        da_m[f["name"]] = sm
+    da_cc = i14 = None
+    if da_m:
+        tot = {k: sum(s[k] for s in da_m.values() if type(s.get(k)) is int) for k in _dk}
+        bad, srcs = ["%s=%d" % (k, tot[k]) for k in _dk if tot[k]], sorted({s["source"] for s in da_m.values()})
+        r14 = "warn" if bad else ("not_run" if srcs == ["static_xml"] else "pass")
+        i14 = check("I14", "DOM geometry audit", r14, _clip_text("%s (%d fig, %s)" % (", ".join(bad) or ("static_xml" if r14 == "not_run" else "0 issues"), len(da_m), "/".join(srcs)), 400))
+        da_cc = dict(status=r14, totals=tot, figures=da_m)
+
     # I7: evidence by tier (honest grounding for engine, chart, adopted --data, patch, and bare hand figures)
     i7_res = "pass"
     i7_parts = []
@@ -4564,6 +4644,7 @@ def build_result(paths, state, units, ledger, figures, fig_checks, published, no
     ]
     if i13_check is not None:
         informational.append(i13_check)
+    if i14: informational.append(i14)
     six = {
         "scientific_entities": {"count": ent_count, "elements": ent_ids},
         "spatial_relations": {"groups": grp_count, "explicit_relations": len(rels), "connections": conn_count,
@@ -4643,6 +4724,7 @@ def build_result(paths, state, units, ledger, figures, fig_checks, published, no
             src_entry["edits_applied"] = len(figure.get("patch_changes") or [])
             if figure.get("original"):
                 src_entry["original"] = os.path.basename(figure["original"])
+        if name in da_m: src_entry["dom_audit"] = da_m[name]
         sources_out.append(src_entry)
         if figure.get("pdf_ok"):
             pfonts = figure.get("pdf_fonts") or []
@@ -5176,6 +5258,7 @@ def build_result(paths, state, units, ledger, figures, fig_checks, published, no
         cc_obj["plotted_equals_source"] = pes_cc_obj
     if ptg_cc_obj is not None:
         cc_obj["plotted_text_grounded"] = ptg_cc_obj
+    if da_cc: cc_obj["dom_audit"] = da_cc
 
     ba_list = list(state.get("before_after_files") or [])
     build_hist = state.get("build_history", [])[-12:]
@@ -5195,8 +5278,8 @@ def build_result(paths, state, units, ledger, figures, fig_checks, published, no
         "rework_record": rr_obj,
         "build_history": build_hist,
         "runtime": runtime_info,
-        "stream_register": full_stream_register[:80],
-        "connection_ports": full_connection_ports[:60],
+        "stream_register": full_stream_register[:60],
+        "connection_ports": full_connection_ports[:40],
         "six_elements": six,
         "caption": caption_text or summary,
         "files": dict((k, v) for k, v in sorted(published.items())),
@@ -5568,13 +5651,13 @@ def build_result(paths, state, units, ledger, figures, fig_checks, published, no
     ):
         if key not in result or result[key] is None:
             result[key] = val
-    # Only emit top-level stream_register / connection_ports when explicitly requested by output_contract
-    # (both remain inside content_map / content_map.json so we avoid ~17.5 KB top-level duplication).
-    contract_names_low = set(str(f.get("name") or "").lower() for f in contract)
-    if full_stream_register and "stream_register" in contract_names_low and (result.get("stream_register") is None):
-        result["stream_register"] = full_stream_register[:80]
-    if full_connection_ports and "connection_ports" in contract_names_low and (result.get("connection_ports") is None):
-        result["connection_ports"] = full_connection_ports[:60]
+    # Always emit bounded top-level stream_register / connection_ports at the tail of result.json
+    # whenever non-empty (even when content_map spills to a side-file); _TAIL_RESULT_KEY_ORDER
+    # keeps reviewer_summary & compliance_checks right at the top (< 5 KB).
+    if full_stream_register and (result.get("stream_register") is None):
+        result["stream_register"] = full_stream_register[:60]
+    if full_connection_ports and (result.get("connection_ports") is None):
+        result["connection_ports"] = full_connection_ports[:40]
     if caption_text and (result.get("caption") is None):
         result["caption"] = caption_text
     if added_contract_exc:
@@ -5608,6 +5691,27 @@ def build_result(paths, state, units, ledger, figures, fig_checks, published, no
     if unknown:
         result["unfilled_contract_fields"] = unknown
 
+    # Refresh K5 against the exact emitted side-file / published set (incl. result.json & auto-spilled content_map.json)
+    emitted_k5_names = set(published.keys()) | set(side_files.keys()) | set(("result.json",))
+    if isinstance(state.get("output_files"), (list, tuple, set)):
+        emitted_k5_names |= set(str(x) for x in state["output_files"] if x)
+    elif isinstance(state.get("output_files"), dict):
+        emitted_k5_names |= set(str(x) for x in state["output_files"].keys() if x)
+    cm_inline_now = result.get("content_map")
+    if "content_map.json" not in side_files and isinstance(cm_inline_now, dict):
+        inline_sr_n = len(cm_inline_now.get("stream_register") or []) if isinstance(cm_inline_now.get("stream_register"), list) else 0
+        inline_cp_n = len(cm_inline_now.get("connection_ports") or []) if isinstance(cm_inline_now.get("connection_ports"), list) else 0
+        if ("elements_note" in cm_inline_now or "stream_register_note" in cm_inline_now
+                or "connection_ports_note" in cm_inline_now
+                or len(full_stream_register) > inline_sr_n
+                or len(full_connection_ports) > inline_cp_n
+                or len(json.dumps(result, ensure_ascii=False)) > 38000):
+            emitted_k5_names.add("content_map.json")
+    if emitted_k5_names != k5_names:
+        k5, requirement_rows = requirement_check(ledger, units, figures, sorted(emitted_k5_names), has_workorder)
+        full_content_map["requirements"] = requirement_rows
+        inline_content_map["requirements"] = requirement_rows
+
     # K4 on the assembled result
     problems = []
     if result.get("case_id") in (None, ""):
@@ -5630,8 +5734,17 @@ def build_result(paths, state, units, ledger, figures, fig_checks, published, no
     gate_all = gating + [k4, k5, k6]
     gate_all.sort(key=lambda c: c["id"])
     values["compliance_checks"]["gating"] = gate_all
-    if problems and status == "complete":
-        status = "partial"
+    cur_failed = [c["id"] for c in gate_all if c["result"] == "fail"]
+    if not units.items or (state.get("problems") and not delivered and not ledger.records):
+        new_status = "blocked"
+    elif not delivered:
+        new_status = "partial" if ledger.records else ("blocked" if state.get("problems") and not units.evidence() else "partial")
+    elif cur_failed:
+        new_status = "partial"
+    else:
+        new_status = "complete"
+    if new_status != status:
+        status = new_status
         result["status"] = tf_core.map_status(status, words)
         for field in contract:
             if field["name"].lower() == "status" and field["name"] != "status":
@@ -5639,8 +5752,7 @@ def build_result(paths, state, units, ledger, figures, fig_checks, published, no
         result["status_meaning"]["reported"] = result["status"]
         result["status_meaning"]["tracefig_status"] = status
 
-    # Refresh summary AFTER K4 and added_contract_exc so complete -> partial flips & export exceptions are reflected
-    cur_failed = [c["id"] for c in gate_all if c["result"] == "fail"]
+    # Refresh summary AFTER K4/K5 and added_contract_exc so status flips & export exceptions are reflected
     if added_contract_exc or cur_failed != failed:
         old_summary = summary
         summary = _compose_summary(cur_failed)
@@ -5807,7 +5919,10 @@ def worker_main(mode, args_file):
                 except Exception:
                     pass
             from playwright.sync_api import sync_playwright
-            with sync_playwright() as play:
+            import threading
+            play = sync_playwright().start()
+            browser = None
+            try:
                 launch_kwargs = {"headless": True, "args": [f for f in CHROME_FLAGS if f != "--headless"]}
                 if mode == "warm":
                     launch_kwargs["timeout"] = 30000
@@ -5855,8 +5970,46 @@ def worker_main(mode, args_file):
                             result["edit_boxes"] = page.evaluate(EDIT_BBOX_JS)
                         except Exception:
                             result["edit_boxes"] = None
+                    if args.get("audit_dom"):
+                        try:
+                            result["dom_audit"] = page.evaluate(DOM_AUDIT_JS)
+                        except Exception:
+                            result["dom_audit"] = None
                     result["ok"] = os.path.isfile(args["pdf"])
-                browser.close()
+            except Exception as pw_err:
+                result["error"] = "%s: %s" % (type(pw_err).__name__, str(pw_err).splitlines()[0][:160] if str(pw_err) else "")
+            finally:
+                result["secs"] = round(time.time() - started, 2)
+                if not (mode == "warm" and not result.get("ok") and "timeout" in str(result.get("error") or "").lower()):
+                    try:
+                        tf_core.write_json(args["result"], result)
+                    except Exception:
+                        pass
+                def _close_pw():
+                    try:
+                        if browser is not None:
+                            browser.close()
+                    except Exception:
+                        pass
+                    try:
+                        play.stop()
+                    except Exception:
+                        pass
+                t_close = threading.Thread(target=_close_pw, daemon=True)
+                t_close.start()
+                t_close.join(2.0)
+                if t_close.is_alive():
+                    try:
+                        proc = getattr(getattr(getattr(getattr(play, "_impl_obj", None), "_connection", None), "_transport", None), "_proc", None)
+                        dpid = getattr(proc, "pid", None)
+                        if dpid:
+                            if os.name == "nt":
+                                subprocess.run(["taskkill", "/PID", str(dpid), "/T", "/F"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+                            else:
+                                proc.kill()
+                    except Exception:
+                        pass
+                    os._exit(0)
         elif mode == "chrome":
             import pathlib
             import tempfile
@@ -6005,6 +6158,40 @@ EDIT_BBOX_JS = """() => {
   }
   return {viewBox: viewBox, texts: texts, shapes: shapes, lines: lines, source: 'playwright'};
 }"""
+
+
+DOM_AUDIT_JS = r"""()=>{
+let S=document.querySelector('svg');if(!S)return null;
+let C=getComputedStyle,M=Math,mn=M.min,mx=M.max,Q=s=>S.querySelectorAll(s),R=(v,n=1)=>+v.toFixed(n),P=(a,x,n=25)=>a.length<n&&a.push(x),SH='rect,circle,ellipse,polygon,path',MK='[marker-end],[marker-start]';
+let B=e=>{let r=e.getBoundingClientRect();return[r.x,r.y,r.right,r.bottom,r.width,r.height]},sr=B(S);
+let I=(a,b)=>[mn(a[2],b[2])-mx(a[0],b[0]),mn(a[3],b[3])-mx(a[1],b[1])],O=(a,b)=>mx(b[0]-a[0],b[1]-a[1],a[2]-b[2],a[3]-b[3]);
+let G=e=>{let g=e.parentElement.closest('g[id]');return g&&g!=S?g:0},N=(e,n)=>{let g=G(e);return e.id||(g&&!/^layer-/.test(g.id)?g.id:e.localName+n)};
+let H=e=>{if(e.closest('defs,clipPath,mask,pattern,symbol,marker'))return 1;for(let c=e;c;c=c==S?0:c.parentElement){let s=C(c);if(s.display=='none'||s.visibility=='hidden'||+s.opacity==0)return 1}};
+let K=e=>!H(e)&&(e.localName!='path'||!/^(|none|transparent)$/i.test(C(e).fill)||/z\s*$/i.test(e.getAttribute('d')||''));
+let tr=[],st=[],cl=[],ov=[],sb=[],gp=[],mp=1e9;
+for(let e of Q('text')){let tx=e.textContent.replace(/\s+/g,' ').trim().slice(0,48),r=B(e);if(H(e)||!tx||(!r[4]&&!r[5]))continue;
+let id=e.id||'t'+tr.length,m=e.getScreenCTM(),px=parseFloat(C(e).fontSize)*(m?M.hypot(m.c,m.d):1)||0,pt=px*.75;
+if(px>0){mp=mn(mp,pt);if(px<7.95)P(st,{id,txt:tx,px:R(px,2),pt:R(pt,2)})}
+if(O(r,sr)>.5)P(cl,{id,txt:tx,kind:'viewBox'});
+else{let g=G(e),cb=0,ba=0;if(g&&!/^layer-/.test(g.id)){
+for(let c of g.children)if(c.matches(SH)&&K(c)){let b=B(c);if(b[4]>=12&&b[5]>=10&&b[4]*b[5]>ba){ba=b[4]*b[5];cb=b}}
+if(cb){let[ox,oy]=I(r,cb),o=O(r,cb);if(ox>2&&oy>2&&o>1)P(cl,{id,txt:tx,kind:'box',box:g.id,out_px:R(o)})}}}
+tr.push([r[0],r[1],r[2],r[3],r[4]*r[5],id])}
+tr.sort((a,b)=>a[0]-b[0]);
+for(let a=0;a<tr.length&&ov.length<30;a++)for(let b=a+1;b<tr.length&&ov.length<30;b++){let x=tr[a],y=tr[b];if(y[0]>=x[2]-1.5)break;
+let[ix,iy]=I(x,y);if(ix>1.5&&iy>1.5)P(ov,{a:x[5],b:y[5],ix:R(ix),iy:R(iy),iou:R(ix*iy/(x[4]+y[4]-ix*iy),3)},30)}
+for(let e of Q(SH)){if(!K(e)||e.matches(MK)||e.closest('#layer-edges,#layer-background,#layer-bg,#layer-groups'))continue;
+let g=G(e),r=B(e);if(/^(layer-|E)/.test(e.id)||(!e.id&&g&&g.id[0]=='E')||r[4]<2||r[5]<2||(r[4]>=sr[4]*.9&&r[5]>=sr[5]*.9))continue;
+sb.push([r[0],r[1],r[2],r[3],e,N(e,sb.length)])}
+if(sb.length)for(let e of Q('path,line,polyline')){if(gp.length>24||H(e)||!e.getTotalLength)continue;
+let s=C(e),mk=e.matches(MK)||s.markerEnd!='none'||s.markerStart!='none';
+if(!e.closest('#layer-edges')&&(e.closest('#layer-legend,[data-legend]')||!mk))continue;
+let L;try{L=e.getTotalLength()}catch(_){}if(!(L>=8))continue;
+let m=e.getScreenCTM(),id=N(e,gp.length);
+for(let[end,d]of[['start',0],['end',L]]){let q=e.getPointAtLength(d),p=m?q.matrixTransform(m):q,b=1e9,nr=0;
+for(let k of sb)if(k[4]!=e){let v=M.hypot(mx(k[0]-p.x,0,p.x-k[2]),mx(k[1]-p.y,0,p.y-k[3]));if(v<b){b=v;nr=k[5];if(!v)break}}
+if(b>6&&b<1e9)P(gp,{id,end,gap_px:R(b),nearest:nr})}}
+return{source:'playwright',w_px:R(sr[4]),h_px:R(sr[5]),text_count:tr.length,min_text_pt:mp<1e9?R(mp,2):null,small_text:st,clipped:cl,overlaps:ov,port_gaps:gp}}"""
 
 
 GLYPH_TEST = """() => {

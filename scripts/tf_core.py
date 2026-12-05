@@ -11,7 +11,7 @@ import re
 import time
 import unicodedata
 
-VERSION = "0.1.3"
+VERSION = "0.1.4"
 MIN_TEXT_PT = 6.0          # smallest text a delivered figure may show (gating, K3)
 MAX_PAGE_HEIGHT_MM = 297.0
 
@@ -370,6 +370,31 @@ _IF_ASSAY_CTX = re.compile(
 )
 
 
+_GREEK_LONG_MAP = {
+    "alpha": u"\u03b1",
+    "beta": u"\u03b2",
+    "gamma": u"\u03b3",
+    "delta": u"\u03b4",
+    "epsilon": u"\u03b5",
+    "kappa": u"\u03ba",
+    "lambda": u"\u03bb",
+}
+_GREEK_LONG_RE = re.compile(r"(alpha|beta|gamma|delta|epsilon|kappa|lambda)(?![a-z]{2})")
+_GREEK_MU_RE = re.compile(r"(?<![a-z])mu(?![a-z])")
+
+
+def _norm_greek_lower(text):
+    """Normalize spelled-out Greek letter words/suffixes in lowercased text (pGAPZalphaA -> pgapzαa,
+    TNF-alpha -> tnf-α, TGF-beta1 -> tgf-β1, IL-1beta -> il-1β, NF-kappaB -> nf-κb, IFN-gamma -> ifn-γ,
+    AMPKalpha1 -> ampkα1) without altering ordinary English words such as alphabet, betaine, mutant, or immune."""
+    if not text:
+        return text
+    s = _GREEK_LONG_RE.sub(lambda m: _GREEK_LONG_MAP[m.group(1)], text)
+    if s != text:
+        s = _GREEK_LONG_RE.sub(lambda m: _GREEK_LONG_MAP[m.group(1)], s)
+    return _GREEK_MU_RE.sub(u"\u03bc", s)
+
+
 def stem(word):
     if _STRICT_WORD_RE.search(word):
         return word
@@ -382,7 +407,7 @@ def stem(word):
 def key_words(text):
     """Distinctive words, bound biological distinguishers (t_cell, b_cell, nk_cell, s_phase, g1_phase, type_i,
     p_ampk), Greek-letter isoform tokens (il1β, tgfβ1, tnfα), and short alphanumeric codes (C-1, R1, N2, CO2, DO, pH, UV)."""
-    s = _collapse_spaced_formulas_lower(norm(text))
+    s = _norm_greek_lower(_collapse_spaced_formulas_lower(norm(text)))
     s = _BIO_BIND_CELL.sub(lambda m: m.group(1).replace("-", "") + "_cell", s)
     s = _BIO_BIND_PHASE.sub(lambda m: m.group(1).replace("-", "") + "_phase", s)
     s = _BIO_BIND_TYPE.sub(lambda m: m.group(1) + "_" + m.group(2), s)
@@ -392,7 +417,8 @@ def key_words(text):
         u"[a-z\u03b1-\u03c9\\d]+_[a-z\u03b1-\u03c9\\d]+|"
         u"[a-z\u03b1-\u03c9]{1,5}-(?:\\d+[a-z\u03b1-\u03c9]?|[\u03b1-\u03c9][a-z0-9]{0,3})(?![a-z0-9\u03b1-\u03c9])|"
         u"[\u03b1-\u03c9]-[a-z0-9]{2,}(?![a-z0-9\u03b1-\u03c9])|"
-        u"[a-z\u03b1-\u03c9][a-z\u03b1-\u03c9\\d]+",
+        u"[a-z\u03b1-\u03c9][a-z\u03b1-\u03c9\\d]+|"
+        u"(?<![a-z\u03b1-\u03c9\\d])[\u03b1-\u03c9](?![a-z\u03b1-\u03c9\\d])",
         s,
     ):
         w = match.group(0)
@@ -400,6 +426,8 @@ def key_words(text):
             out.append(w)
         elif "-" in w:
             out.append(w.replace("-", ""))
+        elif len(w) == 1 and u"\u03b1" <= w <= u"\u03c9":
+            out.append(w)
         elif w in SHORT_CODES or re.match(u"^[a-z\u03b1-\u03c9]\\d+[a-z\u03b1-\u03c9]?$", w):
             out.append(w)
         elif w not in STOPWORDS and len(w) >= 3:
@@ -439,7 +467,7 @@ def mentions(names, sentence_norm, sentence_words=None, sentence_raw=None):
     raw_s = str(sentence_norm or "")
     raw_probe = str(sentence_raw) if sentence_raw is not None else raw_s
     probe_has_upper = any("A" <= ch <= "Z" for ch in raw_probe)
-    sent = _collapse_spaced_formulas_lower(norm(raw_s) if any("A" <= ch <= "Z" or u"\u0391" <= ch <= u"\u03a9" for ch in raw_s) else raw_s)
+    sent = _norm_greek_lower(_collapse_spaced_formulas_lower(norm(raw_s) if any("A" <= ch <= "Z" or u"\u0391" <= ch <= u"\u03a9" for ch in raw_s) else raw_s))
     if sentence_words is None:
         sentence_words = set(key_words(sent))
     squeezed = None
@@ -451,7 +479,7 @@ def mentions(names, sentence_norm, sentence_words=None, sentence_raw=None):
             expanded.append(stripped)
     for name in expanded:
         raw_name = str(name or "").strip()
-        name_norm = _collapse_spaced_formulas_lower(norm(raw_name))
+        name_norm = _norm_greek_lower(_collapse_spaced_formulas_lower(norm(raw_name)))
         if not name_norm:
             continue
         if has_cjk(name_norm):
@@ -2972,10 +3000,11 @@ NEGATION_CUE = re.compile(
 
 # Compact minimal fallback used ONLY when resources/symbols.json is missing (canonical table lives in resources/symbols.json).
 _DEFAULT_SYMBOL_WORDS = tuple((k, (k.replace("_", " "),)) for k in (
-    "bioreactor", "tube_reactor", "echem", "microscope", "receptor", "membrane", "centrifuge", "compressor",
-    "light", "power", "cylinder", "pump", "valve", "exchanger", "furnace", "column", "microplate", "detector",
-    "analyzer", "controller", "sensor", "filter", "syringe", "pipette", "gel", "plasmid", "dna", "protein",
-    "bio_cell", "mixer", "tank", "vessel",
+    "bioreactor", "tube_reactor", "echem", "electrode", "microscope", "receptor", "membrane", "chip",
+    "centrifuge", "compressor", "light", "optics_lens", "power", "cylinder", "pump", "valve", "exchanger",
+    "furnace", "column", "microplate", "detector", "analyzer", "controller", "sensor", "filter", "syringe",
+    "pipette", "gel", "plasmid", "dna", "antibody", "small_molecule", "protein", "vesicle", "bio_cell",
+    "mixer", "tank", "vessel",
 ))
 _DEFAULT_GENERIC_PORTS = {"left": ("left", None), "right": ("right", None), "top": ("top", None), "bottom": ("bottom", None),
                           "in": (None, "in"), "inlet": (None, "in"), "out": (None, "out"), "outlet": (None, "out")}
@@ -3155,7 +3184,7 @@ def _alias_allowed(sym, alias, text_norm, raw_text, strict_led):
         if (re.search(r"\blamp-?\d+[a-z]?\b", text_norm)
                 and not re.search(r"\b(?:xe|xenon|uv|mercury|hg|halogen|tungsten|arc|deuterium|d2|ir|led|solar|visible|blue|red|white|incandescent|fluorescent)\s+lamps?\b", text_norm)):
             return False
-    elif sym == "light" and al == "lens":
+    elif sym in ("light", "optics_lens") and al == "lens":
         if _BIO_LENS_RE.search(text_norm) and not _OPT_LENS_CTX.search(text_norm):
             return False
     elif sym == "bioreactor" and al == "shaker":

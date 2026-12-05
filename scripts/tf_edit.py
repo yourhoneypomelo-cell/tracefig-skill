@@ -5314,6 +5314,79 @@ def _adopt_page_mm(root):
     return tf_out.svg_page_mm(root), False
 
 
+
+
+
+
+
+
+
+def _adopt_meta(p, base):
+    t = re.sub(r"<!--.*?-->", "", tf_core.read_text(p), flags=re.S) if os.path.isfile(p) else ""
+    ly = list(dict.fromkeys(base))
+    for g in re.findall(r'<[^>]*groupmode=["\']layer["\'][^>]*>', t, re.I):
+        m = re.search(r'id=["\']layer-([^"\']+)', g) or re.search(r'label=["\']([^"\']+)', g) or re.search(r'id=["\']([^"\']+)', g)
+        if m and m.group(1) not in ly: ly.append(m.group(1))
+    return ly, list(dict.fromkeys(v.strip() for v in re.findall(r'data-legend=["\']([^"\']+)', t) if v.strip()))
+
+
+def scaffold_svg(paths, ledger, units, fig_id, kind="apparatus", width_mm=None, height_mm=None, out_path=None, force=False):
+    """Emit exact-mm zero-<polygon>, zero-arc SVG skeleton hydrated from ledger."""
+    E, pf = lambda s: html.escape(str(s or "")), lambda v: _parse_svg_len_mm(f"{v}mm")
+    f = ledger.get(fig_id) if ledger and fig_id else None
+    fig = f if f and f.get("t") == "fig" else (ledger.figs()[0] if ledger and ledger.figs() else {"id": str(fig_id or "F1")})
+    fg, fid = fig.get, str(fig.get("id") or fig_id or "F1")
+    recs = [r for r in (ledger.members(fid) if hasattr(ledger, "members") else getattr(ledger, "records", [])) if not r.get("_skip")] if ledger else []
+    src = lambda r: ",".join(dict.fromkeys(str(v) for k in ("s","s2","s3") for v in tf_core.as_list(r.get(k)) if v))
+    gs, ns, es = ([r for r in recs if r.get("t") == k] for k in ("group","node","edge"))
+    pm = {}
+    for p in recs:
+        if p.get("t") == "param" and not p.get("_value_withheld") and p.get("of"): pm.setdefault(str(p["of"]), []).append(f'{p.get("k","")}={p.get("v","")} {p.get("u","")}'.strip(" ="))
+    st = tf_core.resource(paths, "styles.json", {}) or {}
+    est, pal, knd = st.get("edges", {}), st.get("group_palettes", {}), (kind or "apparatus").lower()
+    mp = knd == "multipanel" or any(g.get("kind") == "panel" for g in gs)
+    W = pf(width_mm) or pf(fg("width_mm")) or pf(st.get("pages", {}).get(str(fg("page") or "").lower())) or 180.0
+    H = pf(height_mm) or pf(fg("height_mm")) or (130.0 if mp else 115.0)
+    Wp, Hp, wd = W * 96 / 25.4, H * 96 / 25.4, getattr(paths, "work", "")
+    tgt = os.path.abspath(out_path or os.path.join(wd, "draw", safe_name(fg("name") or fid) + ".svg"))
+    if os.path.exists(tgt) and not force: raise ValueError(f"exists: {tgt} (pass --force to overwrite)")
+    rel = os.path.relpath(tgt, wd).replace("\\", "/") if wd and tgt[0].lower() == wd[0].lower() else os.path.basename(tgt)
+    kds = list(dict.fromkeys((e.get("kind") or "material").lower() for e in es)) or ["material"]
+    bw = Wp - 30.2; per = max(1, int(bw // 104)); nr = (len(kds) - 1) // per + 1
+    bh, ttl = max(60.0, Hp - 56 - 18 * nr), " ".join(str(fg("title") or fg("name") or fid).split())
+    LAY = ["bg","compartments","apparatus","edges","labels","legend"]
+    R = lambda x,y,w,h,a: f'<rect x="{x:.1f}" y="{y:.1f}" width="{w:.1f}" height="{h:.1f}" rx="4" {a}/>'
+    T = lambda x,y,s,z,a="": f'<text x="{x:.1f}" y="{y:.1f}" font-size="{z}"{a}>{E(s)}</text>'
+    mkd = [(k, f'<path d="M0,.5L8,4L0,7.5L1.8,4Z" fill="{c}"/>') for k,c in (x.split(":") for x in "material:#0f172a activate:#166534 signal:#1d4ed8 heat:#c2410c control:#0369a1".split())] + [("inhibit",'<path d="M5,0V8" stroke="#b91c1c" stroke-width="2"/>'),("catalyze",'<circle cx="4" cy="4" r="2.8" fill="#fff" stroke="#6d28d9" stroke-width="1.3"/>'),("bind",'<path d="M.6,4L4,.6L7.4,4L4,7.4Z" fill="#0369a1"/>')]
+    defs = '<defs><filter id="node-shadow"><feDropShadow dx="0" dy="1.1" stdDeviation="1.4" flood-opacity=".08"/></filter>' + "".join(f'<marker id="m-{k}" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto" markerUnits="userSpaceOnUse">{b}</marker>' for k,b in mkd) + "".join(f'<{t}Gradient id="{i}" {a}><stop offset="0" stop-color="{c0}"/><stop offset="1" stop-color="{c1}"/></{t}Gradient>' for t,i,a,c0,c1 in (("linear","glass-v",'x2="0" y2="1"',"#f8fafc","#e0f2fe"),("linear","metal-h",'x2="1" y2="0"',"#cbd5e1","#94a3b8"),("radial","cell-rad",'cx=".4" cy=".35" r=".65"',"#fff","#dcfce7"))) + '<pattern id="hatch-45" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line y2="6" stroke="#64748b" stroke-opacity=".45"/></pattern></defs>'
+    pw = (bw - 12) / 2
+    b_bg = f'<rect width="{Wp:.2f}" height="{Hp:.2f}" fill="#fff"/>' + T(Wp/2,29,ttl[:int(bw/8)+8],13.5,' font-weight="700" text-anchor="middle"') + ("".join(R(15.1+i*(pw+12),39,pw,bh,'fill="#f8fafc" stroke="#64748b" stroke-dasharray="4 3"') + T(24+i*(pw+12),56,f"({chr(97+i)})",13.33,' font-weight="700"') for i in (0,1)) if mp else "")
+    pals, gw, gy, gh = list(pal.values()) or [{"fill":"#f4f8fb","border":"#b6cbe0"}], (bw - 10*(len(gs)-1)) / (len(gs) or 1), 61 if mp else 39, bh - (22 if mp else 0)
+    b_cm = ""
+    for i, g in enumerate(gs):
+        gx, p = 15.1 + i*(gw+10), pal.get(str(g.get("tone","")).lower()) or pals[i%len(pals)]
+        b_cm += f'<g id="{E(g.get("id",f"G{i+1}"))}" data-src="{E(src(g))}">' + R(gx,gy,gw,gh,f'fill="{p["fill"]}" stroke="{p["border"]}"') + T(gx+7,gy+13,str(g.get("label") or g.get("id",""))[:int(gw/6)+4],10) + '</g>'
+    cs, y0 = min(len(ns) or 1, 4), 61 if gs or mp else 45
+    cw, ch = (bw - 10*(cs+1)) / cs, min(46.0, max(20.0, (bh - y0 + 29) / ((len(ns)-1)//cs+1 if ns else 1) - 10))
+    b_ap = ""
+    for i, n in enumerate(ns):
+        nid, nl, nsr = str(n.get("id",f"N{i+1}")), str(n.get("label") or n.get("id","")), src(n)
+        nx, ny = 25.1 + (i%cs)*(cw+10), y0 + 8 + (i//cs)*(ch+10)
+        b_ap += f'<g id="{E(nid)}" data-src="{E(nsr)}" data-role="{E(n.get("role") or n.get("sym") or "node")}"><desc>{E(" | ".join(x for x in (nl,"; ".join(pm.get(nid,[])[:3]),nsr) if x))}</desc>' + R(nx,ny,cw,ch,'fill="#fff" stroke="#475569" stroke-dasharray="4 2.5"') + T(nx+cw/2,ny+ch/2+3.2,nl[:int(cw/6)+2],9.5,' text-anchor="middle"') + '</g>'
+    b_ed = "<!-- edges -->" + "".join(f'<g id="{E(e.get("id",f"E{i+1}"))}" data-a="{E(e.get("a"))}" data-b="{E(e.get("b"))}" data-kind="{E(e.get("kind") or "material")}" data-src="{E(src(e))}"/>' for i,e in enumerate(es))
+    lt, ms = Hp - 15 - 18*nr, {k for k,_ in mkd}
+    b_lg = f'<line x1="15.1" y1="{lt:.1f}" x2="{Wp-15.1:.1f}" y2="{lt:.1f}" stroke="#cbd5e1"/>'
+    for i, ek in enumerate(kds):
+        lx, ly = 15.1 + (i%per)*104, lt + 13 + (i//per)*18
+        ed, mi = est.get("energy" if ek=="heat" else ek) or {}, ("heat" if ek=="energy" else (ek if ek in ms else "material"))
+        da = f' stroke-dasharray="{E(ed["dash"])}"' if ed.get("dash") else ""
+        b_lg += f'<g data-legend="{E(ek)}"><line x1="{lx:.1f}" y1="{ly-3:.1f}" x2="{lx+21:.1f}" y2="{ly-3:.1f}" stroke="{ed.get("stroke","#0f172a")}" stroke-width="1.4"{da} marker-end="url(#m-{mi})"/>' + T(lx+26,ly,ed.get("label") or ek,9.5) + '</g>'
+    body = "\n".join(f'<g id="layer-{n}" inkscape:groupmode="layer" inkscape:label="{n}">{b}</g>' for n,b in zip(LAY,(b_bg,b_cm,b_ap,b_ed,"<!-- labels -->",b_lg)))
+    tf_core.write_text(tgt, f'<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="{W:g}mm" height="{H:g}mm" viewBox="0 0 {Wp:.2f} {Hp:.2f}" font-family="{E(st.get("font_family","Arial,sans-serif"))}" fill="#0f172a" data-tracefig="{tf_core.VERSION}" data-fig="{E(fid)}" data-scaffold="{E(knd)}"><title>{E(ttl)}</title>{defs}\n{body}\n</svg>\n')
+    return dict(path=tgt,rel=rel,fig_id=fid,kind=knd,width_mm=W,height_mm=H,nodes=len(ns),edges=len(es),layers=LAY,legend=kds)
+
+
+
 def adopt_item(paths, ledger, source_path, stage, fig_id=None):
     """Stage a hand-written SVG without changing a byte and describe it for the shared pipeline.
     Returns (item, problems)."""
@@ -5354,6 +5427,7 @@ def adopt_item(paths, ledger, source_path, stage, fig_id=None):
                     % (page[0], page[1])
                 )
                 page = None
+    layers, legend = _adopt_meta(staged, facts.get("layers", []))
     item = {
         "fig": fig["id"],
         "name": name,
@@ -5363,8 +5437,8 @@ def adopt_item(paths, ledger, source_path, stage, fig_id=None):
         "smallest_text_pt": tf_out.svg_min_text_pt(staged, page) if page else None,
         "labels": facts.get("texts", []),
         "dpi": parse_dpi(fig.get("dpi"), 300),
-        "layers": [],
-        "legend": [],
+        "layers": layers,
+        "legend": legend,
         "version": 1,
         "overflow": None,
     }

@@ -1,6 +1,6 @@
 # TraceFig record reference
 
-Version 0.1.3. Printed one section at a time by `tracefig.py help TOPIC`.
+Version 0.1.4. Printed one section at a time by `tracefig.py help TOPIC`.
 
 ## records
 
@@ -9,11 +9,11 @@ earlier one (incrementing `ver`). `{"t":"drop","id":"N07"}` removes a record.
 
 - fig: id, name (file stem), kind (`apparatus|process|flow|route|mechanism|chart`), title, lang (`en|zh|bi`),
   layout (`train|loop|bands|columns|lanes|hub|rail`), page (`single|double|slide|A4|16:9` or explicit size with
-  `mm|cm|in|px`), dir (`LR|TB`), dpi (default `300`), plus chart fields when `kind:"chart"` (`help chart`).
+  `mm|cm|in|px`), dir (`LR|TB`), dpi (default `300`), `mode` (`"draw"` for bespoke SVG via `scaffold`/`adopt`), plus chart fields (`help chart`).
 - group: id, label, kind (`stage|zone|container|lane|panel|compartment|inset`), parent, layout (for a `panel`),
   `zoom_of` (target node/group id for `inset`), fig (optional in multi-figure runs; auto-inherits from member nodes
   across layout, `B07`, `K1`, `K2`, `I3`), s. `compartment` draws a double-membrane biological boundary.
-- node: id, label, alias (matching-only source term(s), comma/semicolon-separated; NEVER drawn), kind, sym (from 32
+- node: id, label, alias (matching-only source term(s), comma/semicolon-separated; NEVER drawn), kind, sym (from 38
   symbols in `help symbols`, `decision`, `milestone`, `box`, or empty), group, fig, tag, count (integer only),
   n (step number, incl. parallel `3a`/`3b`), `n_src` (optional unit id proving the step number), `uses` (list of
   apparatus node ids in `rail` layouts), s, s2, s3, ev, why.
@@ -39,12 +39,13 @@ Quantitative charts bound directly to real source data tables (`/input` CSV, TSV
 
 Declarative mode (`fig kind:"chart"`, compiled during `build` by `scripts/tf_chart.py`):
 - Required: `t:"fig"`, `id`, `name`, `kind:"chart"`, `data` (relative path under `/input`, e.g. `"data/kinetics.csv"`),
-  `chart_type` (`line|bar|grouped_bar|stacked_bar|scatter`), `x` (x-column name), `y` (column name or list of series columns).
+  `chart_type` (`line|bar|grouped_bar|stacked_bar|barh|scatter`), `x` (x-column name), `y` (column name or list of series columns).
 - Optional: `sheet` (XLSX sheet name), `json_path` (JSON nested table selector), `err` (error-bar column or list
   aligned to `y`), `y2` / `y2label` (secondary y-axis series & label), `group_by` (long-table grouping column),
-  `series_labels` (display names), `title`, `xlabel`, `ylabel`, `log_x`, `log_y`, `baseline_zero`, `show_values`,
-  `ref_lines` (horizontal/vertical guide lines), `notes`, `page` (`single|double|slide|A4|16:9` or `mm|cm|in|px`),
-  `height_mm`, `dpi`, `lang` (`en|zh|bi`), `s`.
+  `series_labels` (display names), `title`, `xlabel`, `ylabel`, `xlim`, `ylim`, `xticks`, `log_x`, `log_y`,
+  `baseline_zero`, `show_values`, `ref_lines` (guide lines), `sig_brackets` (`[{"a":0,"b":1,"label":"**"}]`, optional
+  `series`/`y`, auto headroom), `replicates` (`true` for repeat rows, column/list/dict, deterministic jitter on bar/barh),
+  `fit` (`"linear"` pure-stdlib OLS dashed line + `R²` readout in `data_mapping.fit`), `notes`, `page`, `height_mm`, `dpi`, `lang`, `s`.
 - Example:
   `{"t":"fig","id":"F2","name":"kinetics","kind":"chart","chart_type":"line","data":"kinetics.csv","x":"time_min","y":["cat_A","cat_B"],"err":["sd_A","sd_B"],"title":"Catalytic conversion","xlabel":"Time (min)","ylabel":"Conversion (%)","page":"single","s":"data:kinetics"}`
 - Backends: runs optional `matplotlib` (`svg.fonttype='none'`, deterministic `svg.hashsalt`) inside a deadline-guarded
@@ -207,9 +208,9 @@ Edit a supplied SVG in place with `svgop` v2 records (compare-and-swap, all-or-n
 - `generate`: new schematic, process flow, route, or biological mechanism -> ledger records, then `build`.
 - `chart`: quantitative plot from source table -> `fig kind:"chart"` + `data:"FILE"` (compiled by `scripts/tf_chart.py`),
   or custom read-only matplotlib (`svg.fonttype='none'`, `svg.hashsalt`) -> `adopt NAME.svg --data FILE` (`help chart`).
-- `draw`: bespoke geometry/illustration outside engine primitives -> write `/app/work/tracefig/draw/NAME.svg`
-  (root `width`/`height` in `mm`, `viewBox`, live `<text>`, element `id` matching ledger node/edge ids; chunk large SVGs
-  using a Python generator script to stay under the 16,384-token response cap), then `adopt NAME.svg`.
+- `draw`: bespoke geometry/illustration outside engine primitives -> set `fig.mode: "draw"`, run
+  `tracefig.py scaffold --fig F1` to emit a sized/layered starter SVG at `/app/work/tracefig/draw/NAME.svg`
+  (root `width`/`height` in `mm`, `viewBox`, live `<text>`, ledger element `id`s; chunk large SVGs via Python), then `adopt NAME.svg`.
 - `revise`: modify a figure created earlier in this run -> corrected records with same `id` + `why_change`, then `build`.
 - `edit-svg`: a starting SVG is supplied -> `show --svg FILE [ID]`, then `svgop` records (`help ops`), then `build`; never redraw.
 - `redraw`: only a raster figure is supplied -> inspect visually (up to 2–3 targeted zoom crops on dense references) or
@@ -219,13 +220,13 @@ Edit a supplied SVG in place with `svgop` v2 records (compare-and-swap, all-or-n
 
 ## symbols
 
-On `apparatus` and `mechanism` figures, parts receive a two-tone closed-`<path>` pictogram chosen from the **32** canonical
+On `apparatus` and `mechanism` figures, parts receive a two-tone closed-`<path>` pictogram chosen from the **38** canonical
 symbols loaded at runtime from `resources/symbols.json` (domain-aware word-boundary matching inspects text outside
 parentheses first so biological terms like `T cell` or `regulator` are not hijacked by P&ID symbols; `sym` aliases
 canonicalize automatically). Use `sym: "box"` for a plain box, `"decision"` for a vertex-anchored diamond (`w0/W+h0/H<=0.92`),
 `"milestone"` for a rounded pill. **Zero `<polygon>` primitives** are emitted.
 
-**Apparatus & analytical symbols (24)** with named ports `(side, direction)` validated by `B22` (explicit `a_port`/`b_port` locked during routing):
+**Apparatus & analytical symbols (27)** with named ports `(side, direction)` validated by `B22` (explicit `a_port`/`b_port` locked during routing):
 - `vessel` (reactor, flask, autoclave, saturator): feed (top, in), drain (bottom, out), vent (top, out), jacket_in (bottom, in), jacket_out (top, out)
 - `tube_reactor` (tubular, flow, quartz tube reactor): feed (left, in), outlet (right, out), jacket_in (bottom, in), jacket_out (top, out)
 - `column` (tower, distillation/chromatography column): feed (left, in), reflux (top, in), top (top, both), bottom (bottom, both)
@@ -236,9 +237,12 @@ canonicalize automatically). Use `sym: "box"` for a plain box, `"decision"` for 
 - `compressor` (blower): suction (left, in), discharge (right, out)
 - `filter`: filtrate (bottom, out), retentate (right, out)
 - `membrane` (dialysis, UF/RO/NF module): feed (left, in), retentate (right, out), permeate (bottom, out)
+- `chip` (microfluidic chip, microchannel, lab-on-a-chip, PDMS chip): feed (left, in), side_in (top, in), outlet (right, out)
 - `bioreactor` (fermenter, incubator, shaker): feed (top, in), air_in (bottom, in), vent (top, out), sample (right, out), harvest (bottom, out)
-- `echem` (electrochemical cell, electrolyzer, fuel cell, H-cell, battery): anode (left, both), cathode (right, both), electrolyte_in (bottom, in), gas_out (top, out)
-- `light` (laser, lamp, UV lamp, LED, Xe lamp, solar simulator): beam_out (right, out)
+- `echem` (electrochemical/PEC cell, electrolyzer, fuel cell, H-cell, battery): anode (left, both), cathode (right, both), electrolyte_in (bottom, in), gas_out (top, out)
+- `electrode` (WE/CE/RE, photoanode, Pt wire, Ag/AgCl electrode): lead (top, both), tip (bottom, both)
+- `light` (laser, Xe/UV lamp, LED, solar simulator, optical fiber): beam_out (right, out)
+- `optics_lens` (lens, objective, beamsplitter, dichroic, polarizer, mirror, grating, prism): beam_in (left, in), beam_out (right, out)
 - `analyzer` (chromatograph, GC/HPLC/MS): sample_in (left, in), signal (right, out)
 - `detector` (spectrometer, UV-Vis, FTIR, Raman, camera): sample_in (left, in), beam_in (left, in), signal (right, out)
 - `microscope` (confocal/fluorescence/optical/light microscope): sample_in (left, in), beam_in (top, in), signal (right, out)
@@ -246,10 +250,13 @@ canonicalize automatically). Use `sym: "box"` for a plain box, `"decision"` for 
 - `controller` (MFC, flow controller, PC, DAQ): signal_in (left, in), signal_out (right, out)
 - Generic-port apparatus icons (6): `valve`, `cylinder`, `furnace`, `syringe`, `centrifuge`, `power`.
 
-**Biological schematic symbols (8)** loaded at runtime from `resources/symbols.json` (`24 + 8 = 32` canonical icons):
-- `bio_cell` (T cell, B cell, NK cell, host cell): uptake (left, in), secretion (right, out), surface (top, both)
+**Biological schematic symbols (11)** loaded at runtime from `resources/symbols.json` (`27 + 11 = 38` canonical icons):
+- `bio_cell` (T/B/NK cell, host cell, organoid, mitochondrion, nucleus): uptake (left, in), secretion (right, out), surface (top, both)
+- `vesicle` (lysosome, autophagosome, endosome, exosome, liposome, vesicle): cargo_in (left, in), fuse (right, both), surface (top, both)
 - `receptor` (membrane/cell-surface/transmembrane/nuclear receptor): ligand_in (top, in), signal_out (bottom, out)
-- `protein` (protein/enzyme/signaling complex): binding (left, both), active_site (right, both)
+- `protein` (protein/enzyme/kinase/signaling complex): binding (left, both), active_site (right, both)
+- `antibody` (IgG, mAb, primary/secondary antibody, nanobody): fab (top, both), fc (bottom, both)
+- `small_molecule` (drug, inhibitor, agonist, ligand, metabolite, rapamycin, ATP, PI3P): bind (right, both)
 - `dna` (DNA, cDNA, mRNA, siRNA): promoter (left, in), transcript (right, out)
 - `plasmid` (plasmid/expression/cloning vector): insert (left, in), expression (right, out)
 - `gel` (SDS-PAGE, agarose, polyacrylamide gel): load (top, in), band_out (bottom, out)

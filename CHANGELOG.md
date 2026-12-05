@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.4
+
+First-class hybrid `draw`/`adopt` co-design, Chromium DOM geometry auditing, publication charts, 38 icons, and 7-13x layout speedup:
+
+- **Hybrid `draw`/`adopt` co-design (`references/svg-recipes.md`, `tf_edit.py`, `tf_out.py`, `tracefig.py`)**: Added 10 curated zero-`<polygon>`, zero-arc SVG design recipes served via `help draw`, exact-mm 6-layer `scaffold --fig F1` skeleton generator hydrated from the ledger, `fig.mode:"draw"` multi-figure preservation, and zero-extra-launch Playwright Chromium `DOM_AUDIT_JS` (text overlaps, viewBox/box clipping, rendered `< 6.0 pt` text fed into `K3`, arrow-to-box port gaps `> 6.0 px`, visible `<polygon>`, `xmlns`, external `<image>`, plus `fitz_fallback` and `static_xml` degradation), `B04` non-chart numeric grounding, `I14` DOM compliance check, `I3` hand-SVG legend verification, and actionable 1-line `FIX:` directives.
+- **Publication charts & 6 new icons (`tf_chart.py`, `tf_draw.py`, `resources/symbols.json`)**: Added dual-backend `barh`, `sig_brackets` (`*`/`**`/`***`/`ns`), deterministic SHA-256 `replicates` jitter dots, and pure-stdlib OLS `fit:"linear"` (`R²`) with `30 s` matplotlib timeout; added 6 zero-`<polygon>` two-tone icons (`electrode`, `vesicle`, `small_molecule`, `antibody`, `chip`, `optics_lens` -> `38` symbols total) with bio guards and `styles.json` `organelle` palette sync.
+- **Layout speedup & forensic reliability fixes (`tf_draw.py`, `tf_out.py`, `tf_core.py`, `tracefig.py`, `SKILL.md`)**: Precompiled `SYMBOL_WORDS` matchers, restored compact tier-0 `(14,14)` stubs and deterministic `best_layout` pruning (`7.6x-13.1x` faster on dense figures with zero hard defects across 435 historical ledgers); whitelisted `result.json` and delivered side-files in `K5`; restored tail top-level `stream_register`/`connection_ports`; normalized spelled-out Greek (`alpha->α`, etc.) in `mentions()`; tightened `ANSWER_REQUESTS` (`38`/`46`), `<=15` records/file, review cap, and `_suggest_mode()` guards against false `chart`/`draw` triggers.
+
 ## 0.1.3
 
 Judge-evidence clarity, hostile SVG edit fixes, biological/ingestion hardening, and visual/chart polish:

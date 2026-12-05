@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""TraceFig: source-bound figure compiler. Commands: start, show, build, undo, adopt, help, selftest, preflight.
+"""TraceFig: source-bound figure compiler. Commands: start, show, build, undo, adopt, scaffold, help, selftest, preflight.
 
 Every handled outcome exits 0, prints at most 60 lines and ends with a NEXT line.
 """
@@ -34,14 +34,14 @@ try:
 except ImportError:
     tf_chart = None
 
-SKILL_VERSION = "0.1.3"
+SKILL_VERSION = "0.1.4"
 MAX_LINES = 60
 MAX_CHARS = 7800
 COMMAND_SECONDS = float(os.environ.get("TRACEFIG_COMMAND_SECONDS") or 40.0)
 ANSWER_AFTER = 540
 REQUEST_LIMIT = 64         # model requests the platform allows for one case
-ANSWER_REQUESTS = 46       # estimated requests from which a complete build says "answer now" (72% of cap)
-STOP_REQUESTS = 54         # estimated requests from which every build says to stop and answer (84% of cap)
+ANSWER_REQUESTS = 38       # estimated requests from which a complete build says "answer now" (59% of cap)
+STOP_REQUESTS = 46         # estimated requests from which every build says to stop and answer (72% of cap)
 
 CHECKLISTS = {
     "apparatus": "parts and their counts; interfaces (inlet, outlet, ports); what connects to what; flow direction; "
@@ -289,11 +289,13 @@ def _sync_spec_revisions_after_undo(paths, state):
 
 
 def count_call(paths, started):
-    """Count every distinct CLI invocation as one model request and snapshot spec write revisions."""
+    """Count a CLI invocation as a new model request when >= 2.0 s after the previous call ended
+    (debouncing chained `show` calls inside one shell turn) and snapshot spec write revisions."""
     state = tf_core.load_state(paths)
     if not state:
         return
-    state["calls"] = state.get("calls", 0) + 1
+    if started - (state.get("last_call_end") or 0) >= 2.0:
+        state["calls"] = state.get("calls", 0) + 1
     state["last_call_start"] = started
     requests_used(paths, state)
     tf_core.save_state(paths, state)
@@ -511,28 +513,23 @@ _EDIT_SVG_RE = re.compile(
     r"existing\s+svg|starting\s+svg|provided\s+svg|supplied\s+svg)\b",
     re.IGNORECASE,
 )
-_EDIT_SVG_CJK = (
-    u"\u4fee\u6539", u"\u7f16\u8f91", u"\u66f4\u65b0", u"\u4fee\u6b63", u"\u4fee\u8ba2",
-    u"\u66ff\u6362", u"\u8c03\u6574", u"\u5220\u53bb", u"\u5220\u9664", u"\u6539\u4e3a",
-    u"\u539f\u56fe", u"\u73b0\u6709", u"\u6539\u52a8", u"\u53cd\u8f6c", u"\u91cd\u547d\u540d",
-)
+_EDIT_SVG_CJK = ("修改", "编辑", "更新", "修正", "修订", "替换", "调整", "删去", "删除", "改为", "原图", "现有", "改动", "反转", "重命名")
 _NEW_FROM_SCRATCH_RE = re.compile(
     r"\b(?:from\s+scratch|brand[- ]new|do\s+not\s+edit|reference\s+only|style\s+reference)\b",
     re.IGNORECASE,
 )
-_NEW_FROM_SCRATCH_CJK = (u"\u4ece\u96f6", u"\u91cd\u65b0\u7ed8\u5236", u"\u4ec5\u4f5c\u53c2\u8003", u"\u4ec5\u53c2\u8003")
+_NEW_FROM_SCRATCH_CJK = ("从零", "重新绘制", "仅作参考", "仅参考")
 _CHART_REQ_RE = re.compile(
-    r"\b(?:chart|charts|plot|plots|plotting|bar\s+(?:chart|plot|graph)|grouped\s+bar|stacked\s+bar|"
+    r"\b(?:(?<!flow\s)(?<!flow-)charts?|plot|plots|plotting|bar\s+(?:chart|plot|graph)|grouped\s+bar|stacked\s+bar|"
     r"line\s+(?:chart|plot|graph)|scatter(?:\s+plot)?|histogram|box\s*plot|violin\s*plot|heatmap|"
     r"timecourse|time[- ]course|kinetics|calibration\s+curve|dose[- ]response|error\s+bars?|"
     r"quantitative\s+(?:chart|plot|figure|graph))\b",
     re.IGNORECASE,
 )
 _CHART_REQ_CJK = (
-    u"\u56fe\u8868", u"\u67f1\u72b6\u56fe", u"\u6298\u7ebf\u56fe", u"\u6563\u70b9\u56fe",
-    u"\u66f2\u7ebf\u56fe", u"\u7edf\u8ba1\u56fe", u"\u8bef\u5dee\u68d2", u"\u5b9a\u91cf\u56fe",
-    u"\u65f6\u7a0b\u66f2\u7ebf", u"\u52a8\u529b\u5b66\u66f2\u7ebf", u"\u6807\u51c6\u66f2\u7ebf",
-    u"\u70ed\u56fe", u"\u7bb1\u7ebf\u56fe",
+    "折线图", "柱状图", "散点图", "条形图", "曲线图", "箱线图",
+    "误差棒", "统计图", "数据图", "时间曲线", "定量图", "时程曲线",
+    "动力学曲线", "标准曲线", "热图",
 )
 _DIAGRAM_REQ_RE = re.compile(
     r"\b(?:apparatus|schematic|diagram|p&id|flowchart|process\s+flow|material\s+flow|"
@@ -540,64 +537,103 @@ _DIAGRAM_REQ_RE = re.compile(
     r"reactor\s+train|block\s+diagram|architecture)\b",
     re.IGNORECASE,
 )
-_DIAGRAM_REQ_CJK = (
-    u"\u88c5\u7f6e\u56fe", u"\u88c5\u7f6e\u793a\u610f\u56fe", u"\u793a\u610f\u56fe",
-    u"\u5de5\u827a\u6d41\u7a0b", u"\u6d41\u7a0b\u56fe", u"\u7269\u6599\u6d41\u5411",
-    u"\u6280\u672f\u8def\u7ebf", u"\u8def\u7ebf\u56fe", u"\u673a\u5236\u56fe",
-    u"\u673a\u7406\u56fe", u"\u901a\u8def\u56fe", u"\u6cf3\u9053\u56fe", u"\u6846\u67b6\u56fe",
-)
+_DIAGRAM_REQ_CJK = ("装置图", "装置示意图", "示意图", "工艺流程", "流程图", "物料流向", "技术路线", "路线图", "机制图", "机理图", "通路图", "泳道图", "框架图")
 _DRAW_CO_DESIGN_RE = re.compile(
-    r"\b(?:cutaway|cross[- ]section(?:al)?|3d|isometric|microscop(?:y|ic)|tem\s+style|sem\s+style|"
-    r"fluorescence\s+image|organic\s+(?:shape|illustration|morphology)|anatomical|histolog(?:y|ical)|"
-    r"photorealistic|exploded\s+view|perspective\s+view|crystal\s+lattice|cellular\s+ultrastructure|"
+    r"\b(?:phospholipid\s+bilayer|cell\s+membrane|organelles?|vesicles?|endocytosis|"
+    r"optical\s+bench|laser\s+path|microfluidics?|quartz\s+tube\s+cutaway|"
+    r"three[- ]electrode\s+cutaway|cutaway\s+schematic|organic\s+(?:shape|illustration|morphology)|"
+    r"isometric|exploded\s+view|perspective\s+view|crystal\s+lattice|cellular\s+ultrastructure|"
     r"freehand\s+illustration)\b",
     re.IGNORECASE,
 )
 _DRAW_CO_DESIGN_CJK = (
-    u"\u5256\u9762\u56fe", u"\u5256\u89c6\u56fe", u"\u622a\u9762\u56fe", u"\u4e09\u7ef4",
-    u"\u7acb\u4f53\u56fe", u"\u7b49\u8f74\u6d4b", u"\u663e\u5fae", u"\u7535\u955c",
-    u"\u6709\u673a\u5f62\u6001", u"\u89e3\u5256", u"\u7206\u70b8\u56fe", u"\u900f\u89c6\u56fe",
-    u"\u7ec6\u80de\u8d85\u5fae", u"\u624b\u7ed8\u98ce", u"\u7ed3\u6784\u63d2\u753b",
+    "磷脂双分子层", "细胞膜", "光路图", "微流控芯片", "剖面示意", "三电极剖面",
+    "有机形态", "爆炸图", "透视图", "细胞超微", "手绘风", "结构插画", "等轴测", "立体图",
 )
+_DENSE_RE = re.compile(r"\b(?:p&id|process\s+flow\w*|pfd|material\s+flow|technical\s+route|roadmap|multi[- ]step|(?:reactor|process)\s+train|flowchart|swimlane|workflow|block\s+diagram)\b", re.I)
+_DENSE_CJK = ("工艺流程", "流程图", "物料流向", "技术路线", "路线图", "多步", "泳道图")
+_PCNT_RE = re.compile(r"(\d{2,3})\s*(?:parts?|nodes?|components?|units?|steps?|valves?|streams?|个?[部节元步阀设])", re.I)
+_FILENAME_TOK_RE = re.compile(r"[\w./-]+\.(?:csv|tsv|xlsx|svg|png|pdf|jpe?g|tiff?|json|md|txt)\b", re.IGNORECASE)
+_NUM_CELL_RE = re.compile(r"^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$")
+
+
+def _has_numeric_data_table(data_files):
+    """True when at least one supplied CSV/TSV/XLSX file contains numeric table rows (or is a synthetic test entry)."""
+    if not data_files:
+        return False
+    for _, ext, full in data_files:
+        if not full or not os.path.isfile(full):
+            return True
+        num_cells = 0
+        try:
+            if ext in (".csv", ".tsv"):
+                sample, _ = _read_data_text_sample(full, max_bytes=32768)
+                delim = _sniff_delimiter(sample, ext)
+                rows = [r for r in csv.reader(io.StringIO(sample), delimiter=delim) if any(c.strip() for c in r)]
+                body = rows[1:31] if len(rows) >= 2 else rows[:30]
+                for row in body:
+                    for cell in row:
+                        if _NUM_CELL_RE.match(str(cell or "").strip()):
+                            num_cells += 1
+                            if num_cells >= 2:
+                                return True
+            elif ext == ".xlsx":
+                sheets = tf_core.xlsx_sheets(full) or []
+                for _, srows in sheets:
+                    norm_rows = [
+                        r[1] if (isinstance(r, tuple) and len(r) == 2 and isinstance(r[1], list)) else r
+                        for r in srows
+                    ]
+                    body = norm_rows[1:31] if len(norm_rows) >= 2 else norm_rows[:30]
+                    for row in body:
+                        if not isinstance(row, (list, tuple)):
+                            continue
+                        for cell in row:
+                            if _NUM_CELL_RE.match(str(cell or "").strip()):
+                                num_cells += 1
+                                if num_cells >= 2:
+                                    return True
+        except Exception:
+            continue
+    return False
 
 
 def _suggest_mode(info, wo_task, data_files):
     """Choose the MODE: routing line from supplied inputs and workorder/task intent."""
     text = wo_task or ""
+    text_clean = _FILENAME_TOK_RE.sub(" ", text)
     sup_svg = info.get("supplied_svg") or []
     sup_raster = info.get("supplied_raster") or []
     data_names = [rel for rel, _, _ in (data_files or [])]
+    has_num_data = bool(data_names) and _has_numeric_data_table(data_files)
 
     wants_edit = bool(_EDIT_SVG_RE.search(text) or any(t in text for t in _EDIT_SVG_CJK))
     wants_new_only = bool(_NEW_FROM_SCRATCH_RE.search(text) or any(t in text for t in _NEW_FROM_SCRATCH_CJK))
-    wants_chart = bool(_CHART_REQ_RE.search(text) or any(t in text for t in _CHART_REQ_CJK))
-    wants_diagram = bool(_DIAGRAM_REQ_RE.search(text) or any(t in text for t in _DIAGRAM_REQ_CJK))
-    wants_draw = bool(_DRAW_CO_DESIGN_RE.search(text) or any(t in text for t in _DRAW_CO_DESIGN_CJK))
+    wants_chart = bool(_CHART_REQ_RE.search(text_clean) or any(t in text_clean for t in _CHART_REQ_CJK))
+    wants_diagram = bool(_DIAGRAM_REQ_RE.search(text_clean) or any(t in text_clean for t in _DIAGRAM_REQ_CJK))
+    wants_draw = bool(_DRAW_CO_DESIGN_RE.search(text_clean) or any(t in text_clean for t in _DRAW_CO_DESIGN_CJK))
+    wants_dense = bool(_DENSE_RE.search(text_clean) or any(t in text_clean for t in _DENSE_CJK))
+    density_guard = wants_dense or any(int(m.group(1)) > 18 for m in _PCNT_RE.finditer(text_clean))
 
     raster_note = (
         "; raster figures supplied (%s; view as evidence, cite as art: units)" % ", ".join(sup_raster[:3])
         if sup_raster else ""
     )
-    draw_note = (
-        "; optional draw/adopt co-design: custom layered SVG with live <text> and ledger ids -> adopt NAME.svg "
-        "fits organic/cutaway/3D cross-section/microscopy illustrations best"
-        if wants_draw else ""
-    )
+    draw_note = ("; hybrid: F1 scaffold+draw+adopt; F2 generate" if wants_dense else ("; optional scaffold+draw+adopt (<=18 parts)" if not density_guard else "")) if wants_draw else ""
 
-    if sup_svg and (wants_edit or (not wants_new_only and not (data_names and wants_chart))):
+    if sup_svg and (wants_edit or (not wants_new_only and not (has_num_data and wants_chart))):
         svg_list = ", ".join(sup_svg[:3])
-        if data_names and wants_chart:
+        if has_num_data and wants_chart:
             return ("edit-svg + chart: starting SVG supplied (%s — edit with svgop; do not redraw) and source data "
-                    "supplied (%s — plot via fig kind:\"chart\" or adopt --data FILE)%s" % (
-                        svg_list, ", ".join(data_names[:2]), draw_note))
-        return "edit-svg: a starting SVG is supplied (%s). Edit it with svgop records; do not redraw it%s" % (
-            svg_list, draw_note)
+                    "supplied (%s — plot via fig kind:\"chart\" or adopt --data FILE)" % (
+                        svg_list, ", ".join(data_names[:2])))
+        return "edit-svg: a starting SVG is supplied (%s). Edit it with svgop records; do not redraw it" % svg_list
 
     ref_svg_note = (
         "; reference SVG supplied (%s — use edit-svg with svgop only if modifying it directly)" % ", ".join(sup_svg[:2])
         if sup_svg else ""
     )
-    if data_names and wants_chart:
+    if has_num_data and wants_chart:
         dlist = ", ".join(data_names[:3])
         if wants_diagram:
             return ("chart + generate: source data found (%s) and both chart + diagram requested — use "
@@ -611,9 +647,9 @@ def _suggest_mode(info, wo_task, data_files):
         return "generate (raster figures are supplied: %s; view them as evidence, cite them as art: units)%s%s" % (
             ", ".join(sup_raster[:3]), ref_svg_note, draw_note)
     if wants_draw:
-        return ("generate (or draw/adopt co-design: write custom layered SVG with live <text> and ledger ids into "
-                "draw/NAME.svg and run adopt NAME.svg where organic/cutaway/3D cross-section/microscopy geometry "
-                "fits best)%s" % ref_svg_note)
+        if wants_dense: return "hybrid (F1: scaffold+draw+adopt for cutaway/organic scene; F2: generate for dense train/route)%s" % ref_svg_note
+        if not density_guard: return "scaffold+draw+adopt (<=18 parts): fig.mode:\"draw\" -> scaffold --fig F1 + help draw -> adopt%s" % ref_svg_note
+        return "generate (>18 parts; keep engine routing for recall)%s" % ref_svg_note
     if sup_svg:
         return "generate: write records into a new spec file, then build%s" % ref_svg_note
     return "generate: write records into a new spec file, then build"
@@ -827,7 +863,7 @@ def cmd_start(paths, argv):
             pass
     mode = _suggest_mode(info, wo_task, data_files)
     lines.append("MODE: " + mode)
-    lines.append("SPEC FOLDER: %s (one NEW file per response, at most 25 records)" % paths.spec.replace("\\", "/"))
+    lines.append("SPEC FOLDER: %s (one NEW file per response, at most 15 records; avoid 16k token cap)" % paths.spec.replace("\\", "/"))
     if len(evidence) > 1:
         end_idx = min(len(evidence), 8) - 1
         show_arg = "%s..%s" % (evidence[0]["id"], evidence[end_idx]["id"])
@@ -1530,29 +1566,23 @@ def _is_legibility_only_k3(k3_problems):
 
 
 def _call_export_figure(svg_path, pdf_path, png_path, page_mm, dpi, deadline, tools, paths,
-                        measure_edit_boxes=False, before_svg=None, before_bbox_cache=None, bbox_cache=None):
-    """Signature-aware wrapper around tf_out.export_figure() for parallel v0.1.2 compatibility."""
+                        measure_edit_boxes=False, before_svg=None, before_bbox_cache=None, bbox_cache=None, audit_dom=False):
+    """Signature-aware export_figure() wrapper."""
     kwargs = {}
-    if measure_edit_boxes:
+    if measure_edit_boxes or audit_dom:
         try:
-            sig = inspect.signature(tf_out.export_figure)
-            params = sig.parameters
+            params = inspect.signature(tf_out.export_figure).parameters
             has_var_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
         except (TypeError, ValueError):
             params, has_var_kw = {}, False
-        candidates = (
-            ("measure_edit_boxes", True),
-            ("before_svg", before_svg),
-            ("before_bbox_cache", before_bbox_cache),
-            ("bbox_cache_path", before_bbox_cache),
-            ("bbox_cache", bbox_cache or before_bbox_cache),
-            ("bbox_out", bbox_cache),
-        )
-        for key, val in candidates:
-            if val is None:
-                continue
-            if key in params or (has_var_kw and key in ("measure_edit_boxes", "before_bbox_cache")):
+        cands = (("measure_edit_boxes", True), ("before_svg", before_svg), ("before_bbox_cache", before_bbox_cache),
+                 ("bbox_cache_path", before_bbox_cache), ("bbox_cache", bbox_cache or before_bbox_cache),
+                 ("bbox_out", bbox_cache)) if measure_edit_boxes else ()
+        for key, val in cands:
+            if val is not None and (key in params or (has_var_kw and key in ("measure_edit_boxes", "before_bbox_cache"))):
                 kwargs[key] = val
+        if audit_dom and ("audit_dom" in params or has_var_kw):
+            kwargs["audit_dom"] = True
     return tf_out.export_figure(svg_path, pdf_path, png_path, page_mm, dpi, deadline, tools, paths, **kwargs)
 
 
@@ -1712,6 +1742,7 @@ def deliver(paths, state, units, ledger, items, started, stage, note="", made_by
         cache_hit = False
         cache_paths = None
         want_edit_boxes = bool(item.get("measure_edit_boxes") or item.get("source") == "patch")
+        want_dom_audit = (item.get("source") == "hand")
         before_bbox_cache = item.get("before_bbox_cache")
         if want_edit_boxes and not before_bbox_cache and item.get("original") and os.path.isfile(item["original"]):
             before_bbox_cache = os.path.join(cache_dir, "%s-bboxes.json" % tf_out.sha256(item["original"])[:24])
@@ -1726,6 +1757,7 @@ def deliver(paths, state, units, ledger, items, started, stage, note="", made_by
                 "pdf": pdf, "png": png,
                 "backend": item.get("backend"), "png_tool": item.get("png_tool"),
                 "glyphs_ok": item.get("glyphs_ok"), "browser_version": item.get("browser_version"),
+                "dom_audit": item.get("dom_audit"),
                 "attempts": [{"backend": item.get("backend") or "preserved", "ok": True,
                               "error": None, "seconds": 0, "note": "preserved previously adopted figure"}],
             }
@@ -1756,6 +1788,7 @@ def deliver(paths, state, units, ledger, items, started, stage, note="", made_by
                     before_svg=item.get("original"),
                     before_bbox_cache=before_bbox_cache,
                     bbox_cache=after_bbox_cache,
+                    audit_dom=want_dom_audit,
                 )
         else:
             produced = {"pdf": None, "png": None, "backend": None, "png_tool": None, "glyphs_ok": None, "browser_version": None,
@@ -1851,6 +1884,13 @@ def deliver(paths, state, units, ledger, items, started, stage, note="", made_by
                     cmp_res = _call_compare_edit_bboxes(cmp_edit_fn, before_boxes, item["edit_boxes"], item)
                     if cmp_res is not None:
                         item["edit_bbox_check"] = cmp_res
+        raw_da = produced.get("dom_audit") if want_dom_audit and isinstance(produced, dict) else None
+        da = raw_da if isinstance(raw_da, dict) else (item.get("dom_audit") if want_dom_audit else None)
+        if want_dom_audit and ("_b04" in item or isinstance(da, dict)):
+            da = dict(da or {}, **({"b04_ungrounded": item["_b04"][:20]} if "_b04" in item else {}))
+            item["dom_audit"] = da
+            dp, sp = da.get("min_text_pt"), item.get("smallest_text_pt")
+            if type(dp) in (int, float) and dp > 0: item["smallest_text_pt"] = round(min(sp, dp) if type(sp) in (int, float) and sp > 0 else float(dp), 2)
         item.update(pdf=produced.get("pdf"), png=produced.get("png"), backend=produced.get("backend"), png_tool=produced.get("png_tool"),
                     attempts=produced.get("attempts", []), glyphs_ok=produced.get("glyphs_ok"), browser_version=produced.get("browser_version"))
         checks = tf_out.inspect_figure(item, ledger, tools, supplied_raster=bool(state.get("supplied_raster")))
@@ -1871,6 +1911,8 @@ def deliver(paths, state, units, ledger, items, started, stage, note="", made_by
                 meta_out = dict((k, produced.get(k)) for k in ("backend", "png_tool", "glyphs_ok", "browser_version"))
                 if item.get("edit_bbox_check") is not None:
                     meta_out["edit_bbox_check"] = item["edit_bbox_check"]
+                if isinstance(raw_da, dict):
+                    meta_out["dom_audit"] = raw_da
                 tf_core.write_json(cached_meta, meta_out)
         item["k"] = results
         item["k_details"] = dict((c["id"], c["detail"]) for c in checks if c["result"] != "pass")
@@ -2058,7 +2100,7 @@ def deliver(paths, state, units, ledger, items, started, stage, note="", made_by
                      "png_tool", "browser_version", "glyphs_ok", "drawn_ports", "layout_choice", "directions",
                      "deterministic", "deterministic_note", "original", "patch_changes", "layout_issues",
                      "counts", "reading_order_breaks", "crossing_hops", "data_mapping", "expected_labels",
-                     "plotted_equals_source", "renderer", "chart_warnings", "edit_bbox_check")
+                     "plotted_equals_source", "renderer", "chart_warnings", "edit_bbox_check", "dom_audit")
         state["published"] = {"generation": generation, "score": new_score, "files": published,
                               "figures": [dict((k, v) for k, v in i.items() if k in keep_keys) for i in items]}
     result["files"] = dict((name, meta) for name, meta in sorted(published.items()))
@@ -2676,6 +2718,7 @@ def cmd_build(paths, argv, started, note="", title="BUILD", preserve_ba=False):
         base_name = tf_edit.safe_name(fig.get("name") or fig["id"], default=default_stem)
         if fig["id"] in patched_figs or base_name in patched_names or (fig.get("edit") and has_svgop):
             continue
+        if str(fig.get("mode") or "").strip().lower() == "draw": continue
         if str(fig.get("kind") or "").lower() == "chart" and fig.get("data"):
             render_chart_fn = getattr(tf_chart, "render_chart", None) if tf_chart is not None else None
             if not callable(render_chart_fn):
@@ -2947,6 +2990,43 @@ def cmd_undo(paths, argv, started):
     return cmd_build(paths, [], started, note=note, title="UNDO (build %d)" % target, preserve_ba=True)
 
 
+_SUB_TR = str.maketrans("₀₁₂₃₄₅₆₇₈₉", "0123456789")
+_ORD_RE = re.compile(r"[(（][1-9][A-Za-z]?[)）]")
+_TOK_RE = re.compile(r"(?<![A-Za-z0-9_.])[A-Za-z0-9]+(?:[-_][A-Za-z0-9]+)*(?![A-Za-z0-9_.])")
+_CHEM_RE = re.compile(r"(?=.*[A-Za-z])(?=.*\d)[A-Za-z0-9_-]+")
+_DOM_NOTE = "After 2 failed DOM audits on a dense layout, switch fig.mode to generate for automatic engine routing."
+
+
+def _adopt_b04_ungrounded(texts, units, ledger=None, fig_id=None, cap=20):
+    if not texts or not getattr(units, "items", None): return []
+    nums, toks = set(), set()
+    for u in units.items:
+        s = str(u.get("text") or "")
+        nums |= tf_core.numbers_in(re.sub(r"([\u4e00-\u9fff])(?=\d)", r"\1 ", s))
+        toks |= {m.group(0) for m in _TOK_RE.finditer(s.translate(_SUB_TR)) if _CHEM_RE.fullmatch(m.group(0))}
+    for r in (ledger.records if ledger else ()):
+        nv = r.get("n")
+        if not r.get("_skip") and nv not in (None, "") and type(nv) is not bool and (not fig_id or r.get("fig") in (None, "", fig_id)): nums |= {float(int(d)) for d in re.findall(r"\d+", str(nv))}
+    out, seen = [], set()
+    for t in texts:
+        s = _TOK_RE.sub(lambda m: " " if m.group(0) in toks else m.group(0), _ORD_RE.sub(" ", str(t or "").translate(_SUB_TR)))
+        for fv in sorted(tf_core.numbers_in(s) - nums - seen):
+            seen.add(fv); out.append(str(int(fv)) if fv == int(fv) and fv < 1e12 else "%.9g" % fv)
+            if len(out) >= cap: return out
+    return out
+
+
+def _dom_audit_fix_lines(da, limit=8):
+    if not isinstance(da, dict): return []
+    bks, ak = [], ("id", "a", "b", "txt", "text", "pt", "kind", "box", "end", "gap_px", "nearest", "iou")
+    for k in ("overlaps", "small_text", "clipped", "port_gaps", "polygons", "bad_images", "b04_ungrounded"):
+        v = da.get(k)
+        if type(v) is int and v > 0: bks.append(["FIX: [%s] %d%s" % (k, v, " (<path Z>)" if k == "polygons" else "")])
+        elif isinstance(v, list) and v:
+            bks.append(["FIX: [%s] %s" % ("B04" if k == "b04_ungrounded" else k, ", ".join(map(str, v[:10])) if k == "b04_ungrounded" else len(v))] if k in ("polygons", "bad_images", "b04_ungrounded") else ["FIX: [%s] %s" % (k, (" ".join("%s=%s" % (a, e[a]) for a in ak if e.get(a) not in (None, "")) if isinstance(e, dict) else str(e))[:96]) for e in v[:limit]])
+    return [b[i] for i in range(limit) for b in bks if i < len(b)][:limit]
+
+
 def cmd_adopt(paths, argv, started):
     state, units = load_all(paths)
     prefix = command_prefix(state)
@@ -3062,6 +3142,8 @@ def cmd_adopt(paths, argv, started):
                 problems.append("data verification failed (%s: %s)" % (type(err).__name__, str(err)[:160]))
         else:
             problems.append("tf_chart module unavailable; --data verification skipped")
+    else:
+        item["_b04"] = _adopt_b04_ungrounded(item.get("labels") or [], units, ledger, item.get("fig"))
     # Merge with any sibling figures already published in multi-figure builds (never delete them)
     merged = []
     for old in (state.get("published", {}).get("figures") or []):
@@ -3082,22 +3164,59 @@ def cmd_adopt(paths, argv, started):
     lines_before = ["ADOPT problem: %s" % p for p in problems]
     if adopted and adopted.get("missing_ids"):
         lines_before.append("The SVG needs elements with these ids (use <g id=\"...\">): %s" % ", ".join(adopted["missing_ids"][:14]))
+    da = item.get("dom_audit") or (adopted.get("dom_audit") if adopted else None)
+    fx = _dom_audit_fix_lines(da, 8)
+    if fx or (isinstance(da, dict) and da.get("ok") is False):
+        lines_before.extend(fx + [_DOM_NOTE])
     report(paths, state, units, ledger, result, gates, status, unknown, items, "ADOPT", extra_lines=lines_before)
     return 0
 
 
-# ----------------------------------------------------------------------------------------------- help
+def cmd_scaffold(paths, argv):
+    state, units = load_all(paths)
+    use = "%s scaffold --fig F1 [--kind bio|apparatus|multipanel] [--width-mm W] [--height-mm H] [--out P] [--force]" % command_prefix(state)
+    o, frc, i = {}, False, 0
+    try:
+        while i < len(argv):
+            t, i = argv[i], i + 1
+            if t == "--force": frc = True
+            elif t.startswith("--"):
+                k, eq, v = t.partition("=")
+                if k not in ("--fig", "--kind", "--width-mm", "--height-mm", "--out") or (not eq and i >= len(argv)): raise ValueError(t)
+                o[k], i = (v if eq else argv[i]), i + (0 if eq else 1)
+            else: o.setdefault("--fig", t)
+        fid = o.get("--fig")
+        if not fid: raise ValueError("--fig required")
+        w, h = [float(o[k]) if k in o else None for k in ("--width-mm", "--height-mm")]
+        if any(x is not None and not (0 < x < float("inf")) for x in (w, h)): raise ValueError("positive size")
+        kd = (o.get("--kind") or "").strip().lower() or None
+        d = tf_edit.scaffold_svg(paths, tf_core.run_rules(tf_core.load_spec(paths), units), units, fid, kind=kd, width_mm=w, height_mm=h, out_path=o.get("--out"), force=frc)
+    except Exception as err:
+        emit(["SCAFFOLD_ERR: %s" % (err or type(err).__name__)], use); return 1
+    if not isinstance(d, dict): d = {"path": d}
+    rp, rf, rk = str(d.get("path") or o.get("--out") or "").replace("\\", "/"), str(d.get("fig_id") or d.get("fig") or fid), str(d.get("kind") or kd or "apparatus")
+    fm = lambda x: "%g" % round(x, 2) if type(x) in (int, float) else "?"
+    ct = lambda x, fb: x if type(x) is int else (len(x) if hasattr(x, "__len__") else fb)
+    emit(["SCAFFOLD_OK path=%s fig=%s kind=%s size=%sx%smm nodes=%d edges=%d layers=%d" % (rp, rf, rk, fm(d.get("width_mm", w)), fm(d.get("height_mm", h)), ct(d.get("nodes"), 0), ct(d.get("edges"), 0), ct(d.get("layers"), 6))],
+         "read 'help draw' for zero-<polygon> recipes, edit the SVG keeping ledger IDs and layer-* groups, then run 'adopt %s --fig %s'" % (rp, rf)); return 0
+
 
 def cmd_help(paths, argv):
     state = tf_core.load_state(paths)
     prefix = command_prefix(state)
     topic = (argv[0] if argv else "records").lower()
+    if topic in ("draw", "recipes"):
+        rp = os.path.join(paths.skill, "references", "svg-recipes.md")
+        rt = tf_core.read_text(rp).rstrip() if os.path.isfile(rp) else ""
+        hit = next((s for s in re.split(r"(?m)^## ", rt)[1:] if len(argv) > 1 and argv[1].lower() in s.split("\n", 1)[0].lower()), None)
+        ls = (("## " + hit).rstrip() if hit else rt or "SVG recipes missing: references/svg-recipes.md").splitlines()
+        emit(ls, "%s scaffold --fig F1%s" % (prefix, " (or help draw 1..10)" if len(ls) > MAX_LINES - 2 else "")); return 0
     path = os.path.join(paths.skill, "references", "spec.md")
     text = tf_core.read_text(path) if os.path.isfile(path) else ""
     sections = re.split(r"(?m)^## ", text)
     wanted = next((s for s in sections if s.lower().startswith(topic)), None)
     if wanted is None:
-        names = [s.split("\n", 1)[0].strip() for s in sections[1:]]
+        names = [s.split("\n", 1)[0].strip() for s in sections[1:]] + ["draw"]
         emit(["Topics: %s" % ", ".join(names)], "%s help TOPIC" % prefix)
         return 0
     emit(("## " + wanted).rstrip().splitlines(), "%s build" % prefix)
@@ -3154,11 +3273,11 @@ def main(argv=None):
     paths = tf_core.Paths()
     command = argv[0] if argv else "help"
     rest = argv[1:]
-    tracked = command in ("start", "show", "build", "undo", "adopt", "help")
+    tracked = command in ("start", "show", "build", "undo", "adopt", "scaffold", "help")
     try:
         if os.environ.get("TRACEFIG_FAULT") == command:          # used by selftest to prove the crash path
             raise RuntimeError("fault injected by selftest")
-        if command in ("show", "build", "undo", "adopt", "help"):
+        if command in ("show", "build", "undo", "adopt", "scaffold", "help"):
             count_call(paths, started)
         if command == "start":
             return cmd_start(paths, rest)
@@ -3170,6 +3289,8 @@ def main(argv=None):
             return cmd_undo(paths, rest, started)
         if command == "adopt":
             return cmd_adopt(paths, rest, started)
+        if command == "scaffold":
+            return cmd_scaffold(paths, rest)
         if command in ("selftest", "preflight"):
             import tf_check
             return tf_check.main(command, rest, paths)

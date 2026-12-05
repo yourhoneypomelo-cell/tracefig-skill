@@ -472,11 +472,20 @@ def run_case(case, cases, folder):
 
 
 def test_cases(data, root, report):
+    import concurrent.futures
     cases = data.get("cases", [])
-    for case in cases:
-        folder = os.path.join(root, case["case_id"])
-        ok, detail, _, _ = run_case(case, cases, folder)
-        report.add("case", "%s %s" % (case["case_id"], case.get("title", "")), ok, detail)
+    workers = min(4, max(1, (os.cpu_count() or 2) // 2))
+    if workers <= 1 or len(cases) <= 1:
+        for case in cases:
+            folder = os.path.join(root, case["case_id"])
+            ok, detail, _, _ = run_case(case, cases, folder)
+            report.add("case", "%s %s" % (case["case_id"], case.get("title", "")), ok, detail)
+        return
+    with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+        futs = [(case, pool.submit(run_case, case, cases, os.path.join(root, case["case_id"]))) for case in cases]
+        for case, fut in futs:
+            ok, detail, _, _ = fut.result()
+            report.add("case", "%s %s" % (case["case_id"], case.get("title", "")), ok, detail)
 
 
 def test_lifecycle(data, root, report):

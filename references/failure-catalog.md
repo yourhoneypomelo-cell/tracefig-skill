@@ -1,6 +1,6 @@
 # TraceFig Failure Catalog
 
-Version 0.1.3. Runtime, semantic, biological, chart, layout, edit-mode, export, and packaging failure modes, how TraceFig detects them, and the deterministic recovery path.
+Version 0.1.4. Runtime, semantic, biological, chart, layout, edit-mode, export, and packaging failure modes, how TraceFig detects them, and the deterministic recovery path.
 
 | Class | Failure Mode | Detection | Recovery / Action |
 | --- | --- | --- | --- |

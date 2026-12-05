@@ -1,6 +1,6 @@
 # TraceFig Official Rubric Evidence Map
 
-Version 0.1.3. Maps the exact 16 official scoring items across all 5 evaluation dimensions (100 base points) plus the public GitHub bonus (+5 points) directly to TraceFig package files, commands, automated checks, and `/app/output/result.json` deliverables.
+Version 0.1.4. Maps the exact 16 official scoring items across all 5 evaluation dimensions (100 base points) plus the public GitHub bonus (+5 points) directly to TraceFig package files, commands, automated checks, and `/app/output/result.json` deliverables.
 
 ## 1. Official 16-Item Scoring Map (+5 GitHub Bonus)
 
