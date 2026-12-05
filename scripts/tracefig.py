@@ -829,14 +829,6 @@ def deliver(paths, state, units, ledger, items, started, stage, note=""):
             state["change_records"].append(entry_ch)
     state["builds"] = next_build_num
     result, side_files, gates, status, unknown = tf_out.build_result(paths, state, units, ledger, items, fig_checks, published, note)
-    if isinstance(result.get("exceptions"), list):
-        seen_exc = set((e.get("type"), e.get("detail")) for e in result["exceptions"] if isinstance(e, dict))
-        for item in items:
-            for ce in (item.get("chart_exceptions") or []):
-                key = (ce.get("type"), ce.get("detail"))
-                if key not in seen_exc:
-                    result["exceptions"].append(ce)
-                    seen_exc.add(key)
     if not keep_old and status == "complete" and not state.get("baseline_complete"):
         state["baseline"] = {"generation": state.get("generation"), "records": tf_out.snapshot(ledger)}
         state["baseline_complete"] = True
@@ -850,6 +842,19 @@ def deliver(paths, state, units, ledger, items, started, stage, note=""):
                 shutil.copyfile(src, tgt + ".tf-tmp")
                 os.replace(tgt + ".tf-tmp", tgt)
                 published[name] = {"bytes": os.path.getsize(tgt), "sha256": tf_out.sha256(tgt)}
+                if value.endswith("-before-after.png") and value != name:
+                    bbase = value[:-4]
+                    for bext in (".png", ".pdf", ".svg"):
+                        orphan = bbase + bext
+                        if orphan != name:
+                            op_p = os.path.join(paths.out, orphan)
+                            if os.path.isfile(op_p):
+                                try:
+                                    os.remove(op_p)
+                                except OSError:
+                                    pass
+                            published.pop(orphan, None)
+                    state["before_after_files"] = [name if f == value else f for f in state.get("before_after_files", []) if not (f.startswith(bbase) and f != name)]
         elif (kind in ("text", "md", "raw") or (name.lower().endswith((".md", ".txt")) and ("\n" in str(value) or str(value).lstrip().startswith("#")))) and isinstance(value, str):
             tf_core.write_text(tgt, value)
             published[name] = {"bytes": os.path.getsize(tgt), "sha256": tf_out.sha256(tgt)}
@@ -920,10 +925,11 @@ def report(paths, state, units, ledger, result, gates, status, unknown, items, t
     lines = ["%s: status %s (reported as %s), build %d, generation %s, t+%ds/900s, est ~%d/%d requests" % (
         title, status, result.get("status"), state.get("builds", 0), state.get("generation"), seconds, est, REQUEST_LIMIT)]
     complete_builds = sum(1 for h in state.get("build_history", []) if h.get("status") == "complete")
-    if status == "complete" and (est >= ANSWER_REQUESTS or seconds > ANSWER_AFTER or complete_builds >= 3 or (state.get("builds", 0) >= 6 and complete_builds >= 2)):
+    time_cut = 660 if (complete_builds <= 1 and est < 24) else ANSWER_AFTER
+    if status == "complete" and (est >= ANSWER_REQUESTS or seconds > time_cut or complete_builds >= 3 or (state.get("builds", 0) >= 6 and complete_builds >= 2)):
         lines.append("BUDGET: est ~%d/%d requests, t+%ds/900s. Status is complete; answer now and do not rebuild." % (
             est, REQUEST_LIMIT, seconds))
-    elif status != "complete" and (est >= STOP_REQUESTS or seconds > ANSWER_AFTER):
+    elif status != "complete" and (est >= STOP_REQUESTS or seconds > time_cut):
         if target is not None:
             lines.append("BUDGET: est ~%d/%d requests, t+%ds/900s. Run `%s undo` to restore complete build %d, then answer now." % (
                 est, REQUEST_LIMIT, seconds, prefix, target))
@@ -1031,7 +1037,7 @@ def report(paths, state, units, ledger, result, gates, status, unknown, items, t
     png = next((n for n in sorted(result.get("files", {})) if n.endswith(".png")), None)
     spec = paths.spec.replace("\\", "/")
     undo_hint = (" (or run %s undo to restore complete build %d)" % (prefix, target)) if target is not None else ""
-    if seconds > ANSWER_AFTER or est >= STOP_REQUESTS:
+    if seconds > time_cut or est >= STOP_REQUESTS:
         if status != "complete" and target is not None:
             nxt = "%s undo   (est ~%d/%d requests, t+%ds: restore complete build %d, then answer at once)" % (
                 prefix, est, REQUEST_LIMIT, seconds, target)

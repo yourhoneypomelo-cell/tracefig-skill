@@ -1,5 +1,5 @@
 {
- "version": "0.1.6",
+ "version": "0.1.7",
  "note": "Page presets, fonts, colours and line styles of TraceFig figures. Text is always dark; colour, dash pattern and terminal shape together mark the kind of a line, so the figure still reads in grey.",
  "pages": {"single": 85, "double": 180, "slide": 254},
  "max_height_mm": 240,
@@ -38,5 +38,31 @@
   "catalyze": "催化",
   "bind": "结合",
   "assumed": "假定，待确认"
+ },
+ "icon_palettes": {
+  "thermal": ["#fef3c7", "#fed7aa", "#c2410c"],
+  "fluid": ["#e0f2fe", "#bae6fd", "#0369a1"],
+  "separation": ["#e0f0ed", "#99f6e4", "#0f766e"],
+  "echem": ["#e0f2fe", "#fde68a", "#1e4b7a"],
+  "optics": ["#ecfeff", "#bae6fd", "#0284c7"],
+  "analysis": ["#ede9fe", "#ddd6fe", "#43389b"],
+  "bio_mem": ["#dcfce7", "#bbf7d0", "#166534"],
+  "bio_prot": ["#f3e8ff", "#ddd6fe", "#6d28d9"]
+ },
+ "group_palettes": {
+  "feed": {"fill": "#f4f8fb", "header": "#e4eef7", "bar": "#1e4b7a", "border": "#b6cbe0"},
+  "reaction": {"fill": "#fbf8f3", "header": "#f4eadb", "bar": "#9a4a12", "border": "#decbb0"},
+  "separation": {"fill": "#f3f9f8", "header": "#e0f0ed", "bar": "#0f6b63", "border": "#b2d3cd"},
+  "analysis": {"fill": "#f6f5fb", "header": "#e9e6f6", "bar": "#43389b", "border": "#c5c0de"},
+  "characterization": {"fill": "#f3f6fc", "header": "#e3ebfa", "bar": "#1e40af", "border": "#b6c8ed"},
+  "waste": {"fill": "#f8f6f5", "header": "#ede6e3", "bar": "#6d3221", "border": "#cfbfba"}
+ },
+ "compartment_palettes": {
+  "plasma_membrane": {"fill": "#f2f9f8", "header": "#def0ee", "bar": "#0f766e", "border": "#99d5ce", "membrane": "double_dashed"},
+  "cytoplasm": {"fill": "#fafaf7", "header": "#f0efe7", "bar": "#475569", "border": "#cbd5e1", "membrane": "dashed"},
+  "lysosome": {"fill": "#fdf6f2", "header": "#f7e6dc", "bar": "#b45309", "border": "#e6c2ad", "membrane": "dashed"},
+  "autophagosome": {"fill": "#f3f9f4", "header": "#e1f2e4", "bar": "#166534", "border": "#a7d7b4", "membrane": "double"},
+  "nucleus": {"fill": "#f5f4fc", "header": "#e8e5f8", "bar": "#5b21b6", "border": "#c4b8eb", "membrane": "double"},
+  "mitochondria": {"fill": "#fdf4f5", "header": "#f8e3e6", "bar": "#9f1239", "border": "#e5b4bc", "membrane": "double"}
  }
 }

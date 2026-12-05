@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.7
+
+- **Zero-routing-risk visual craft upgrade**: upgraded all 32 MuPDF-safe closed-`<path>` symbols to multi-tone cutaway icons (zero `<polygon>`, zero elliptical `A` arcs) framed in inset icon wells, added card top accent stripes, and styled the legend as a rounded band without altering node/edge routing geometry.
+- **Nature/Science/Chem WCAG AAA zone & compartment palettes**: added 6 apparatus zone palettes (`group_palettes`) and 6 biological compartment palettes (`compartment_palettes`, with organelle double membranes) tuned to `>= 14.0:1` primary text (`#0f172a`) contrast.
+- **Palette contrast audit (`I4`) & lifecycle verification**: extended `tf_out.py` `I4` to verify WCAG 2.1 contrast of `#0f172a` across every `fill` and `header` in `group_palettes` and `compartment_palettes` (`>= 14.0:1`) plus `#334155` on `#ffffff` (`>= 10.0:1`), and added a fast 32-icon & AAA-palette lifecycle check in `tf_check.py`.
+
 ## 0.1.6
 
 - **One-call source intake (`source_digest.txt`)**: `tracefig.py start` now writes a `<= 48 KB` `/app/work/tracefig/source_digest.txt` containing `case_id`, `output_contract`, `task.md`, workorder leaves, supplied artifact summaries (SVG element counts, CSV/TSV/XLSX sheets/headers/`N/R` hints, rasters), candidate entities/quantities, and indexed `[UNIT_ID]` leaf units so Agents read the whole case in one `read_file` call.

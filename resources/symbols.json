@@ -1,5 +1,5 @@
 {
-  "version": "0.1.6",
+  "version": "0.1.7",
   "note": "Parametric pictogram symbols (32 canonical icons) and named interface ports loaded at runtime by TraceFig (scripts/tf_core.py and scripts/tf_draw.py). Key order defines matching priority (specific multi-word and electrochemical/optics symbols before generic bio/vessel/analyzer).",
   "generic_ports": {
     "left": {"side": "left", "direction": "any"},
@@ -13,6 +13,7 @@
   },
   "symbols": {
     "bioreactor": {
+      "tone": "bio_mem",
       "aliases": ["bioreactor", "fermenter", "fermentor", "incubator", "shaker", "生物反应器", "发酵罐", "培养箱", "摇床"],
       "ports": {"feed": ["top", "in"], "air_in": ["bottom", "in"], "vent": ["top", "out"], "sample": ["right", "out"], "harvest": ["bottom", "out"]},
       "port_words": {
@@ -24,6 +25,7 @@
       }
     },
     "echem": {
+      "tone": "echem",
       "aliases": ["electrochemical cell", "photoelectrochemical cell", "pec cell", "pec reaction cell", "electrolytic cell", "electrolyzer", "electrolyser", "fuel cell", "flow cell", "coin cell", "pouch cell", "h-cell", "three-electrode cell", "three-electrode", "three electrode", "two-electrode", "battery cycler", "battery", "salt bridge", "电化学池", "光电化学池", "电解池", "三电极池", "电解槽", "燃料电池", "流动池", "电池"],
       "ports": {"anode": ["left", "both"], "cathode": ["right", "both"], "electrolyte_in": ["bottom", "in"], "gas_out": ["top", "out"]},
       "port_words": {
@@ -34,6 +36,7 @@
       }
     },
     "electrode": {
+      "tone": "echem",
       "aliases": ["working electrode", "counter electrode", "reference electrode", "auxiliary electrode", "photoanode", "photocathode", "anode", "cathode", "pt wire", "pt foil", "pt mesh", "ag/agcl", "calomel", "sce", "rhe", "fto glass", "ito glass", "glassy carbon", "electrode", "工作电极", "对电极", "参比电极", "光阳极", "光阴极", "阳极", "阴极", "铂丝", "铂片", "电极"],
       "ports": {"lead": ["top", "both"], "tip": ["bottom", "both"]},
       "port_words": {
@@ -42,6 +45,7 @@
       }
     },
     "receptor": {
+      "tone": "bio_mem",
       "aliases": ["membrane receptor", "cell-surface receptor", "transmembrane receptor", "nuclear receptor", "toll-like receptor", "chimeric antigen receptor", "cargo receptor", "autophagy receptor", "cytokine receptor", "growth factor receptor", "receptor", "gpcr", "rtk", "ion channel", "channel protein", "transporter", "integrin", "tlr", "tcr", "bcr", "v-atpase", "snare", "porin", "aquaporin", "受体", "膜受体", "核受体", "离子通道", "通道蛋白", "转运蛋白", "货物受体", "自噬受体", "细胞因子受体", "生长因子受体"],
       "ports": {"ligand_in": ["top", "in"], "signal_out": ["bottom", "out"]},
       "port_words": {
@@ -50,6 +54,7 @@
       }
     },
     "membrane": {
+      "tone": "separation",
       "aliases": ["proton exchange membrane", "membrane", "dialysis", "ultrafiltration", "reverse osmosis", "nanofiltration", "质子交换膜", "膜组件", "膜", "透析"],
       "ports": {"feed": ["left", "in"], "retentate": ["right", "out"], "permeate": ["bottom", "out"]},
       "port_words": {
@@ -59,6 +64,7 @@
       }
     },
     "chip": {
+      "tone": "fluid",
       "aliases": ["microfluidic chip", "microfluidic device", "microfluidic", "microchannel", "lab-on-a-chip", "lab on a chip", "organ-on-a-chip", "pdms chip", "glass chip", "droplet chip", "biochip", "microchip", "微流控芯片", "微流控", "微通道", "芯片"],
       "ports": {"feed": ["left", "in"], "side_in": ["top", "in"], "outlet": ["right", "out"]},
       "port_words": {
@@ -68,10 +74,12 @@
       }
     },
     "centrifuge": {
+      "tone": "separation",
       "aliases": ["ultracentrifuge", "centrifuge", "离心机"],
       "ports": {}
     },
     "compressor": {
+      "tone": "fluid",
       "aliases": ["compressor", "blower", "压缩机", "鼓风机"],
       "ports": {"suction": ["left", "in"], "discharge": ["right", "out"]},
       "port_words": {
@@ -80,6 +88,7 @@
       }
     },
     "light": {
+      "tone": "optics",
       "aliases": ["laser", "xenon lamp", "xe lamp", "uv lamp", "uv led", "mercury lamp", "halogen lamp", "tungsten lamp", "deuterium lamp", "arc lamp", "ir lamp", "led lamp", "light source", "solar simulator", "led", "bandpass filter", "optical filter", "optical fiber", "光源", "激光器", "激光", "紫外灯", "氙灯", "太阳光模拟器", "滤光片", "光纤"],
       "ports": {"beam_out": ["right", "out"]},
       "port_words": {
@@ -87,6 +96,7 @@
       }
     },
     "optics_lens": {
+      "tone": "optics",
       "aliases": ["optical lens", "convex lens", "concave lens", "focusing lens", "collimating lens", "objective lens", "microscope objective", "dichroic mirror", "beam splitter", "beamsplitter", "dichroic", "polarizer", "diffraction grating", "optical prism", "collimator", "lens", "mirror", "物镜", "透镜", "凸透镜", "聚焦透镜", "反射镜", "分光镜", "二向色镜", "偏振片", "光栅", "棱镜"],
       "ports": {"beam_in": ["left", "in"], "beam_out": ["right", "out"]},
       "port_words": {
@@ -95,14 +105,17 @@
       }
     },
     "power": {
+      "tone": "echem",
       "aliases": ["power supply", "high-voltage supply", "high voltage supply", "rf generator", "microwave generator", "microwave source", "plasma", "potentiostat", "galvanostat", "electrochemical workstation", "电源", "高压电源", "恒电位仪", "电化学工作站", "等离子体"],
       "ports": {}
     },
     "cylinder": {
+      "tone": "fluid",
       "aliases": ["gas cylinder", "gas bottle", "cylinder", "气瓶", "钢瓶"],
       "ports": {}
     },
     "pump": {
+      "tone": "fluid",
       "aliases": ["syringe pump", "peristaltic pump", "vacuum pump", "turbomolecular pump", "rotary pump", "scroll pump", "diffusion pump", "ion pump", "metering pump", "pump", "分子泵", "机械泵", "蠕动泵", "注射泵", "真空泵", "泵"],
       "ports": {"suction": ["left", "in"], "discharge": ["right", "out"]},
       "port_words": {
@@ -111,10 +124,12 @@
       }
     },
     "valve": {
+      "tone": "fluid",
       "aliases": ["back-pressure regulator", "three-way valve", "gate valve", "needle valve", "check valve", "solenoid valve", "butterfly valve", "relief valve", "regulator", "valve", "背压阀", "三通阀", "电磁阀", "止回阀", "针阀", "球阀", "截止阀", "减压阀", "阀"],
       "ports": {}
     },
     "exchanger": {
+      "tone": "thermal",
       "aliases": ["heat exchanger", "condenser", "cooler", "chiller", "reboiler", "rotary evaporator", "evaporator", "preheater", "冷凝器", "冷凝", "换热器", "换热", "冷却器", "再沸器", "蒸发器", "旋蒸", "预热器"],
       "ports": {"process_in": ["left", "in"], "process_out": ["right", "out"], "coolant_in": ["bottom", "in"], "coolant_out": ["top", "out"]},
       "port_words": {
@@ -125,10 +140,12 @@
       }
     },
     "furnace": {
+      "tone": "thermal",
       "aliases": ["tube furnace", "heating tape", "hot plate", "oil bath", "water bath", "furnace", "oven", "heater", "lyophilizer", "dryer", "sputter", "cvd", "ald", "加热炉", "管式炉", "马弗炉", "烘箱", "加热带", "伴热带", "加热台", "油浴", "水浴"],
       "ports": {}
     },
     "column": {
+      "tone": "separation",
       "aliases": ["distillation column", "demethanizer", "deethanizer", "depropanizer", "distillation", "fractionator", "column", "tower", "精馏塔", "蒸馏塔", "分离塔", "脱甲烷塔", "脱乙烷塔", "塔", "色谱柱"],
       "ports": {"feed": ["left", "in"], "top": ["top", "both"], "bottom": ["bottom", "both"], "reflux": ["top", "in"]},
       "port_words": {
@@ -139,6 +156,7 @@
       }
     },
     "detector": {
+      "tone": "analysis",
       "aliases": ["spectrophotometer", "spectrometer", "uv-vis", "ftir", "raman", "microscope", "fluorometer", "monochromator", "cuvette", "camera", "photodiode", "pmt", "ccd", "sem", "tem", "afm", "xrd", "xps", "xrf", "detector", "光谱仪", "光谱", "分光光度计", "显微镜", "检测器", "单色仪", "电镜", "衍射仪", "红外", "拉曼"],
       "ports": {"sample_in": ["left", "in"], "beam_in": ["left", "in"], "signal": ["right", "out"]},
       "port_words": {
@@ -148,6 +166,7 @@
       }
     },
     "analyzer": {
+      "tone": "analysis",
       "aliases": ["chromatograph", "hplc", "uplc", "gc-ms", "lc-ms", "icp-ms", "icp-oes", "gc", "nmr", "bet", "tga", "dsc", "gpc", "dls", "pcr", "qpcr", "elisa", "autosampler", "calorimeter", "viscometer", "rheometer", "analyzer", "analyser", "液相色谱", "色谱仪", "色谱", "质谱", "核磁", "热重", "分析仪"],
       "ports": {"sample_in": ["left", "in"], "signal": ["right", "out"]},
       "port_words": {
@@ -156,6 +175,7 @@
       }
     },
     "controller": {
+      "tone": "analysis",
       "aliases": ["mass flow controller", "flow controller", "mfc", "pid", "plc", "daq", "oscilloscope", "controller", "computer", "data acquisition", "质量流量控制器", "控制器", "计算机"],
       "ports": {"signal_in": ["left", "in"], "signal_out": ["right", "out"]},
       "port_words": {
@@ -164,6 +184,7 @@
       }
     },
     "sensor": {
+      "tone": "analysis",
       "aliases": ["thermoelectric couple", "thermocouple", "thermometer", "vacuum gauge", "pirani", "flow meter", "rotameter", "ph meter", "manometer", "transducer", "load cell", "sensor", "gauge", "probe", "热电偶", "温度计", "流量计", "ph计", "液位计", "真空计", "压力表", "传感器", "探头"],
       "ports": {"signal": ["right", "out"]},
       "port_words": {
@@ -171,6 +192,7 @@
       }
     },
     "filter": {
+      "tone": "separation",
       "aliases": ["syringe filter", "filter", "过滤器"],
       "ports": {"filtrate": ["bottom", "out"], "retentate": ["right", "out"]},
       "port_words": {
@@ -179,10 +201,12 @@
       }
     },
     "syringe": {
+      "tone": "fluid",
       "aliases": ["syringe", "注射器"],
       "ports": {}
     },
     "dna": {
+      "tone": "bio_prot",
       "aliases": ["dna", "cdna", "mrna", "sirna", "mirna", "shrna", "sgrna", "grna", "rna", "crispr", "gene", "chromosome", "chromatin", "genome", "double helix", "oligonucleotide", "primer", "amplicon", "plasmid", "基因", "染色体", "染色质", "基因组", "核酸", "引物", "转录本", "质粒", "脱氧核糖核酸", "核糖核酸"],
       "ports": {"promoter": ["left", "in"], "transcript": ["right", "out"]},
       "port_words": {
@@ -191,6 +215,7 @@
       }
     },
     "antibody": {
+      "tone": "bio_prot",
       "aliases": ["primary antibody", "secondary antibody", "monoclonal antibody", "polyclonal antibody", "antibody", "immunoglobulin", "nanobody", "scfv", "fab fragment", "igg", "igm", "iga", "mab", "抗体", "一抗", "二抗", "单抗", "多抗", "纳米抗体", "免疫球蛋白"],
       "ports": {"fab": ["top", "both"], "fc": ["bottom", "both"]},
       "port_words": {
@@ -199,6 +224,7 @@
       }
     },
     "small_molecule": {
+      "tone": "bio_prot",
       "aliases": ["small molecule", "cyclic amp", "inhibitor", "ligand", "agonist", "antagonist", "metabolite", "drug", "rapamycin", "bafilomycin", "chloroquine", "wortmannin", "torin", "metformin", "pi3p", "atp", "adp", "gtp", "nadh", "nadph", "小分子", "环磷酸腺苷", "抑制剂", "激动剂", "拮抗剂", "配体", "代谢物", "药物", "雷帕霉素", "巴弗洛霉素"],
       "ports": {"bind": ["right", "both"]},
       "port_words": {
@@ -206,6 +232,7 @@
       }
     },
     "kinase": {
+      "tone": "bio_prot",
       "aliases": ["protein kinase", "tyrosine kinase", "kinase", "phosphatase", "protease", "enzyme complex", "protein complex", "enzyme", "protein", "cytokine", "peptide", "transcription factor", "ubiquitin", "cas9", "gtpase", "atpase", "ligase", "transferase", "polymerase", "synthase", "reductase", "oxidase", "dehydrogenase", "hydrolase", "caspase", "chaperone", "mtorc1", "mtorc2", "ampk", "ulk1", "lkb1", "s6k1", "pi3k", "激酶", "蛋白激酶", "磷酸酶", "蛋白酶", "酶", "蛋白复合物", "蛋白质", "蛋白", "转录因子", "细胞因子"],
       "ports": {"binding": ["left", "both"], "active_site": ["right", "both"]},
       "port_words": {
@@ -214,6 +241,7 @@
       }
     },
     "vesicle": {
+      "tone": "bio_mem",
       "aliases": ["autophagosome", "autolysosome", "phagophore", "amphisome", "omegasome", "lysosome", "endosome", "exosome", "liposome", "multivesicular body", "secretory granule", "lipid droplet", "peroxisome", "vacuole", "vesicle", "囊泡", "溶酶体", "自噬体", "自噬溶酶体", "吞噬泡", "内体", "外泌体", "脂质体", "过氧化物酶体", "液泡"],
       "ports": {"cargo_in": ["left", "in"], "fuse": ["right", "both"], "surface": ["top", "both"]},
       "port_words": {
@@ -223,6 +251,7 @@
       }
     },
     "cell": {
+      "tone": "bio_mem",
       "aliases": ["biological cell", "eukaryotic cell", "prokaryotic cell", "mammalian cell", "plant cell", "t cell", "b cell", "nk cell", "t-cell", "b-cell", "nk-cell", "car-t cell", "hek293", "hek293t", "hela", "cho cell", "jurkat", "stem cell", "cancer cell", "tumor cell", "tumour cell", "host cell", "immune cell", "dendritic cell", "macrophage", "monocyte", "neutrophil", "fibroblast", "epithelial cell", "endothelial cell", "neuron", "hepatocyte", "cardiomyocyte", "bacterial cell", "yeast cell", "e. coli", "organoid", "spheroid", "cell line", "cell culture", "organelle", "mitochondria", "mitochondrion", "chloroplast", "nucleus", "ribosome", "golgi apparatus", "endoplasmic reticulum", "细胞", "t细胞", "b细胞", "nk细胞", "干细胞", "癌细胞", "肿瘤细胞", "宿主细胞", "免疫细胞", "巨噬细胞", "神经元", "类器官", "菌体", "大肠杆菌", "酵母", "细胞器", "线粒体", "叶绿体", "细胞核", "核糖体", "高尔基体", "内质网"],
       "ports": {"uptake": ["left", "in"], "secretion": ["right", "out"], "surface": ["top", "both"]},
       "port_words": {
@@ -232,10 +261,12 @@
       }
     },
     "mixer": {
+      "tone": "fluid",
       "aliases": ["mixing chamber", "mixer", "stirrer", "agitator", "sonicator", "搅拌器", "混合器", "混合室"],
       "ports": {}
     },
     "tank": {
+      "tone": "fluid",
       "aliases": ["cold trap", "exhaust trap", "liquid trap", "vapor trap", "gas trap", "solvent trap", "condensate trap", "cryostat", "dewar", "glovebox", "scrubber", "absorber", "adsorber", "cyclone", "separator", "tank", "reservoir", "drum", "冷阱", "低温恒温器", "杜瓦", "手套箱", "分离器", "储罐", "罐"],
       "ports": {"gas_out": ["top", "out"], "liquid_out": ["bottom", "out"]},
       "port_words": {
@@ -244,6 +275,7 @@
       }
     },
     "vessel": {
+      "tone": "fluid",
       "aliases": ["photoreactor", "reactor", "vessel", "flask", "autoclave", "beaker", "cell", "chamber", "saturator", "反应器", "反应釜", "光反应器", "烧瓶", "高压釜", "水饱和器", "饱和器", "容器", "腔"],
       "ports": {"feed": ["top", "in"], "drain": ["bottom", "out"], "vent": ["top", "out"], "jacket_in": ["bottom", "in"], "jacket_out": ["top", "out"]},
       "port_words": {

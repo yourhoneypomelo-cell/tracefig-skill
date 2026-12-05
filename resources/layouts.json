@@ -1,5 +1,5 @@
 {
-  "version": "0.1.6",
+  "version": "0.1.7",
   "note": "Layout templates supported by TraceFig (fig.layout and panel group.layout).",
   "templates": {
     "train": {"outer": "LR", "inner": "LR", "use": "Linear experimental apparatus and continuous process trains (zones left to right)"},

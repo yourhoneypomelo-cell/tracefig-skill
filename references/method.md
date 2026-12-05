@@ -1,6 +1,6 @@
 # TraceFig Method Specification
 
-Version 0.1.6. Structured methodology, export parameters, innovation boundaries, and shareable visual design guidelines for source-bound scientific diagrams and quantitative charts.
+Version 0.1.7. Structured methodology, export parameters, innovation boundaries, and shareable visual design guidelines for source-bound scientific diagrams and quantitative charts.
 
 ## 1. 实体抽取与一跳摘要 (Entity Extraction & Digest Intake)
 
@@ -34,11 +34,11 @@ Version 0.1.6. Structured methodology, export parameters, innovation boundaries,
 | --- | --- | --- |
 | Page presets | `single` (85 mm), `double` (180 mm, default), `slide` (254 mm), custom mm; height <= 297 mm; 4 mm margin | `styles.json`, `K2` |
 | PNG & PDF | 300 DPI (`±2 px`), unclipped, 6-char CJK test, text `>= 6.0 pt`; 1-page PDF (`±0.5 mm`), `> 1 KB`, live text | `K2`, `K3`, `I2` |
-| Font & Contrast | Ubuntu-safe Arial/Noto CJK stack; `#0f172a` (`15.3:1`) & `#334155` (`10.3:1`) AAA; dual color + dash + marker | `I4`, `K3` |
+| Font & Contrast | Ubuntu-safe Arial/Noto CJK stack; `#0f172a` (`>= 14.0:1` across all zone/compartment palettes) & `#334155` (`10.4:1`) AAA; dual color + dash + marker | `I4`, `K3` |
 
 ## 6. Innovation Boundary & Known Limits
 
-| Criterion | Freehand LLM SVG | Graphviz / Mermaid | matplotlib / TikZ | **TraceFig (v0.1.6)** |
+| Criterion | Freehand LLM SVG | Graphviz / Mermaid | matplotlib / TikZ | **TraceFig (v0.1.7)** |
 | --- | --- | --- | --- | --- |
 | Source grounding | Prone to invented values | None | None | **Ledger IR (`s`/`s2`), `B03`/`B04`/`B19`/`B20`, `plotted_equals_source`** |
 | Flow/port/step audit | None | Syntax only | None | **Blocking `CONFLICT` rules (`B09`, `B22`, `B26`, `B29`–`B31`, `K6`)** |

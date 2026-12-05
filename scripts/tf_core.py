@@ -11,7 +11,7 @@ import re
 import time
 import unicodedata
 
-VERSION = "0.1.6"
+VERSION = "0.1.7"
 MIN_TEXT_PT = 6.0          # smallest text a delivered figure may show (gating, K3)
 MAX_PAGE_HEIGHT_MM = 297.0
 
@@ -1354,10 +1354,13 @@ class Ledger(object):
     def get(self, rid):
         return self.by_id.get(str(rid)) if rid is not None else None
 
-    def find(self, rule, level, rid, msg, sentence=None):
+    def find(self, rule, level, rid, msg, sentence=None, hint=False):
         if rule == "B25" and rid and "drop" not in str(msg):
             msg = '%s; to remove this op write {"t":"drop","id":"%s"}' % (msg, rid)
-        self.findings.append({"rule": rule, "level": level, "id": rid, "msg": msg, "sentence": sentence})
+        entry = {"rule": rule, "level": level, "id": rid, "msg": msg, "sentence": sentence}
+        if hint:
+            entry["hint"] = True
+        self.findings.append(entry)
 
     def figs(self):
         return self.of_type("fig")
@@ -2041,7 +2044,7 @@ def run_rules(ledger, units):
                     if cited:
                         better = next((u["id"] for u in sentences if mentions(names, norm(u["text"]), sentence_raw=u["text"])), None)
                         ledger.find("B03", "WARN", record["id"], "the cited unit does not use the words of %r%s; cite the unit that "
-                                    "does, or put the source's own words in alias" % (record.get("label"), " (%s does)" % better if better else ""))
+                                    "does, or put the source's own words in alias" % (record.get("label"), " (%s does)" % better if better else ""), hint=True)
                 elif has_cjk(record.get("label", "")) and not has_cjk(corpus_norm[:20000]) and not record.get("alias"):
                     untranslated += 1
                     translated_ids.add(record["id"])
@@ -2051,7 +2054,7 @@ def run_rules(ledger, units):
 
     if untranslated:
         ledger.find("B03", "WARN", None, "%d labels are translations: add alias with the source's own term so their edges and values "
-                    "can be checked too (one spec file of node records with alias is enough)" % untranslated)
+                    "can be checked too (one spec file of node records with alias is enough)" % untranslated, hint=True)
 
     # B04 numbers of params (chart figures with derived/supported stats are allowed cleanly)
     figs_init = ledger.figs()
@@ -2128,10 +2131,10 @@ def run_rules(ledger, units):
         if has_a != has_b:
             ledger.find("B21", "WARN", edge["id"], "relation_weakly_supported: the cited text names only %s; add s2 with a unit "
                         "that names %s, or give the edge ev supported and a why" % (
-                            (a.get("label") if has_a else b.get("label")), (b.get("label") if has_a else a.get("label"))), cited[0]["text"])
+                            (a.get("label") if has_a else b.get("label")), (b.get("label") if has_a else a.get("label"))), cited[0]["text"], hint=True)
         elif not has_a and not has_b:
             ledger.find("B21", "WARN", edge["id"], "relation_weakly_supported: the cited text names neither %s nor %s; cite the "
-                        "units that name them (s, s2)" % (a.get("label"), b.get("label")), cited[0]["text"])
+                        "units that name them (s, s2)" % (a.get("label"), b.get("label")), cited[0]["text"], hint=True)
         elif edge["id"] not in done:
             for unit in cited:
                 verdict = direction_verdict(norm(unit["text"]), a_names, b_names)
@@ -2212,7 +2215,7 @@ def run_rules(ledger, units):
         value_numbers = numbers_in(str(record.get("v", "")))
         holding = [u for u in expand_to_sentences(cited, units, by_parent) if value_numbers and value_numbers & numbers_in(u["text"])]
         if value_numbers and not holding:
-            ledger.find("B20", "WARN", record["id"], "binding_unverified: the cited unit does not contain the value %s" % record.get("v"), cited[0]["text"])
+            ledger.find("B20", "WARN", record["id"], "binding_unverified: the cited unit does not contain the value %s" % record.get("v"), cited[0]["text"], hint=True)
             continue
         owner_names = names_of(owner)
         ok = False

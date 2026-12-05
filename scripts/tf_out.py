@@ -1189,14 +1189,17 @@ def markdown_of(title, value):
     return "\n".join(lines).rstrip() + "\n"
 
 
-TRACKED = ("label", "a", "b", "kind", "k", "v", "u", "group", "n", "text", "of", "tag", "count", "sym")
+TRACKED = ("label", "a", "b", "kind", "k", "v", "u", "group", "n", "text", "of", "tag", "count", "sym",
+           "title", "chart_type", "x", "y", "y2", "err", "series_labels", "notes")
 
 
 def snapshot(ledger):
     """What a later build is compared with: the drawn records and the fields a reader can see."""
     out = {}
     for record in ledger.records:
-        if record["t"] in ("group", "node", "edge", "param", "note", "rel", "dim") and not record.get("_skip"):
+        if record.get("_skip"):
+            continue
+        if record["t"] in ("group", "node", "edge", "param", "note", "rel", "dim") or (record["t"] == "fig" and str(record.get("kind", "")).lower() == "chart"):
             out[record["id"]] = dict((k, record.get(k)) for k in ("t",) + TRACKED if record.get(k) not in (None, ""))
     return out
 
@@ -1308,8 +1311,9 @@ _UNCERTAINTY_ORDER = {
     "needs_confirmation": 5,
 }
 _CLI_HINT_PATTERNS = (
-    "add s2", "in alias", "as alias", "one spec file", "new spec file", "ack with",
-    "write {\"t\"", "help ", "cite the ", "put the source", "give it kind",
+    "add s2", "add alias", "in alias", "as alias", "one spec file", "new spec file", "ack with",
+    "write {\"t\"", "help ", "cite the ", "put the source", "use the source", "or mark it ev",
+    "or give the edge ev", "give it kind", "so their edges and values",
     "check the kind", "renumber the steps", "move the value", "remove count",
     "connect it with", "add sequence edges", "correct the port", "or a side (",
     "run build", "choose another id", "give this ", "so check the ports",
@@ -1331,10 +1335,9 @@ def neutralize_finding_msg(finding):
             continue
         kept.append(part)
     text = "; ".join(kept) if kept else parts[0]
-    text = re.sub(r"\s*\((?:or )?add s2[^)]*\)", "", text, flags=re.IGNORECASE)
-    text = re.sub(r"\s*\(or ack[^)]*\)", "", text, flags=re.IGNORECASE)
-    text = re.sub(r"\s*\(with its stop condition[^)]*\)", "", text, flags=re.IGNORECASE)
-    return text.strip(" ;,")
+    text = re.sub(r":\s*(?:add alias|use the source|cite the|put the source)[^;]*", "", text, flags=re.IGNORECASE)
+    text = re.sub(r"\s*\((?:or )?(?:add s2|ack|with its stop condition|one spec file)[^)]*\)", "", text, flags=re.IGNORECASE)
+    return text.strip(" ;,:")
 
 
 def short(text, width=240):
@@ -1442,14 +1445,30 @@ def _inspect_svg_inventory(figure):
             dash = attrs.get("stroke-dasharray") or ""
             is_dashed = (bool(dash) and dash.strip().lower() != "none") or ("stroke-dasharray:" in st and "stroke-dasharray:none" not in st.replace(" ", ""))
             style_styles.add("dashed_connector" if is_dashed else "solid_connector")
-    # Also parse hex fills from <style> classes used on text elements
+    # Also parse hex fills from <style> classes actually used on <text>/<tspan> elements (skip box/background fills)
+    text_classes = set()
+    for el in elements:
+        if el["tag"] in ("text", "tspan") and not _hidden_el(el):
+            for cls in str((el.get("attrs") or {}).get("class") or "").split():
+                if cls:
+                    text_classes.add(cls)
     try:
         css_text = raw.decode("utf-8", "replace")
         for sm in re.finditer(r"<style\b[^>]*>(.*?)</style>", css_text, flags=re.S | re.IGNORECASE):
-            for fm in re.finditer(r"(?:^|;|\{)\s*fill\s*:\s*(#[0-9a-fA-F]{6})\b", sm.group(1)):
-                col = fm.group(1).lower()
-                if col != "#ffffff" and col not in inv["text_fills"]:
-                    inv["text_fills"].append(col)
+            for rm in re.finditer(r"([^{}]+)\{([^{}]+)\}", sm.group(1)):
+                sel, body = rm.group(1).strip(), rm.group(2)
+                sels = [s.strip() for s in sel.split(",") if s.strip()]
+                is_text_rule = any(
+                    re.search(r"\b(?:text|tspan)\b", s, re.IGNORECASE)
+                    or any(re.search(r"\." + re.escape(c) + r"(?![A-Za-z0-9_-])", s) for c in text_classes)
+                    for s in sels
+                )
+                if not is_text_rule:
+                    continue
+                for fm in re.finditer(r"(?:^|;)\s*fill\s*:\s*(#[0-9a-fA-F]{6})\b", body):
+                    col = fm.group(1).lower()
+                    if col != "#ffffff" and col not in inv["text_fills"]:
+                        inv["text_fills"].append(col)
     except Exception:
         pass
     inv["group_members"] = [{"label": gid, "members": group_texts.get(gid, [])[:12]}
@@ -1832,16 +1851,110 @@ def live_self_check():
     return caught
 
 
+_HEX_COLOR_RE = re.compile(r"^#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{3})$")
+
+
+def _norm_hex(val):
+    if not isinstance(val, str):
+        return None
+    s = val.strip()
+    if not _HEX_COLOR_RE.match(s):
+        return None
+    if len(s) == 4:
+        return "#" + "".join(c * 2 for c in s[1:]).lower()
+    return s.lower()
+
+
 def wcag_contrast(hex_fg, hex_bg):
     def lum(h):
-        h = str(h).lstrip("#")
+        h = str(h).lstrip("#").strip()
+        if len(h) == 3:
+            h = "".join(c * 2 for c in h)
         if len(h) != 6:
             return 0.5
-        rgb = [int(h[i:i + 2], 16) / 255.0 for i in (0, 2, 4)]
+        try:
+            rgb = [int(h[i:i + 2], 16) / 255.0 for i in (0, 2, 4)]
+        except ValueError:
+            return 0.5
         lin = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in rgb]
         return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
     l1, l2 = sorted((lum(hex_fg), lum(hex_bg)), reverse=True)
     return round((l1 + 0.05) / (l2 + 0.05), 1)
+
+
+def _collect_palette_surfaces(obj, prefix):
+    """Extract [(surface_name, hex_color), ...] for every fill/header color in palette dicts or lists."""
+    out = []
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            kl = str(k).lower()
+            if kl in ("fill", "header", "header_fill", "header_bg"):
+                hx = _norm_hex(v)
+                if hx:
+                    out.append(("%s.%s" % (prefix, k), hx))
+                elif isinstance(v, (dict, list)):
+                    out.extend(_collect_palette_surfaces(v, "%s.%s" % (prefix, k)))
+            elif isinstance(v, (dict, list)):
+                out.extend(_collect_palette_surfaces(v, "%s.%s" % (prefix, k)))
+    elif isinstance(obj, list):
+        for idx, item in enumerate(obj):
+            if isinstance(item, dict):
+                tag = str(item.get("name") or item.get("id") or idx)
+                out.extend(_collect_palette_surfaces(item, "%s[%s]" % (prefix, tag)))
+            elif isinstance(item, list):
+                out.extend(_collect_palette_surfaces(item, "%s[%d]" % (prefix, idx)))
+    return out
+
+
+def audit_palette_contrast(style=None):
+    """Audit WCAG 2.1 contrast of primary text (#0f172a) against white, base group/header, and every
+    fill/header in group_palettes and compartment_palettes (>= 14.0:1), plus secondary text (#334155)
+    against #ffffff (>= 10.0:1)."""
+    st = style if isinstance(style, dict) else {}
+    primary = _norm_hex(st.get("text")) or "#0f172a"
+    secondary = _norm_hex(st.get("param_text")) or "#334155"
+    node_d = st.get("node") if isinstance(st.get("node"), dict) else {}
+    grp_d = st.get("group") if isinstance(st.get("group"), dict) else {}
+    node_bg = _norm_hex(node_d.get("fill")) or "#ffffff"
+    grp_bg = _norm_hex(grp_d.get("fill")) or "#f8fafc"
+    hdr_bg = _norm_hex(grp_d.get("header") or grp_d.get("header_fill") or grp_d.get("header_bg")) or "#e8eef7"
+    c_n = wcag_contrast(primary, node_bg)
+    c_g = wcag_contrast(primary, grp_bg)
+    c_h = wcag_contrast(primary, hdr_bg)
+    c_p = wcag_contrast(secondary, "#ffffff")
+    surfaces = []
+    for key, pfx in (("group_palettes", "group"), ("compartment_palettes", "compartment")):
+        val = st.get(key)
+        if val:
+            surfaces.extend(_collect_palette_surfaces(val, pfx))
+    pal_ratios = [(name, hx, wcag_contrast(primary, hx)) for name, hx in surfaces]
+    failures = []
+    for label, hx, ratio in (("node", node_bg, c_n), ("group", grp_bg, c_g), ("header", hdr_bg, c_h)):
+        if ratio < 14.0:
+            failures.append("%s(%s)=%.1f:1" % (label, hx, ratio))
+    for name, hx, ratio in pal_ratios:
+        if ratio < 14.0:
+            failures.append("%s(%s)=%.1f:1" % (name, hx, ratio))
+    if c_p < 10.0:
+        failures.append("secondary(%s on #ffffff)=%.1f:1" % (secondary, c_p))
+    if pal_ratios:
+        min_pal = min(r for _, _, r in pal_ratios)
+        pal_desc = "palettes min %.1f:1 (%d surfaces, >=14:1)" % (min_pal, len(pal_ratios))
+    else:
+        min_pal = min(c_g, c_h)
+        pal_desc = "palettes min %.1f:1 (default, >=14:1)" % min_pal
+    suffix = ("; fail: " + ", ".join(failures[:5])) if failures else " (AAA)"
+    detail = "text %s on white %.1f:1, group %.1f:1, header %.1f:1, %s, secondary %s %.1f:1 (>=10:1)%s" % (
+        primary, c_n, c_g, c_h, pal_desc, secondary, c_p, suffix)
+    return {
+        "ok": not failures,
+        "min_palette": min_pal,
+        "min_surface": min([c_n, c_g, c_h] + [r for _, _, r in pal_ratios]),
+        "secondary": c_p,
+        "palette_count": len(pal_ratios),
+        "failures": failures,
+        "detail": short(detail, 260),
+    }
 
 
 _RESULT_TOP_ORDER = tuple("schema_version case_id status status_meaning summary reviewer_summary deliverables compliance_checks exceptions plotted_equals_source editable_source_path export_artifact_paths editable_source export_artifact before_after exception_scan sources uncertainty change_records decisions human_confirmation rework_record build_history runtime files unfilled_contract_fields".split())
@@ -1879,8 +1992,12 @@ def render_figure_review(case_id, status, rsum, outline, figures, gate_all, i13_
         if dm and ("plotted_equals_source" in dm or f.get("plotted_equals_source") is not None):
             lines.append("  - Chart `%s`: `plotted_equals_source=%s`" % (dm.get("source_file") or f.get("data_file") or f.get("data"), dm.get("plotted_equals_source", f.get("plotted_equals_source"))))
     ents, rels = outline.get("entities") or [], outline.get("relations") or []
-    if ents: lines.append("- **Entities (%d)**: %s" % (len(ents), ", ".join(str(x) for x in ents[:20])))
-    if rels: lines.append("- **Relations (%d)**: %s" % (len(rels), "; ".join(str(x) for x in rels[:15])))
+    if ents:
+        e_more = (", ... (+%d more)" % (len(ents) - 20)) if len(ents) > 20 else ""
+        lines.append("- **Entities (%d)**: %s%s" % (len(ents), ", ".join(str(x) for x in ents[:20]), e_more))
+    if rels:
+        r_more = ("; ... (+%d more)" % (len(rels) - 15)) if len(rels) > 15 else ""
+        lines.append("- **Relations (%d)**: %s%s" % (len(rels), "; ".join(str(x) for x in rels[:15]), r_more))
     if outline.get("legend"): lines.append("- **Legend**: %s" % ", ".join(str(x) for x in outline["legend"]))
     lines += ["", "## 2. Gating Checks (`K1`-`K6`)", "", "| Check | Name | Result | Detail |", "| --- | --- | --- | --- |"]
     for c in list(gate_all) + ([i13_check] if i13_check else []):
@@ -1907,10 +2024,15 @@ def build_result(paths, state, units, ledger, figures, fig_checks, published, no
     contract = state.get("contract", [])
     words = state.get("status_words", [])
     out_dir = getattr(paths, "out", None) if paths is not None else None
-    exceptions = []
+    exceptions, seen_exc = [], set()
 
     def add_exception(kind, detail, location=None, action=None):
-        exceptions.append({"type": kind, "detail": short(detail, 220), "location": location, "action": action})
+        cd = short(detail, 220)
+        key = (str(kind or ""), cd, str(location or ""))
+        if key in seen_exc:
+            return
+        seen_exc.add(key)
+        exceptions.append({"type": kind, "detail": cd, "location": location, "action": action})
 
     for problem in state.get("problems", []):
         add_exception("input_unreadable", problem, None, "file skipped; remaining inputs were used")
@@ -1918,6 +2040,12 @@ def build_result(paths, state, units, ledger, figures, fig_checks, published, no
         add_exception(ISSUE_TYPES.get(str(issue.get("type", "")).lower(), "undecidable"), issue.get("detail"),
                       ",".join(map(str, tf_core.as_list(issue.get("s")))) or None,
                       issue.get("action") or "left open, not drawn as fact")
+    for figure in figures:
+        for ce in (figure.get("chart_exceptions") or []):
+            if isinstance(ce, dict) and ce.get("detail"):
+                add_exception(ce.get("type") or "missing_data", ce.get("detail"),
+                              ce.get("location") or figure.get("name"),
+                              ce.get("action") or "left as visual gap (not imputed)")
     conflicts = tf_core.conflicts_open(ledger)
     for finding in conflicts:
         add_exception("conflicting_information", "%s: %s" % (finding["id"], neutralize_finding_msg(finding)),
@@ -2043,8 +2171,22 @@ def build_result(paths, state, units, ledger, figures, fig_checks, published, no
         fnodes = set(n["id"] for n in nodes if (n.get("fig") or first_fig) == fig_id)
         return set(e.get("kind", "sequence") for e in edges if e.get("a") in fnodes and e.get("b") in fnodes and e.get("fig") in (None, fig_id))
 
+    chart_legend = []
+    for cf in chart_figs:
+        dm = cf.get("data_mapping") if isinstance(cf.get("data_mapping"), dict) else {}
+        snames = [str(s.get("name") or s.get("column")) for s in (dm.get("series") or ()) if isinstance(s, dict) and (s.get("name") or s.get("column"))]
+        if len(snames) >= 2:
+            for sn in snames:
+                if sn not in chart_legend:
+                    chart_legend.append(sn)
+    if chart_legend and not legend:
+        legend = list(chart_legend)
     if not engine_figs:
-        i3_check = check("I3", "legend equals the encodings in use", "not_run", "not an engine figure; supplied/chart/hand styling preserved")
+        if chart_legend:
+            i3_check = check("I3", "legend equals the encodings in use", "pass",
+                             short("chart series legend: %s" % ", ".join(chart_legend), 240))
+        else:
+            i3_check = check("I3", "legend equals the encodings in use", "not_run", "not an engine figure; supplied/chart/hand styling preserved")
     else:
         i3_miss = ["%s missing %s" % (ef["name"], ", ".join(sorted(_fig_edge_kinds(ef["fig"]) - set(ef.get("legend", [])))))
                    for ef in engine_figs if _fig_edge_kinds(ef["fig"]) - set(ef.get("legend", []))]
@@ -2054,10 +2196,13 @@ def build_result(paths, state, units, ledger, figures, fig_checks, published, no
 
     # I4: WCAG 2.1 text contrast
     if engine_figs or chart_figs:
-        c_n, c_g = wcag_contrast("#0f172a", "#ffffff"), wcag_contrast("#0f172a", "#f8fafc")
-        c_h, c_p = wcag_contrast("#0f172a", "#e8eef7"), wcag_contrast("#334155", "#ffffff")
-        i4_check = check("I4", "text contrast (WCAG 2.1)", "pass" if min(c_n, c_g, c_h, c_p) >= 7.0 else "warn",
-                         "text #0f172a on white %.1f:1, group %.1f:1, header %.1f:1, secondary #334155 %.1f:1 (AAA >= 7:1)" % (c_n, c_g, c_h, c_p))
+        try:
+            import tf_draw
+            style_obj = tf_draw.style_of(paths or tf_core.Paths())
+        except Exception:
+            style_obj = tf_core.resource(paths or tf_core.Paths(), "styles.json", {}) or {}
+        i4_audit = audit_palette_contrast(style_obj)
+        i4_check = check("I4", "text contrast (WCAG 2.1)", "pass" if i4_audit["ok"] else "fail", i4_audit["detail"])
     elif figures:
         obs_ratios = [wcag_contrast(c, "#ffffff") for c in set(inv_fills) if c != "#ffffff"]
         i4_check = check("I4", "text contrast (WCAG 2.1)", "not_run",
@@ -2137,7 +2282,8 @@ def build_result(paths, state, units, ledger, figures, fig_checks, published, no
     spatial_ids = ([r["id"] for r in groups + rels] if not use_inv else (inv_groups + [l[0] for l in inv_lines]))[:30]
     enc_kinds = kinds_used if not use_inv else (inv_line_styles or (["preserved_svg_styles"] if (inv_texts or inv_shapes) else []))
     if chart_figs and not enc_kinds: enc_kinds = sorted(set(str((f.get("data_mapping") or {}).get("chart_type") or "chart") for f in chart_figs))
-    val_count = len(params) if params else (total_chart_points if chart_figs else len(inv_values))
+    inline_node_vals = sum(len(tf_core.quantities_in(((n.get("label") or "") + " " + (n.get("tag") or "")).replace(u"\u00b5", u"\u03bc"))) for n in nodes) if (nodes and not params) else 0
+    val_count = len(params) if params else (total_chart_points if chart_figs else (inline_node_vals or len(inv_values)))
     label_count = sum(len(f.get("labels", [])) for f in figures) or len(inv_texts)
     six_present = [k for k, ok in (("entities", ent_count > 0), ("spatial", (grp_count + len(rels) + conn_count) > 0 or bool(chart_figs)),
                                    ("encoding", bool(enc_kinds) or val_count > 0 or bool(all_patch_changes)),

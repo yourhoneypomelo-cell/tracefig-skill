@@ -1,6 +1,6 @@
 # TraceFig record reference
 
-Version 0.1.6. Printed one section at a time by `tracefig.py help TOPIC`.
+Version 0.1.7. Printed one section at a time by `tracefig.py help TOPIC`.
 
 ## records
 
@@ -22,6 +22,7 @@ One JSON object per line in `/app/work/tracefig/spec/NN-name.json` (`<= 25 recor
 
 Used ONLY when numeric `.csv`/`.tsv`/`.xlsx` data exists in `/input` AND the task/workorder requests a quantitative chart:
 - `{"t":"fig","id":"F1","name":"yield","kind":"chart","chart_type":"bar","data":"artifacts/data.csv","x":"Sample","y":"Yield","err":"SD","title":"...","xlabel":"...","ylabel":"...","s":"data:data#header"}`
+- Multi-series on shared y-axis: `"y":["col1","col2"]`, `"err":["sd1","sd2"]`, `"series_labels":["WT-Lac","Eng-Dual"]` (use publication labels, never raw CSV column headers!).
 - `chart_type`: `bar`, `barh`, `grouped_bar`, `stacked_bar`, `line`, `scatter`, `box`, `heatmap`. Optional: `sheet`, `group_by`, `y2`, `y2_err`, `y2label`, `log_x`, `log_y`, `xlim`, `ylim`, `xticks`, `show_values`, `fit` (`linear`), `ref_lines`, `notes`.
 - All plotted numbers come verbatim from the source table (`plotted_equals_source`). Missing/`N/R` cells remain gaps (logged as `missing_data` exceptions, never imputed). Runs matplotlib with automatic pure-stdlib SVG fallback (`TRACEFIG_NO_MPL=1`).
 
@@ -55,13 +56,14 @@ Used ONLY when numeric `.csv`/`.tsv`/`.xlsx` data exists in `/input` AND the tas
 - `show --pdf-page FILE N` renders PDF page `N` to PNG; `show --svg FILE [ID|arrows|all|idx:N|OFFSET]` inspects supplied SVG elements (printing `idx:N` for un-ID'd elements) & arrows.
 - Standalone export: `python3 scripts/tf_out.py export IN.svg --out-dir DIR [--dpi 300]`.
 - Revisions of generated figures: same `id` + `why_change` in a new spec file -> `build` keeps `versions/`, `change_records`, and scoped `*-before-after.png`. `undo [N]` restores last complete spec.
-- In-place supplied-SVG edits (`svgop`, compare-and-swap, atomic, untouched bytes preserved; ALWAYS give each op a unique `"op_id"` such as `"X1"` so later fixes replace it instead of duplicating):
+- In-place supplied-SVG edits (`svgop`, compare-and-swap, atomic, untouched bytes preserved; ALWAYS use `"do"` and a unique `"op_id"` such as `"X1"` so later fixes replace it instead of duplicating):
+  - Example: `{"t":"svgop","op_id":"X5","file":"artifacts/start.svg","do":"rewire","target":"sig-line","to_box":"daq-box","to_port":"left","why":"wo:/edits/4"}`
   - Selectors: `"target"` by `id`, `idx:N` (from `show --svg`), `path:svg/g#layer/tag[i]`, or `"text"` with `"occurrence": 1|2` or `"near_id": "v1-box"` when duplicate text exists. Always pass `"file"`, `"why"`, and `"old"` (for `set_text`/`set_attr`).
   - `set_text`: literal Unicode (`°`, `μ`, `×`), never `&#176;`; target specific leaf `<tspan>` or `idx:N`.
   - `set_attr`: `attr`/`to` or `attrs:{...}` (patches inline CSS `style` cleanly; reverse marker arrows in one op via `attrs:{"marker-start":"none","marker-end":"url(#arrow)"}`).
   - `set_style`: `styles:{"stroke":"#...","stroke-dasharray":"4 3"}` (+ `"important":true` to override CSS `!important` rules).
   - `reverse_arrow`: reverses ANY arrow in one op—works on `orient="auto"` Bezier curves, fixed-orient markers, and manual `<polygon>`/`<polyline>` arrowheads (target the line or arrowhead by `id` or `idx:N`).
-  - `rewire`: reconnects a line endpoint to another box edge (`to_target:"daq-box"`, `to_port:"left"` or `from_target`/`from_port`, optional `to_xy:[x,y]`) and automatically records `endpoint_proof` in `change_records`.
+  - `rewire`: reconnects a line endpoint to another box edge (`to_box`/`to_target` + `to_port:"left"` or `from_box`/`from_target` + `from_port`, optional `to_xy:[x,y]`) and automatically records `endpoint_proof` in `change_records`.
   - `move` (`dx`/`dy`), `delete`, `insert` (`svg`+`into`/`after`), `resize_canvas`. Output name via `{"t":"fig","id":"F1","name":"out","edit":"artifacts/start.svg"}`.
 
 ## modes

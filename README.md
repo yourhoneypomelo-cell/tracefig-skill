@@ -1,6 +1,6 @@
 # TraceFig
 
-Version 0.1.6. A source-bound scientific figure compiler packaged as an Agent Skill for the DeepSeek Harness. Compiles experimental apparatus diagrams, process/material flows, technical routes, biological mechanisms/pathways, quantitative data charts, and byte-preserving SVG edits into verified vector SVG, PDF, 300 DPI PNG, `figure_review.md`, and `< 25 KB` `result.json`.
+Version 0.1.7. A source-bound scientific figure compiler packaged as an Agent Skill for the DeepSeek Harness. Compiles experimental apparatus diagrams, process/material flows, technical routes, biological mechanisms/pathways, quantitative data charts, and byte-preserving SVG edits into verified vector SVG, PDF, 300 DPI PNG, `figure_review.md`, and `< 25 KB` `result.json`.
 
 ## Workflow
 
@@ -43,6 +43,7 @@ python3 /skills/weekly-skill/scripts/tf_out.py export IN.svg --out-dir DIR [--dp
   - `generate` (default): apparatus, process/material flows, technical routes, and biological mechanisms/pathways (`activate`/`inhibit`/`catalyze`/`bind` SBGN arrows + 32 MuPDF-safe `<path>` icons loaded from `resources/symbols.json` + 6 layout templates from `resources/layouts.json`).
   - `edit-svg`: atomic compare-and-swap `svgop` patching with inline CSS `style` support and `K1` untouched-byte proof.
   - `chart`: verbatim CSV/TSV/XLSX plotting (`tf_chart.py`, matplotlib with pure-stdlib SVG fallback under `TRACEFIG_NO_MPL=1`), keeping `N/R` cells as gaps (never imputed) and verifying `plotted_equals_source`.
+- **Visual craft (v0.1.7)**: 32 multi-tone cutaway icons (zero `<polygon>` / elliptical arcs) with inset icon wells, Nature/Science/Chem WCAG AAA (`>= 14:1`) zone & bio compartment palettes (organelle double membranes), card top accent stripes, and rounded legend bands.
 - **Outputs in `/app/output`**: layered `<name>.svg` (Inkscape layers, live `<text>`, `<desc>`/`data-src` citations), 1-page vector `<name>.pdf`, 300 DPI `<name>.png`, preserved `versions/`, scoped `*-before-after.png`, standalone `figure_review.md`, full `content_map.json` when spilled, and judge-first `<= 25 KB` `result.json` written last.
 - **Libraries & docs**: `resources/symbols.json` (32 icons), `resources/layouts.json` (6 templates), `resources/styles.json` (WCAG AA/AAA CVD-safe palette), `resources/lexicon.json`, `references/method.md`, `references/spec.md`, `references/rubric-map.md`, `references/failure-catalog.md`, `examples/README.md`, `CHANGELOG.md`, `GITHUB_URL.txt`.
 

@@ -13,8 +13,37 @@ import tf_core
 PX_PER_MM = 96.0 / 25.4
 PX_PER_PT = 96.0 / 72.0
 
+_ICON_PALETTES = {
+    "thermal": ["#fef3c7", "#fed7aa", "#c2410c"],
+    "fluid": ["#e0f2fe", "#bae6fd", "#0369a1"],
+    "separation": ["#e0f0ed", "#99f6e4", "#0f766e"],
+    "echem": ["#e0f2fe", "#fde68a", "#1e4b7a"],
+    "optics": ["#ecfeff", "#bae6fd", "#0284c7"],
+    "analysis": ["#ede9fe", "#ddd6fe", "#43389b"],
+    "bio_mem": ["#dcfce7", "#bbf7d0", "#166534"],
+    "bio_prot": ["#f3e8ff", "#ddd6fe", "#6d28d9"],
+}
+
+_GROUP_PALETTES = {
+    "feed": {"fill": "#f4f8fb", "header": "#e4eef7", "bar": "#1e4b7a", "border": "#b6cbe0"},
+    "reaction": {"fill": "#fbf8f3", "header": "#f4eadb", "bar": "#9a4a12", "border": "#decbb0"},
+    "separation": {"fill": "#f3f9f8", "header": "#e0f0ed", "bar": "#0f6b63", "border": "#b2d3cd"},
+    "analysis": {"fill": "#f6f5fb", "header": "#e9e6f6", "bar": "#43389b", "border": "#c5c0de"},
+    "characterization": {"fill": "#f3f6fc", "header": "#e3ebfa", "bar": "#1e40af", "border": "#b6c8ed"},
+    "waste": {"fill": "#f8f6f5", "header": "#ede6e3", "bar": "#6d3221", "border": "#cfbfba"},
+}
+
+_COMPARTMENT_PALETTES = {
+    "plasma_membrane": {"fill": "#f2f9f8", "header": "#def0ee", "bar": "#0f766e", "border": "#99d5ce", "membrane": "double_dashed"},
+    "cytoplasm": {"fill": "#fafaf7", "header": "#f0efe7", "bar": "#475569", "border": "#cbd5e1", "membrane": "dashed"},
+    "lysosome": {"fill": "#fdf6f2", "header": "#f7e6dc", "bar": "#b45309", "border": "#e6c2ad", "membrane": "dashed"},
+    "autophagosome": {"fill": "#f3f9f4", "header": "#e1f2e4", "bar": "#166534", "border": "#a7d7b4", "membrane": "double"},
+    "nucleus": {"fill": "#f5f4fc", "header": "#e8e5f8", "bar": "#5b21b6", "border": "#c4b8eb", "membrane": "double"},
+    "mitochondria": {"fill": "#fdf4f5", "header": "#f8e3e6", "bar": "#9f1239", "border": "#e5b4bc", "membrane": "double"},
+}
+
 DEFAULT_STYLE = {
-    "version": "0.1.6",
+    "version": "0.1.7",
     "pages": {"single": 85, "double": 180, "slide": 254},
     "max_height_mm": 240,
     "margin_mm": 4,
@@ -44,6 +73,9 @@ DEFAULT_STYLE = {
                   "sequence": u"\u987a\u5e8f", "dependency": u"\u4f9d\u8d56", "recycle": u"\u5faa\u73af",
                   "waste": u"\u5e9f\u6599/\u6392\u51fa", "activate": u"\u6fc0\u6d3b", "inhibit": u"\u6291\u5236",
                   "catalyze": u"\u50ac\u5316", "bind": u"\u7ed3\u5408", "assumed": u"\u5047\u5b9a\uff0c\u5f85\u786e\u8ba4"},
+    "icon_palettes": dict((k, list(v)) for k, v in _ICON_PALETTES.items()),
+    "group_palettes": dict((k, dict(v)) for k, v in _GROUP_PALETTES.items()),
+    "compartment_palettes": dict((k, dict(v)) for k, v in _COMPARTMENT_PALETTES.items()),
 }
 
 GAP_LAYER = 44.0
@@ -136,11 +168,113 @@ def icon_for(node, apparatus):
     return _match_icon_text(text)
 
 
-def icon_svg(kind, x, y, size, stroke, width=1.0):
-    """A pictogram in a size x size box at (x, y) on the 0..20 grid: plain primitives only, zero <polygon>
-    (PyMuPDF omits the closing stroke segment on stroked <polygon>, so every closed shape uses <path ... Z/>)
-    and zero SVG elliptical 'A' arcs (cubic C / quadratic Q Beziers only)."""
+_DEFAULT_SYMBOL_TONES = {
+    "furnace": "thermal", "exchanger": "thermal",
+    "vessel": "fluid", "tank": "fluid", "cylinder": "fluid", "pump": "fluid",
+    "compressor": "fluid", "valve": "fluid", "mixer": "fluid", "syringe": "fluid", "chip": "fluid",
+    "column": "separation", "membrane": "separation", "filter": "separation", "centrifuge": "separation",
+    "echem": "echem", "electrode": "echem", "power": "echem",
+    "light": "optics", "optics_lens": "optics",
+    "analyzer": "analysis", "detector": "analysis", "controller": "analysis", "sensor": "analysis",
+    "bioreactor": "bio_mem", "cell": "bio_mem", "vesicle": "bio_mem", "receptor": "bio_mem",
+    "kinase": "bio_prot", "antibody": "bio_prot", "dna": "bio_prot", "small_molecule": "bio_prot",
+}
+_SYMBOL_TONES = None
+
+
+def _load_symbol_tones():
+    global _SYMBOL_TONES
+    if _SYMBOL_TONES is not None:
+        return _SYMBOL_TONES
+    tones = dict(_DEFAULT_SYMBOL_TONES)
+    res_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "resources", "symbols.json")
+    data = tf_core.load_json(res_path, {}) or {}
+    syms = data.get("symbols") if isinstance(data, dict) else None
+    if isinstance(syms, dict):
+        for sname, spec in syms.items():
+            if isinstance(spec, dict) and spec.get("tone"):
+                tones[str(sname).strip().lower()] = str(spec["tone"]).strip().lower()
+    _SYMBOL_TONES = tones
+    return _SYMBOL_TONES
+
+
+def _icon_palette(kind, style=None):
+    tone = _load_symbol_tones().get(str(kind or "").strip().lower(), "fluid")
+    pals = (style.get("icon_palettes") if isinstance(style, dict) else None) or _ICON_PALETTES
+    pal = pals.get(tone) or _ICON_PALETTES.get(tone) or _ICON_PALETTES["fluid"]
+    return (pal[0], pal[1], pal[2]) if isinstance(pal, (list, tuple)) and len(pal) >= 3 else tuple(_ICON_PALETTES["fluid"])
+
+
+_COMPARTMENT_RULES = tuple((k, re.compile(pat)) for k, pat in (
+    ("plasma_membrane", r"(?:\b(?:plasma|cell)\s+membrane\b|质膜|细胞膜)"),
+    ("autophagosome", r"(?:\b(?:autophagosome|autolysosome|phagophore)\w*\b|自噬体|自噬溶酶体|吞噬泡)"),
+    ("lysosome", r"(?:\blysosom\w*\b|溶酶体)"),
+    ("mitochondria", r"(?:\bmitochondri\w*\b|线粒体)"),
+    ("nucleus", r"(?:\bnucle(?:us|ar)\b|细胞核|核内)"),
+    ("cytoplasm", r"(?:\b(?:cytoplasm\w*|cytosol\w*)\b|胞质|细胞质)"),
+))
+
+_ZONE_RULES = tuple((k, re.compile(pat)) for k, pat in (
+    ("characterization", r"(?:\b(?:characteriz\w*|confocal|imaging|xrd|sem|tem|afm|xps|microscop\w*)\b|表征|成像|电镜)"),
+    ("separation", r"(?:\b(?:separat\w*|condens\w*|heat\s+recovery|scrubber\w*|demethaniz\w*|deethaniz\w*|depropaniz\w*|distill\w*|purif\w*|filtrat\w*|centrifug\w*)\b|分离|精馏|冷凝|提纯|萃取|吸收)"),
+    ("analysis", r"(?:\b(?:analy\w*|(?:rt-?q?|q|dd)?pcr|western|assay\w*|statist\w*|chromatograph\w*|spectrom\w*|hplc|gc-?ms|lc-?ms|elisa)\b|分析|检测|取样|统计)"),
+    ("waste", r"(?:\b(?:waste|tail\s*gas|exhaust|off-?gas|purge|vent)\b|尾气|废|排放|环保)"),
+    ("feed", r"(?:\b(?:feed\w*|preheat\w*|mixing|cell\s+culture)\b|配气|进料|蒸[汽气]|种子|灭菌|混合|原料|供气|进样|准备)"),
+    ("reaction", r"(?:\b(?:react\w*|furnace\w*|starvation|perturbation|treatment|synthes\w*|cataly\w*)\b|反应|培养|发酵|摇瓶|菌株|合成|催化|转化)"),
+))
+
+
+def _group_palette(grec, style=None):
+    """Deterministic bilingual EN/ZH group/compartment palette resolver.
+    Returns (key, palette_dict, is_compartment) or (None, None, False) for panels/unmatched."""
+    if not isinstance(grec, dict) or is_panel(grec):
+        return None, None, False
+    cpals = (style.get("compartment_palettes") if isinstance(style, dict) else None) or _COMPARTMENT_PALETTES
+    gpals = (style.get("group_palettes") if isinstance(style, dict) else None) or _GROUP_PALETTES
+    tone = tf_core.norm(grec.get("tone") or "").replace("-", "_").replace(" ", "_")
+    if tone:
+        if tone in cpals:
+            return tone, cpals[tone], True
+        if tone in gpals:
+            return tone, gpals[tone], False
+    label = tf_core.norm(grec.get("label") or "")
+    if not label:
+        return None, None, False
+    for key, pat in _COMPARTMENT_RULES:
+        if pat.search(label):
+            pal = cpals.get(key) or _COMPARTMENT_PALETTES.get(key)
+            if pal:
+                return key, pal, True
+    for key, pat in _ZONE_RULES:
+        if pat.search(label):
+            pal = gpals.get(key) or _GROUP_PALETTES.get(key)
+            if pal:
+                return key, pal, False
+    return None, None, False
+
+
+def _node_accent(item, figure, style):
+    if item.get("icon"):
+        return _icon_palette(item["icon"], style)[2]
+    gid, seen = (item.get("record") or {}).get("group"), set()
+    while gid in figure.groups and gid not in seen:
+        seen.add(gid)
+        grec = figure.groups[gid]["record"]
+        _, gpal, _ = _group_palette(grec, style)
+        if gpal and gpal.get("bar"):
+            return gpal["bar"]
+        gid = grec.get("parent")
+    return "#1e4b7a"
+
+
+def icon_svg(kind, x, y, size, stroke, width=1.0, palette=None):
+    """Multi-tone shaded cutaway pictogram in a size x size box at (x, y) on the 0..20 grid:
+    plain PyMuPDF-safe primitives only, zero <polygon>, zero elliptical 'A' arcs, zero gradients."""
     k = size / 20.0
+    if isinstance(palette, (list, tuple)) and len(palette) >= 3:
+        bg_c, mid_c, acc_c = palette[0], palette[1], palette[2]
+    else:
+        bg_c, mid_c, acc_c = _icon_palette(kind)
 
     def p(px, py):
         return "%s,%s" % (fmt(x + px * k), fmt(y + py * k))
@@ -165,315 +299,302 @@ def icon_svg(kind, x, y, size, stroke, width=1.0):
         return path("M" + " L".join(p(qx, qy) for qx, qy in pts) + (" Z" if closed else ""), style_str)
 
     caps = 'stroke-linecap="round" stroke-linejoin="round"'
-    s = 'fill="none" stroke="%s" stroke-width="%s" %s' % (stroke, fmt(width), caps)
-    s_thin = 'fill="none" stroke="%s" stroke-width="%s" %s' % (stroke, fmt(width * 0.75), caps)
-    s_thick = 'fill="none" stroke="%s" stroke-width="%s" %s' % (stroke, fmt(width * 1.4), caps)
-    f = 'fill="#ffffff" stroke="%s" stroke-width="%s" %s' % (stroke, fmt(width), caps)
-    ft = 'fill="#f1f5f9" stroke="%s" stroke-width="%s" %s' % (stroke, fmt(width), caps)
-    ft_flat = 'fill="#e2e8f0" stroke="none"'
-    dot = 'fill="%s" stroke="none"' % stroke
+
+    def sk(col, m=1.0):
+        return 'fill="none" stroke="%s" stroke-width="%s" %s' % (col, fmt(width * m), caps)
+
+    def fs(fill_c, st_c=None, m=1.0, op=None):
+        st_s = 'stroke="none"' if st_c is None else ('stroke="%s" stroke-width="%s" %s' % (st_c, fmt(width * m), caps))
+        op_s = (' fill-opacity="%s"' % op) if op else ""
+        return 'fill="%s"%s %s' % (fill_c, op_s, st_s)
+
+    def segs(pairs, style_str):
+        return path(" ".join("M%s L%s" % (p(a, b), p(c, d)) for a, b, c, d in pairs), style_str)
+
+    s, s_thin, s_thick = sk(stroke), sk(stroke, 0.75), sk(stroke, 1.35)
+    s_acc, s_acc_thin, s_acc_thick = sk(acc_c, 1.05), sk(acc_c, 0.78), sk(acc_c, 1.35)
+    f_w, f_bg, f_mid = fs("#ffffff", stroke), fs(bg_c, stroke), fs(mid_c, stroke)
+    flat_w, flat_bg, flat_mid, flat_acc = fs("#ffffff"), fs(bg_c), fs(mid_c), fs(acc_c)
+    spec = fs("#ffffff", op="0.74")
+    spec_s = 'fill="none" stroke="#ffffff" stroke-width="%s" stroke-opacity="0.85" stroke-linecap="round"' % fmt(width * 0.95)
+    dot = fs(stroke)
 
     if kind == "vessel":
         parts = [
-            rect(4, 3.5, 12, 15, f, 3.5),
+            rect(4, 3.5, 12, 15, flat_w, 3.5),
             path("M%s L%s L%s Q%s %s L%s Q%s %s Z" % (
-                p(4.5, 11.5), p(15.5, 11.5), p(15.5, 15), p(15.5, 18), p(12.5, 18),
-                p(7.5, 18), p(4.5, 18), p(4.5, 15)), 'fill="#e2e8f0" stroke="none"'),
+                p(4.4, 11.2), p(15.6, 11.2), p(15.6, 15), p(15.6, 18.1), p(12.5, 18.1),
+                p(7.5, 18.1), p(4.4, 18.1), p(4.4, 15)), flat_mid),
+            ell(10, 11.2, 5.4, 0.95, fs(bg_c, acc_c, 0.72)),
+            rect(5.3, 4.9, 1.35, 11.2, spec, 0.65),
+            circ(12.3, 14.9, 0.75, spec), circ(13.2, 13, 0.5, spec),
             rect(4, 3.5, 12, 15, s, 3.5),
-            path("M%s L%s M%s L%s M%s L%s M%s L%s M%s L%s" % (
-                p(4.2, 11.5), p(15.8, 11.5), p(8, 1.5), p(12, 1.5), p(10, 1.5), p(10, 3.5),
-                p(1.8, 7), p(4, 7), p(16, 14.5), p(18.2, 14.5)), s),
+            segs(((8, 1.5, 12, 1.5), (10, 1.5, 10, 3.5), (1.8, 7, 4, 7), (16, 14.5, 18.2, 14.5)), s),
         ]
     elif kind == "column":
         parts = [
-            rect(6, 2, 8, 16, f, 2.2),
-            path("M%s L%s M%s L%s M%s L%s M%s L%s M%s L%s" % (
-                p(10, 0.6), p(10, 2), p(10, 18), p(10, 19.4),
-                p(6, 6), p(12.2, 6), p(7.8, 10), p(14, 10), p(6, 14), p(12.2, 14)), s),
+            rect(6, 2, 8, 16, flat_w, 2.2),
+            rect(6.2, 2.2, 7.6, 5.2, flat_bg, 1.8),
+            rect(6.2, 7.4, 7.6, 5.8, fs(mid_c, op="0.45")),
+            rect(6.2, 13, 7.6, 4.8, flat_mid, 1.8),
+            rect(7, 3.2, 1.1, 13.2, spec, 0.55),
+            segs(((6.2, 6.2, 12.2, 6.2), (7.8, 10, 13.8, 10), (6.2, 13.8, 12.2, 13.8)), s_acc),
+            circ(8.2, 6.2, 0.45, flat_acc), circ(10.8, 10, 0.45, flat_acc), circ(8.8, 13.8, 0.45, flat_acc),
+            rect(6, 2, 8, 16, s, 2.2),
+            segs(((10, 0.6, 10, 2), (10, 18, 10, 19.4), (3.5, 10, 6, 10)), s),
         ]
     elif kind == "pump":
         parts = [
-            circ(10, 9.5, 7.2, f),
-            path("M%s L%s L%s Z" % (p(7.5, 5.6), p(7.5, 13.4), p(14.8, 9.5)), ft),
-            path("M%s L%s L%s L%s" % (p(5.2, 16.5), p(3.5, 18.6), p(16.5, 18.6), p(14.8, 16.5)), s),
+            pl(((5.4, 16), (3.6, 18.6), (16.4, 18.6), (14.6, 16)), flat_mid, True),
+            circ(10, 9.5, 7.2, f_bg),
+            path("M%s Q%s %s" % (p(5.2, 6.2), p(7, 4), p(10.2, 3.7)), spec_s),
+            pl(((7.2, 5.6), (7.2, 13.4), (15, 9.5)), fs(mid_c, acc_c, 0.95), True),
+            circ(9.4, 9.5, 1.1, flat_acc),
+            pl(((5.2, 16.4), (3.5, 18.6), (16.5, 18.6), (14.8, 16.4)), s),
         ]
     elif kind == "valve":
         parts = [
-            path("M%s L%s L%s Z M%s L%s L%s Z" % (
-                p(2.5, 6.5), p(2.5, 16.5), p(10, 11.5),
-                p(17.5, 6.5), p(17.5, 16.5), p(10, 11.5)), f),
-            path("M%s L%s M%s L%s" % (p(10, 11.5), p(10, 4), p(6.2, 4), p(13.8, 4)), s),
+            pl(((2.5, 6.6), (2.5, 16.4), (10, 11.5)), f_bg, True),
+            pl(((17.5, 6.6), (17.5, 16.4), (10, 11.5)), f_mid, True),
+            segs(((10, 11.5, 10, 4.4),), s),
+            rect(5.8, 2.8, 8.4, 2, fs(mid_c, stroke, 0.85), 0.9),
+            circ(10, 11.5, 1.35, flat_acc),
         ]
     elif kind == "exchanger":
         parts = [
-            circ(10, 10, 7.6, f),
-            path("M%s L%s L%s L%s L%s L%s L%s L%s" % (
-                p(0.8, 10), p(3.8, 10), p(6, 6.2), p(8.6, 13.8),
-                p(11.4, 6.2), p(14, 13.8), p(16.2, 10), p(19.2, 10)), s),
+            path("M%s C%s %s %s C%s %s %s Z" % (p(2.4, 10), p(2.4, 5.8), p(5.8, 2.4), p(10, 2.4), p(14.2, 2.4), p(17.6, 5.8), p(17.6, 10)), flat_bg),
+            path("M%s C%s %s %s C%s %s %s Z" % (p(2.4, 10), p(2.4, 14.2), p(5.8, 17.6), p(10, 17.6), p(14.2, 17.6), p(17.6, 14.2), p(17.6, 10)), fs("#e0f2fe")),
+            path("M%s Q%s %s" % (p(5, 5.8), p(7, 3.8), p(10, 3.6)), spec_s),
+            circ(10, 10, 7.6, s),
+            pl(((0.8, 8.3), (4.2, 8.3), (6.5, 5.3), (9.3, 10.6), (12.1, 5.3), (14.6, 8.3), (19.2, 8.3)), s_acc),
+            pl(((0.8, 12.2), (4.6, 12.2), (7.2, 14.8), (10.3, 10.2), (13.3, 14.8), (15.8, 12.2), (19.2, 12.2)), sk("#0369a1")),
         ]
     elif kind == "tank":
+        td = "M%s L%s C%s %s %s C%s %s %s L%s" % (p(3, 5.5), p(3, 15.6), p(3, 16.87), p(6.13, 17.9), p(10, 17.9), p(13.87, 17.9), p(17, 16.87), p(17, 15.6), p(17, 5.5))
         parts = [
-            path("M%s L%s C%s %s %s C%s %s %s L%s Z" % (
-                p(3, 5.5), p(3, 15.6),
-                p(3, 16.87), p(6.13, 17.9), p(10, 17.9),
-                p(13.87, 17.9), p(17, 16.87), p(17, 15.6),
-                p(17, 5.5)), f),
-            path("M%s C%s %s %s" % (p(3.2, 11.8), p(5.6, 13.7), p(14.4, 13.7), p(16.8, 11.8)), s_thin),
-            ell(10, 5.5, 7, 2.3, ft),
+            path(td + " Z", flat_w),
+            path("M%s L%s C%s %s %s C%s %s %s L%s Z" % (p(3.2, 11.4), p(3.2, 15.5), p(3.2, 16.7), p(6.2, 17.7), p(10, 17.7), p(13.8, 17.7), p(16.8, 16.7), p(16.8, 15.5), p(16.8, 11.4)), flat_mid),
+            ell(10, 11.4, 6.6, 1.5, fs(bg_c, acc_c, 0.72)),
+            rect(4.4, 7.4, 1.35, 8.4, spec, 0.65),
+            path(td, s),
+            ell(10, 5.5, 7, 2.3, f_bg),
         ]
     elif kind == "cylinder":
+        cd = "M%s C%s %s %s C%s %s %s L%s L%s Z" % (p(6, 6.8), p(6, 4.92), p(7.79, 3.4), p(10, 3.4), p(12.21, 3.4), p(14, 4.92), p(14, 6.8), p(14, 18.5), p(6, 18.5))
         parts = [
-            path("M%s C%s %s %s C%s %s %s L%s L%s Z" % (
-                p(6, 6.8),
-                p(6, 4.92), p(7.79, 3.4), p(10, 3.4),
-                p(12.21, 3.4), p(14, 4.92), p(14, 6.8),
-                p(14, 18.5), p(6, 18.5)), f),
-            rect(8.7, 1.8, 2.6, 1.8, ft),
-            path("M%s L%s M%s L%s" % (p(7.2, 1.8), p(12.8, 1.8), p(6, 7.6), p(14, 7.6)), s),
+            path(cd, flat_bg), rect(10.6, 6.8, 3.1, 11.4, flat_mid),
+            rect(6.2, 7.5, 7.6, 2, flat_mid), rect(7, 6.8, 1.25, 10.6, spec, 0.6),
+            path(cd, s), rect(8.7, 1.8, 2.6, 1.8, f_mid),
+            segs(((7.2, 1.8, 12.8, 1.8),), s), segs(((6.2, 7.6, 13.8, 7.6),), s_acc_thin),
         ]
     elif kind == "furnace":
         parts = [
-            rect(2.5, 3.2, 15, 13.6, ft, 1.8),
-            path("M%s L%s" % (p(0.8, 10), p(19.2, 10)), s_thick),
-            path("M%s L%s L%s L%s L%s L%s L%s L%s" % (
-                p(4.5, 6.6), p(6, 4.8), p(7.5, 6.6), p(9, 4.8),
-                p(10.5, 6.6), p(12, 4.8), p(13.5, 6.6), p(15, 4.8)), s_thin),
-            path("M%s L%s L%s L%s L%s L%s L%s L%s" % (
-                p(4.5, 15.2), p(6, 13.4), p(7.5, 15.2), p(9, 13.4),
-                p(10.5, 15.2), p(12, 13.4), p(13.5, 15.2), p(15, 13.4)), s_thin),
+            rect(2.2, 2.6, 15.6, 14.8, flat_bg, 2), rect(3.8, 4.2, 12.4, 11.6, flat_mid, 1),
+            rect(3.4, 3.1, 13.2, 0.85, spec, 0.4), rect(0.8, 8.2, 18.4, 3.6, flat_w, 0.8),
+            rect(6.2, 8.5, 7.6, 3, fs("#fb923c", op="0.58"), 0.6),
+            circ(7.8, 10, 0.55, flat_acc), circ(10, 9.6, 0.55, flat_acc), circ(12.2, 10.2, 0.55, flat_acc),
+            segs(((0.8, 8.2, 19.2, 8.2), (0.8, 11.8, 19.2, 11.8)), s),
+            pl(((4.5, 6.8), (6, 4.8), (7.5, 6.8), (9, 4.8), (10.5, 6.8), (12, 4.8), (13.5, 6.8), (15, 4.8)), s_acc),
+            pl(((4.5, 15.2), (6, 13.2), (7.5, 15.2), (9, 13.2), (10.5, 15.2), (12, 13.2), (13.5, 15.2), (15, 13.2)), s_acc),
+            rect(2.2, 2.6, 15.6, 14.8, s, 2),
         ]
     elif kind == "analyzer":
+        ap = ((4.8, 11.6), (6.8, 11.6), (8.4, 5.5), (10, 11.6), (11.4, 11.6), (12.8, 8), (14.2, 11.6), (15.2, 11.6))
         parts = [
-            rect(2, 2.5, 16, 15, f, 1.8),
-            rect(4, 4.3, 12, 8.7, ft, 0.8),
-            path("M%s L%s L%s L%s L%s L%s L%s L%s" % (
-                p(4.8, 11.6), p(6.8, 11.6), p(8.4, 5.8), p(10, 11.6),
-                p(11.4, 11.6), p(12.8, 8.2), p(14.2, 11.6), p(15.2, 11.6)), s),
-            circ(6.5, 15.3, 0.9, dot),
-            circ(10, 15.3, 0.9, dot),
-            path("M%s L%s" % (p(12.5, 15.3), p(15.5, 15.3)), s_thin),
+            rect(2, 2.5, 16, 15, f_bg, 1.8), rect(3.8, 4.1, 12.4, 8.8, fs("#ffffff", stroke, 0.72), 0.9),
+            pl(ap, flat_mid, True), pl(ap, s_acc),
+            circ(6, 15.2, 0.95, flat_acc), circ(9.4, 15.2, 0.95, f_mid), segs(((12.2, 15.2, 15.6, 15.2),), s_thin),
         ]
     elif kind == "controller":
         parts = [
-            rect(2, 2.5, 16, 11, f, 1.8),
-            path("M%s L%s M%s L%s M%s L%s" % (
-                p(4.2, 6.2), p(6.2, 6.2), p(8, 6.2), p(10, 6.2), p(11.8, 6.2), p(13.8, 6.2)), s_thin),
-            path("M%s L%s Q%s %s L%s" % (
-                p(4.2, 11.2), p(7.2, 11.2), p(8.8, 5.4), p(11, 6.2), p(15.8, 6.2)), s),
-            path("M%s L%s M%s L%s" % (p(10, 13.5), p(10, 16.5), p(5.5, 16.8), p(14.5, 16.8)), s),
-            circ(6.2, 16.8, 1.1, f),
-            circ(13.8, 16.8, 1.1, f),
+            rect(2, 2.5, 16, 11, f_bg, 1.8), rect(3.5, 3.8, 13, 8.4, flat_w, 0.8),
+            segs(((4.2, 6.2, 6.2, 6.2), (8, 6.2, 10, 6.2), (11.8, 6.2, 13.8, 6.2)), s_thin),
+            path("M%s L%s Q%s %s L%s" % (p(4.2, 11), p(7, 11), p(8.8, 5.2), p(11.2, 6.2), p(15.8, 6.2)), s_acc_thick),
+            segs(((10, 13.5, 10, 16.5), (5.5, 16.8, 14.5, 16.8)), s),
+            circ(6.2, 16.8, 1.15, f_mid), circ(13.8, 16.8, 1.15, f_mid),
         ]
     elif kind == "sensor":
         parts = [
-            circ(10, 6.5, 4.6, f),
-            path("M%s L%s M%s L%s" % (p(10, 6.5), p(12.6, 4.2), p(10, 11.1), p(10, 17.2)), s),
-            circ(10, 6.5, 0.9, dot),
-            circ(10, 17.8, 1.2, dot),
+            circ(10, 6.6, 4.7, f_bg), circ(10, 6.6, 3.4, flat_w),
+            path("M%s Q%s %s" % (p(7.6, 5), p(10, 3.4), p(12.4, 5)), s_acc_thin),
+            segs(((10, 6.6, 12.6, 4.2),), s_acc_thick), segs(((10, 11.3, 10, 17),), s),
+            circ(10, 6.6, 0.95, dot), circ(10, 17.8, 1.4, f_mid),
         ]
     elif kind == "filter":
+        fp = ((2.5, 3.5), (17.5, 3.5), (11.5, 11.2), (11.5, 17.4), (8.5, 16), (8.5, 11.2))
         parts = [
-            path("M%s L%s L%s L%s L%s L%s Z" % (
-                p(2.5, 3.5), p(17.5, 3.5), p(11.5, 11.2), p(11.5, 17.5), p(8.5, 16), p(8.5, 11.2)), f),
-            path("M%s L%s M%s L%s M%s L%s" % (
-                p(5.4, 7.2), p(7.4, 7.2), p(9, 7.2), p(11, 7.2), p(12.6, 7.2), p(14.6, 7.2)), s),
+            pl(fp, flat_w, True),
+            pl(((3.6, 4.2), (16.4, 4.2), (13.8, 7.6), (6.2, 7.6)), flat_bg, True),
+            pl(((6.2, 7.6), (13.8, 7.6), (12.2, 9.6), (7.8, 9.6)), flat_mid, True),
+            segs(((5.4, 7.6, 7.4, 7.6), (9, 7.6, 11, 7.6), (12.6, 7.6, 14.6, 7.6)), s_acc_thick),
+            pl(fp, s, True), circ(10, 18.5, 0.95, flat_acc),
         ]
     elif kind == "mixer":
+        md = "M%s L%s Q%s %s L%s Q%s %s L%s" % (p(3.5, 5.2), p(3.5, 16.2), p(3.5, 18.2), p(5.5, 18.2), p(14.5, 18.2), p(16.5, 18.2), p(16.5, 16.2), p(16.5, 5.2))
         parts = [
-            path("M%s L%s Q%s %s L%s Q%s %s L%s" % (
-                p(3.5, 5.2), p(3.5, 16.2), p(3.5, 18.2), p(5.5, 18.2),
-                p(14.5, 18.2), p(16.5, 18.2), p(16.5, 16.2), p(16.5, 5.2)), f),
-            rect(7.8, 1.2, 4.4, 2.6, ft, 0.7),
-            path("M%s L%s M%s L%s M%s L%s" % (
-                p(10, 3.8), p(10, 14), p(5.5, 12.6), p(14.5, 15.4), p(5.5, 15.4), p(14.5, 12.6)), s),
+            path(md + " Z", flat_w),
+            path("M%s L%s Q%s %s L%s Q%s %s L%s Z" % (p(3.8, 10), p(3.8, 16), p(3.8, 17.9), p(5.6, 17.9), p(14.4, 17.9), p(16.2, 17.9), p(16.2, 16), p(16.2, 10)), flat_mid),
+            path("M%s Q%s %s" % (p(4, 10), p(10, 11.2), p(16, 10)), s_acc_thin),
+            rect(4.7, 6.4, 1.2, 9.6, spec, 0.55), path(md, s), rect(7.6, 1.2, 4.8, 2.7, f_bg, 0.7),
+            segs(((10, 3.9, 10, 14.2), (5.5, 12.6, 14.5, 15.4), (5.5, 15.4, 14.5, 12.6)), s),
         ]
     elif kind == "syringe":
         parts = [
-            rect(4.5, 6.8, 9.5, 6.4, f, 0.6),
+            rect(4.5, 6.8, 9.5, 6.4, flat_w, 0.6), rect(8.5, 7.1, 5.2, 5.8, flat_mid),
+            rect(5, 7.5, 8.2, 1.1, spec, 0.4), rect(7.4, 7.1, 1.2, 5.8, flat_acc),
+            rect(4.5, 6.8, 9.5, 6.4, s, 0.6),
             path("M%s L%s M%s L%s M%s L%s M%s L%s L%s L%s M%s L%s" % (
-                p(4.5, 5.2), p(4.5, 14.8), p(1.2, 10), p(4.5, 10), p(1.2, 7.2), p(1.2, 12.8),
+                p(4.5, 5.2), p(4.5, 14.8), p(1.2, 10), p(7.4, 10), p(1.2, 7.2), p(1.2, 12.8),
                 p(14, 8.6), p(15.6, 9.4), p(15.6, 10.6), p(14, 11.4), p(15.6, 10), p(19.2, 10)), s),
-            path("M%s L%s M%s L%s M%s L%s" % (
-                p(6.8, 6.8), p(6.8, 8.8), p(9.2, 6.8), p(9.2, 8.8), p(11.6, 6.8), p(11.6, 8.8)), s_thin),
+            segs(((6.8, 6.8, 6.8, 8.8), (9.2, 6.8, 9.2, 8.8), (11.6, 6.8, 11.6, 8.8)), s_thin),
         ]
     elif kind == "centrifuge":
         parts = [
-            circ(10, 10, 8.2, f),
-            path("M%s L%s L%s L%s Z M%s L%s L%s L%s Z" % (
-                p(8.8, 9), p(4.8, 5.8), p(6.2, 4.4), p(10, 7.8),
-                p(11.2, 11), p(15.2, 14.2), p(13.8, 15.6), p(10, 12.2)), ft),
-            circ(10, 10, 1.5, dot),
-            path("M%s Q%s %s M%s Q%s %s" % (
-                p(12.5, 5.2), p(14.8, 6.2), p(15.2, 8.5),
-                p(7.5, 14.8), p(5.2, 13.8), p(4.8, 11.5)), s_thin),
+            circ(10, 10, 8.2, f_bg), circ(10, 10, 6.3, flat_w),
+            pl(((8.8, 9), (4.8, 5.8), (6.2, 4.4), (10, 7.8)), f_mid, True),
+            pl(((11.2, 11), (15.2, 14.2), (13.8, 15.6), (10, 12.2)), f_mid, True),
+            circ(10, 10, 1.55, flat_acc),
+            path("M%s Q%s %s M%s Q%s %s" % (p(12.5, 5.2), p(14.8, 6.2), p(15.2, 8.5), p(7.5, 14.8), p(5.2, 13.8), p(4.8, 11.5)), s_acc_thin),
         ]
     elif kind == "light":
         parts = [
-            rect(1.8, 6, 7.6, 8, f, 1.4),
-            path("M%s L%s L%s L%s Z" % (p(9.4, 7.5), p(11.2, 6.4), p(11.2, 13.6), p(9.4, 12.5)), ft),
-            path("M%s L%s M%s L%s M%s L%s" % (
-                p(12.6, 6.5), p(18.5, 4.2), p(12.6, 10), p(19, 10), p(12.6, 13.5), p(18.5, 15.8)), s),
+            pl(((11.2, 6.6), (19.2, 3.6), (19.2, 16.4), (11.2, 13.4)), fs(acc_c, op="0.22"), True),
+            rect(1.6, 5.8, 7.8, 8.4, f_bg, 1.5), rect(2.4, 6.5, 6, 1.15, spec, 0.5),
+            pl(((9.4, 7.4), (11.4, 6.2), (11.4, 13.8), (9.4, 12.6)), f_mid, True),
+            segs(((12.4, 7, 18.6, 4.4), (12.4, 10, 19, 10), (12.4, 13, 18.6, 15.6)), s_acc),
         ]
     elif kind == "echem":
+        ed = "M%s L%s Q%s %s L%s Q%s %s L%s Z" % (p(3, 5.2), p(3, 16.4), p(3, 18.2), p(4.8, 18.2), p(15.2, 18.2), p(17, 18.2), p(17, 16.4), p(17, 5.2))
         parts = [
-            path("M%s L%s Q%s %s L%s Q%s %s L%s Z" % (
-                p(3.5, 5.5), p(3.5, 16.5), p(3.5, 18.2), p(5.2, 18.2),
-                p(14.8, 18.2), p(16.5, 18.2), p(16.5, 16.5), p(16.5, 5.5)), f),
-            path("M%s L%s" % (p(3.8, 10.5), p(16.2, 10.5)), s_thin),
-            rect(6.2, 3.2, 2, 11.8, ft),
-            rect(11.8, 3.2, 2, 11.8, ft),
-            path("M%s L%s L%s L%s" % (p(7.2, 3.2), p(7.2, 1.4), p(12.8, 1.4), p(12.8, 3.2)), s),
+            path(ed, flat_w),
+            path("M%s L%s Q%s %s L%s Q%s %s L%s Z" % (p(3.3, 10.2), p(3.3, 16.2), p(3.3, 17.9), p(5, 17.9), p(15, 17.9), p(16.7, 17.9), p(16.7, 16.2), p(16.7, 10.2)), flat_bg),
+            segs(((3.3, 10.2, 16.7, 10.2),), s_acc_thin), rect(3.9, 6, 1, 10.4, spec, 0.45),
+            rect(5.2, 3.4, 2, 11.4, fs(acc_c, stroke, 0.72), 0.4),
+            rect(9.1, 3.8, 1.8, 10, fs("#ffffff", stroke, 0.72), 0.4),
+            rect(12.8, 3.4, 2, 11.4, fs(mid_c, stroke, 0.72), 0.4),
+            path("M%s L%s L%s L%s M%s L%s" % (p(6.2, 3.4), p(6.2, 1.5), p(13.8, 1.5), p(13.8, 3.4), p(10, 3.8), p(10, 1.5)), s_thin),
+            path(ed, s),
         ]
     elif kind == "bioreactor":
         parts = [
-            rect(3.8, 3.8, 12.4, 14.6, f, 3.4),
-            path("M%s L%s" % (p(4.2, 9.2), p(15.8, 9.2)), s_thin),
-            path("M%s L%s M%s L%s M%s L%s M%s L%s" % (
-                p(10, 1.4), p(10, 14.2), p(6.6, 11.6), p(13.4, 11.6),
-                p(7.2, 14.2), p(12.8, 14.2), p(8, 1.4), p(12, 1.4)), s),
-            circ(7.5, 16.4, 0.8, dot),
-            circ(10, 16.8, 0.8, dot),
-            circ(12.5, 16.4, 0.8, dot),
+            rect(3.8, 3.8, 12.4, 14.6, flat_w, 3.4),
+            path("M%s L%s L%s Q%s %s L%s Q%s %s Z" % (p(4.2, 9.2), p(15.8, 9.2), p(15.8, 15), p(15.8, 18), p(12.8, 18), p(7.2, 18), p(4.2, 18), p(4.2, 15)), flat_mid),
+            ell(10, 9.2, 5.6, 0.9, fs(bg_c, acc_c, 0.72)), rect(5, 5, 1.3, 11.2, spec, 0.6),
+            segs(((10, 1.4, 10, 14.2), (6.6, 11.6, 13.4, 11.6), (7.2, 14.2, 12.8, 14.2), (8, 1.4, 12, 1.4)), s),
+            circ(7.4, 16.3, 0.85, fs("#ffffff", acc_c, 0.68)), circ(10, 16.8, 0.85, fs("#ffffff", acc_c, 0.68)),
+            circ(12.6, 16.3, 0.85, fs("#ffffff", acc_c, 0.68)), rect(3.8, 3.8, 12.4, 14.6, s, 3.4),
         ]
     elif kind == "membrane":
         parts = [
-            rect(2.2, 4, 15.6, 12, f, 1.5),
-            path("M%s L%s M%s L%s M%s L%s M%s L%s" % (
-                p(3.5, 14.8), p(5.5, 13.2), p(7.2, 11.9), p(9.2, 10.3),
-                p(10.8, 9), p(12.8, 7.4), p(14.5, 6.1), p(16.5, 4.8)), s),
-            path("M%s L%s M%s L%s M%s L%s" % (
-                p(0.6, 7.5), p(2.2, 7.5), p(17.8, 7.5), p(19.4, 7.5), p(10, 16), p(10, 18.8)), s),
+            rect(2.2, 4, 15.6, 12, flat_w, 1.5),
+            pl(((2.6, 4.4), (17.4, 4.4), (2.6, 15.6)), flat_bg, True),
+            pl(((17.4, 4.4), (17.4, 15.6), (2.6, 15.6)), flat_mid, True),
+            segs(((3.5, 14.8, 5.5, 13.2), (7.2, 11.9, 9.2, 10.3), (10.8, 9, 12.8, 7.4), (14.5, 6.1, 16.5, 4.8)), s_acc_thick),
+            rect(2.2, 4, 15.6, 12, s, 1.5),
+            segs(((0.6, 7.5, 2.2, 7.5), (17.8, 7.5, 19.4, 7.5), (10, 16, 10, 18.8)), s),
         ]
     elif kind == "compressor":
         parts = [
-            circ(10, 10, 7.8, f),
-            path("M%s L%s M%s L%s M%s L%s M%s L%s" % (
-                p(5.2, 4.4), p(16.2, 7.6), p(5.2, 15.6), p(16.2, 12.4),
-                p(0.8, 10), p(2.2, 10), p(17.8, 10), p(19.2, 10)), s),
+            circ(10, 10, 7.8, f_bg), pl(((5.2, 4.4), (16.2, 7.6), (16.2, 12.4), (5.2, 15.6)), flat_mid, True),
+            path("M%s Q%s %s" % (p(5, 6), p(7, 3.8), p(10, 3.6)), spec_s),
+            segs(((5.2, 4.4, 16.2, 7.6), (5.2, 15.6, 16.2, 12.4)), s_acc),
+            circ(10, 10, 7.8, s), segs(((0.8, 10, 2.2, 10), (17.8, 10, 19.2, 10)), s),
         ]
     elif kind == "detector":
         parts = [
-            path("M%s Q%s %s Q%s %s Z" % (
-                p(7.2, 4.5), p(11, 10), p(7.2, 15.5), p(3.4, 10), p(7.2, 4.5)), ft),
-            path("M%s L%s M%s L%s L%s M%s L%s L%s" % (
-                p(1.2, 10), p(12.8, 10),
-                p(1.2, 7.2), p(6.2, 7.2), p(12.8, 10),
-                p(1.2, 12.8), p(6.2, 12.8), p(12.8, 10)), s_thin),
-            path("M%s L%s Q%s %s Q%s %s L%s Z" % (
-                p(13.2, 5.5), p(16.8, 5.5), p(18.6, 5.5), p(18.6, 10),
-                p(18.6, 14.5), p(16.8, 14.5), p(13.2, 14.5)), f),
+            pl(((1.2, 7.2), (6.4, 7.2), (13, 10), (6.4, 12.8), (1.2, 12.8)), fs("#0284c7", op="0.22"), True),
+            path("M%s Q%s %s Q%s %s Z" % (p(7.2, 4.5), p(11, 10), p(7.2, 15.5), p(3.4, 10), p(7.2, 4.5)), f_mid),
+            path("M%s L%s M%s L%s L%s M%s L%s L%s" % (p(1.2, 10), p(12.8, 10), p(1.2, 7.2), p(6.2, 7.2), p(12.8, 10), p(1.2, 12.8), p(6.2, 12.8), p(12.8, 10)), s_thin),
+            path("M%s L%s Q%s %s Q%s %s L%s Z" % (p(13.2, 5.5), p(16.8, 5.5), p(18.6, 5.5), p(18.6, 10), p(18.6, 14.5), p(16.8, 14.5), p(13.2, 14.5)), f_bg),
+            rect(13.3, 6.4, 1.35, 7.2, flat_acc, 0.4),
         ]
     elif kind == "power":
         parts = [
-            rect(2.5, 2.5, 15, 15, f, 2.5),
-            path("M%s L%s L%s L%s L%s L%s Z" % (
-                p(11.4, 4.2), p(6.8, 10.6), p(10.2, 10.6), p(8.6, 15.8), p(13.2, 9.4), p(9.8, 9.4)), dot),
+            rect(2.5, 2.5, 15, 15, f_bg, 2.5), rect(4.2, 3.3, 11.6, 1.1, spec, 0.5),
+            pl(((11.5, 4.1), (6.7, 10.6), (10.2, 10.6), (8.5, 15.9), (13.3, 9.4), (9.8, 9.4)), fs(mid_c, acc_c, 0.9), True),
         ]
     elif kind == "vesicle":
         parts = [
-            circ(10, 10, 7.9, ft),
-            circ(10, 10, 5.6, f),
-            circ(8.1, 8.7, 1.25, ft),
-            circ(12.1, 9.6, 0.9, dot),
-            circ(9.7, 12.2, 1.05, ft),
-            circ(10, 2.1, 0.75, dot),
-            circ(17.9, 10, 0.75, dot),
+            circ(10, 10, 7.9, f_mid), circ(10, 10, 5.6, f_bg),
+            path("M%s Q%s %s" % (p(6.4, 7.8), p(7.6, 5.8), p(10, 5.5)), spec_s),
+            circ(8.1, 8.7, 1.3, fs("#fed7aa", "#b45309", 0.72)),
+            circ(12.1, 9.6, 1.05, fs("#ddd6fe", "#6d28d9", 0.68)),
+            circ(9.7, 12.2, 1.1, f_w), circ(10, 2.1, 0.9, flat_acc), circ(17.9, 10, 0.9, flat_acc),
         ]
     elif kind == "small_molecule":
         parts = [
-            pl(((8.5, 5.1), (12.8, 7.6), (12.8, 12.6), (8.5, 15.1), (4.2, 12.6), (4.2, 7.6)), ft, True),
-            circ(8.5, 10.1, 2.6, s_thin),
-            path("M%s L%s M%s L%s M%s L%s" % (
-                p(12.8, 7.6), p(15.8, 5.9), p(12.8, 12.6), p(16, 14.5), p(4.2, 7.6), p(1.8, 6.2)), s),
-            circ(16.8, 5.3, 1.35, f),
-            circ(16.9, 15.0, 1.1, dot),
+            pl(((8.5, 5.1), (12.8, 7.6), (12.8, 12.6), (8.5, 15.1), (4.2, 12.6), (4.2, 7.6)), f_bg, True),
+            circ(8.5, 10.1, 2.5, s_acc_thin),
+            segs(((12.8, 7.6, 15.8, 5.9), (12.8, 12.6, 16, 14.5), (4.2, 7.6, 1.8, 6.2)), s),
+            circ(16.8, 5.3, 1.55, fs("#fed7aa", "#c2410c", 0.8)),
+            circ(16.9, 14.9, 1.25, fs(mid_c, acc_c, 0.78)), circ(1.8, 6.2, 0.95, flat_acc),
         ]
     elif kind == "antibody":
         parts = [
-            rect(7.8, 14.8, 4.4, 3.4, ft, 0.7),
-            pl(((8.7, 15.0), (8.7, 10.2), (4.2, 4.6)), s_thick),
-            pl(((11.3, 15.0), (11.3, 10.2), (15.8, 4.6)), s_thick),
-            path("M%s L%s M%s L%s" % (p(6.0, 9.4), p(2.6, 5.6), p(14.0, 9.4), p(17.4, 5.6)), s),
-            path("M%s L%s M%s L%s" % (p(8.7, 11.4), p(11.3, 11.4), p(8.7, 13.0), p(11.3, 13.0)), s_thin),
-            circ(3.5, 4.4, 1.35, ft),
-            circ(16.5, 4.4, 1.35, ft),
+            rect(7.8, 14.4, 4.4, 3.8, f_bg, 0.7),
+            pl(((8.7, 14.6), (8.7, 10.2), (4.2, 4.6)), s_acc_thick),
+            pl(((11.3, 14.6), (11.3, 10.2), (15.8, 4.6)), s_acc_thick),
+            segs(((6, 9.4, 2.6, 5.6), (14, 9.4, 17.4, 5.6)), s),
+            segs(((8.7, 11.4, 11.3, 11.4), (8.7, 13, 11.3, 13)), s_thin),
+            circ(3.5, 4.4, 1.5, f_mid), circ(16.5, 4.4, 1.5, f_mid),
         ]
     elif kind == "receptor":
         parts = [
-            rect(1.4, 11.4, 17.2, 3.0, ft_flat),
-            path("M%s L%s M%s L%s" % (p(1.4, 11.4), p(18.6, 11.4), p(1.4, 14.4), p(18.6, 14.4)), s_thin),
+            rect(1.3, 11.4, 17.4, 3.2, flat_mid),
+            segs(((1.3, 11.4, 18.7, 11.4), (1.3, 14.6, 18.7, 14.6)), s_acc_thin),
             path("M%s L%s M%s C%s %s %s M%s C%s %s %s" % (
-                p(10, 8.6), p(10, 17.8),
-                p(10, 8.6), p(6.4, 8.0), p(4.8, 5.4), p(5.0, 2.6),
-                p(10, 8.6), p(13.6, 8.0), p(15.2, 5.4), p(15.0, 2.6)), s_thick),
-            circ(10, 4.3, 2.0, ft),
-            path("M%s L%s" % (p(8.0, 17.8), p(12.0, 17.8)), s),
+                p(10, 8.6), p(10, 17.8), p(10, 8.6), p(6.4, 8), p(4.8, 5.4), p(5, 2.6),
+                p(10, 8.6), p(13.6, 8), p(15.2, 5.4), p(15, 2.6)), s_thick),
+            circ(10, 4.3, 2.1, fs("#ddd6fe", "#6d28d9", 0.85)), circ(9.3, 3.6, 0.55, flat_w),
+            segs(((7.8, 17.8, 12.2, 17.8),), s_acc_thick),
         ]
     elif kind == "kinase":
         parts = [
             path("M%s C%s %s %s C%s %s %s C%s %s %s C%s %s %s Z" % (
-                p(5.2, 4.4), p(8.4, 1.6), p(14.4, 2.2), p(16.6, 5.6),
-                p(18.6, 8.8), p(16.8, 15.2), p(12.8, 16.8),
-                p(9.2, 18.2), p(4.0, 16.8), p(3.0, 12.6),
-                p(2.2, 9.2), p(3.0, 6.2), p(5.2, 4.4)), ft),
-            path("M%s C%s %s %s C%s %s %s" % (
-                p(5.4, 9.6), p(6.8, 5.2), p(10.0, 5.2), p(10.2, 10.0),
-                p(10.4, 14.6), p(13.6, 14.4), p(14.8, 9.6)), s_thick),
-            circ(6.4, 12.6, 1.1, f),
-            circ(13.6, 6.8, 1.1, f),
+                p(5.2, 4.4), p(8.4, 1.6), p(14.4, 2.2), p(16.6, 5.6), p(18.6, 8.8), p(16.8, 15.2), p(12.8, 16.8),
+                p(9.2, 18.2), p(4, 16.8), p(3, 12.6), p(2.2, 9.2), p(3, 6.2), p(5.2, 4.4)), f_bg),
+            path("M%s Q%s %s" % (p(5.2, 6.4), p(7, 4.2), p(10, 3.9)), spec_s),
+            path("M%s C%s %s %s C%s %s %s" % (p(5.4, 9.6), p(6.8, 5.2), p(10, 5.2), p(10.2, 10), p(10.4, 14.6), p(13.6, 14.4), p(14.8, 9.6)), s_acc_thick),
+            circ(6.4, 12.6, 1.25, fs("#fde68a", "#b45309", 0.78)), circ(13.6, 6.8, 1.25, f_mid),
         ]
     elif kind == "dna":
         parts = [
-            path("M%s L%s M%s L%s M%s L%s M%s L%s M%s L%s M%s L%s" % (
-                p(6.4, 3.6), p(13.6, 3.6), p(7.6, 6.0), p(12.4, 6.0),
-                p(8.6, 8.0), p(11.4, 8.0), p(8.6, 12.0), p(11.4, 12.0),
-                p(7.6, 14.0), p(12.4, 14.0), p(6.4, 16.4), p(13.6, 16.4)), s_thin),
-            path("M%s C%s %s %s C%s %s %s" % (
-                p(5.5, 2.0), p(5.5, 5.8), p(14.5, 6.2), p(14.5, 10.0),
-                p(14.5, 13.8), p(5.5, 14.2), p(5.5, 18.0)), s_thick),
-            path("M%s C%s %s %s C%s %s %s" % (
-                p(14.5, 2.0), p(14.5, 5.8), p(5.5, 6.2), p(5.5, 10.0),
-                p(5.5, 13.8), p(14.5, 14.2), p(14.5, 18.0)), s),
-            circ(10.0, 3.6, 0.85, dot),
-            circ(10.0, 16.4, 0.85, dot),
+            segs(((6.4, 3.6, 13.6, 3.6), (7.6, 6, 12.4, 6), (8.6, 8, 11.4, 8), (8.6, 12, 11.4, 12), (7.6, 14, 12.4, 14), (6.4, 16.4, 13.6, 16.4)), s_thin),
+            path("M%s C%s %s %s C%s %s %s" % (p(5.5, 2), p(5.5, 5.8), p(14.5, 6.2), p(14.5, 10), p(14.5, 13.8), p(5.5, 14.2), p(5.5, 18)), s_acc_thick),
+            path("M%s C%s %s %s C%s %s %s" % (p(14.5, 2), p(14.5, 5.8), p(5.5, 6.2), p(5.5, 10), p(5.5, 13.8), p(14.5, 14.2), p(14.5, 18)), sk("#0f766e", 1.15)),
+            circ(10, 3.6, 0.9, flat_acc), circ(10, 16.4, 0.9, flat_acc),
         ]
     elif kind == "cell":
         parts = [
-            ell(10, 10, 8.4, 6.3, f),
-            ell(10, 10, 6.9, 4.9, s_thin),
-            ell(8.0, 9.5, 2.8, 2.2, ft),
-            circ(7.6, 9.3, 0.8, dot),
-            ell(13.6, 10.9, 1.8, 1.0, s_thin),
-            circ(12.6, 7.6, 0.7, dot),
+            ell(10, 10, 8.5, 6.4, f_bg),
+            ell(10, 10, 6.9, 4.9, fs("#ffffff", acc_c, 0.65, "0.58")),
+            ell(7.9, 9.5, 2.9, 2.3, fs("#ede9fe", "#5b21b6", 0.8)), circ(7.5, 9.3, 0.85, fs("#5b21b6")),
+            ell(13.7, 10.9, 1.9, 1.1, fs("#fde68a", "#b45309", 0.72)), circ(12.6, 7.5, 0.8, flat_acc),
         ]
     elif kind == "electrode":
         parts = [
-            path("M%s L%s M%s L%s M%s L%s" % (
-                p(10, 0.8), p(10, 2.5), p(4.0, 16.0), p(6.1, 16.0), p(13.9, 16.0), p(16.0, 16.0)), s_thin),
-            circ(10, 3.6, 1.25, f),
-            rect(6.8, 4.9, 6.4, 2.8, ft, 0.8),
-            rect(8.1, 7.7, 3.8, 6.6, f, 0.4),
-            pl(((7.2, 14.3), (12.8, 14.3), (12.8, 16.7), (10.0, 19.0), (7.2, 16.7)), ft, True),
+            segs(((10, 0.8, 10, 2.5), (4, 16, 6.1, 16), (13.9, 16, 16, 16)), s_acc_thin),
+            circ(10, 3.6, 1.25, f_bg), rect(6.8, 4.9, 6.4, 2.8, fs(acc_c, stroke, 0.8), 0.8),
+            rect(8.1, 7.7, 3.8, 6.6, f_w, 0.4), rect(8.8, 8.3, 0.9, 5.2, spec, 0.4),
+            pl(((7.2, 14.3), (12.8, 14.3), (12.8, 16.7), (10, 19), (7.2, 16.7)), f_mid, True),
         ]
     elif kind == "chip":
+        cp = ((4.2, 11), (11, 11), (11, 8.9), (12.6, 8.9), (12.6, 12.8), (14.2, 12.8), (14.2, 11), (15.8, 11))
         parts = [
-            rect(1.8, 4.0, 16.4, 12.0, f, 1.6),
-            rect(3.0, 5.2, 14.0, 9.6, ft_flat, 0.8),
-            pl(((4.2, 11.0), (11.0, 11.0), (11.0, 9.1), (12.6, 9.1),
-                (12.6, 12.7), (14.2, 12.7), (14.2, 11.0), (15.8, 11.0)), s),
-            path("M%s L%s M%s L%s M%s L%s M%s L%s" % (
-                p(0.6, 11.0), p(1.8, 11.0), p(8.5, 2.6), p(8.5, 4.0),
-                p(18.2, 11.0), p(19.4, 11.0), p(8.5, 6.5), p(8.5, 11.0)), s),
-        ] + [circ(cx, cy, r, st) for cx, cy in ((4.2, 11.0), (8.5, 6.5), (15.8, 11.0)) for r, st in ((1.3, f), (0.55, dot))]
+            rect(1.6, 3.8, 16.8, 12.4, f_w, 1.8), rect(2.8, 5, 14.4, 10, flat_bg, 0.9),
+            pl(cp, sk(mid_c, 2.1)), pl(cp, s_acc), segs(((8.5, 6.5, 8.5, 11),), s_acc),
+            circ(6.4, 11, 0.72, flat_acc), circ(9.7, 11, 0.72, fs("#c2410c")), circ(13.4, 12.8, 0.72, fs("#c2410c")),
+            segs(((0.6, 11, 1.6, 11), (8.5, 2.5, 8.5, 3.8), (18.4, 11, 19.4, 11)), s),
+        ] + [circ(cx, cy, r, st) for cx, cy in ((4.2, 11), (8.5, 6.5), (15.8, 11)) for r, st in ((1.25, f_w), (0.55, flat_acc))]
     elif kind == "optics_lens":
         parts = [
-            path("M%s Q%s %s Q%s %s Z" % (
-                p(10, 2.2), p(15.4, 10), p(10, 17.8), p(4.6, 10), p(10, 2.2)), ft),
-            path("M%s Q%s %s M%s L%s" % (
-                p(8.8, 5.2), p(7.0, 10), p(8.8, 14.8), p(1.2, 10), p(18.8, 10)), s_thin),
-            pl(((1.4, 6.2), (10.0, 6.2), (18.0, 10.0)), s_thin),
-            pl(((1.4, 13.8), (10.0, 13.8), (18.0, 10.0)), s_thin),
-            circ(18.0, 10.0, 0.95, dot),
+            pl(((1.4, 6.2), (10, 6.2), (18.2, 10), (10, 13.8), (1.4, 13.8)), fs(acc_c, op="0.22"), True),
+            path("M%s Q%s %s Q%s %s Z" % (p(10, 2.2), p(15.4, 10), p(10, 17.8), p(4.6, 10), p(10, 2.2)), f_mid),
+            path("M%s Q%s %s" % (p(8.5, 4.9), p(6.7, 10), p(8.5, 15.1)), spec_s),
+            segs(((1.2, 10, 18.8, 10),), s_thin),
+            pl(((1.4, 6.2), (10, 6.2), (18, 10)), s_acc_thin),
+            pl(((1.4, 13.8), (10, 13.8), (18, 10)), s_acc_thin),
+            circ(18, 10, 1.1, flat_acc),
         ]
     else:
         parts = []
@@ -547,6 +668,7 @@ _SHORT_UNITS = set((
     "mV/s", "U/mL", "g/L", "mg/L", "mol/L", "wt%", "vol%", "mol%", "eV", "Hz", "kHz", "MHz", "GHz",
 ))
 _TRAILING_COUNT_RE = re.compile(u"^[\\u00d7x]\\d+$")
+_SCI_EXP_RE = re.compile(u"^10(?:\\^[+-]?\\d+|[\\u207a\\u207b\\u2070\\u00b9\\u00b2\\u00b3\\u2074-\\u2079]+)(?:/|$)")
 _CJK_TOKEN_RE = re.compile(u"[\u2e80-\uffff]\\s*|[^\\s\u2e80-\uffff]+\\s*")
 _UNIT_STRIP_CHARS = u")]}\uff09\u3011\u300b\u300d\u300f\u3009\u3015.,;:!?\uff0c\u3002\uff1b\uff1a\uff01\uff1f\u3001"
 
@@ -629,9 +751,9 @@ def _wrap_clusters(text):
             step1[-1] += pending
         else:
             step1.append(pending)
-    # Merge NO_START (closing brackets / trailing punct), trailing counts (x2), and digit+unit onto previous cluster
+    # Merge NO_START (closing brackets / trailing punct), trailing counts (x2), scientific notation, and digit+unit
     clusters = []
-    for tok in step1:
+    for idx, tok in enumerate(step1):
         s_tok = tok.strip()
         core_unit = s_tok.rstrip(_UNIT_STRIP_CHARS)
         attach_prev = False
@@ -641,6 +763,11 @@ def _wrap_clusters(text):
             elif s_tok[0] == "." and not (len(s_tok) > 1 and s_tok[1].isalnum()):
                 attach_prev = True
             elif _TRAILING_COUNT_RE.match(core_unit):
+                attach_prev = True
+            elif (s_tok in (u"\u00d7", "x", "X") and re.search(r"\d\s*$", clusters[-1])
+                  and idx + 1 < len(step1) and _SCI_EXP_RE.match(step1[idx + 1].strip().rstrip(_UNIT_STRIP_CHARS))):
+                attach_prev = True
+            elif _SCI_EXP_RE.match(core_unit) and re.search(u"\\d\\s*[\\u00d7xX]\\s*$", clusters[-1]):
                 attach_prev = True
             elif core_unit in _SHORT_UNITS and re.search(u"\\d\\u00d7?\\s*$", clusters[-1]):
                 attach_prev = True
@@ -3843,18 +3970,25 @@ def render_figure(ledger, fig, style=None, units=None):
                 break
         return depth
 
-    def group_fill(gid, seen=None):          # panels are white; nested zones alternate tint and white cleanly across 2+ levels
+    group_pals = {}
+    for gid in figure.groups:
+        group_pals[gid] = _group_palette(figure.groups[gid]["record"], style)
+
+    def group_fill(gid, seen=None):          # panels are white; matched zones/compartments use journal tints; same-tint children alternate white
         record = figure.groups[gid]["record"]
         if is_panel(record):
             return "#ffffff"
+        _, gpal, _ = group_pals.get(gid, (None, None, False))
+        base = gpal["fill"] if (gpal and gpal.get("fill")) else style["group"]["fill"]
         seen = set() if seen is None else seen
         if gid in seen:
-            return style["group"]["fill"]
+            return base
         seen.add(gid)
         parent = record.get("parent")
         if parent in figure.groups:
-            return style["group"]["fill"] if group_fill(parent, seen) == "#ffffff" else "#ffffff"
-        return style["group"]["fill"]
+            pfill = group_fill(parent, seen)
+            return base if pfill != base else "#ffffff"
+        return base
 
     labels = []
     add = out.append
@@ -3899,15 +4033,37 @@ def render_figure(ledger, fig, style=None, units=None):
         item = figure.groups[gid]
         record, box = item["record"], item["box"]
         is_p = is_panel(record)
-        dash = ' stroke-dasharray="%s"' % style["assumed"]["dash"] if record.get("_tier") == "assumed" else ""
+        _, gpal, is_comp = group_pals.get(gid, (None, None, False))
+        mem = (gpal.get("membrane", "") if (is_comp and gpal) else "")
+        if record.get("_tier") == "assumed":
+            dash = ' stroke-dasharray="%s"' % style["assumed"]["dash"]
+        elif mem == "dashed":
+            dash = ' stroke-dasharray="%s %s"' % (fmt(S(5.0)), fmt(S(3.0)))
+        else:
+            dash = ""
         rx = S(8) if is_p else S(7)
-        g_stroke = style["group"].get("panel_stroke", "#94a3b8") if is_p else style["group"].get("stroke", "#b8c5d6")
-        g_width = style["group"].get("panel_width", 1.0) if is_p else style["group"].get("width", 0.95)
+        if is_p:
+            g_stroke = "#64748b"
+            g_width = style["group"].get("panel_width", 1.0)
+        elif gpal and gpal.get("border"):
+            g_stroke = gpal["border"]
+            g_width = 1.05 if is_comp else style["group"].get("width", 0.95)
+        else:
+            g_stroke = style["group"].get("stroke", "#b8c5d6")
+            g_width = style["group"].get("width", 0.95)
+        gx, gy, gw, gh = X(box[0]), Y(box[1]), S(box[2]), S(box[3])
         add('<g id=%s data-kind="group" data-src=%s><title>%s</title>%s' % (
             quoteattr(gid), quoteattr(_data_src(record)), escape(str(record.get("label", ""))), desc_str(record)))
         add('<rect x="%s" y="%s" width="%s" height="%s" rx="%s" fill="%s" stroke="%s" stroke-width="%s"%s/>' % (
-            fmt(X(box[0])), fmt(Y(box[1])), fmt(S(box[2])), fmt(S(box[3])), fmt(rx), group_fill(gid),
+            fmt(gx), fmt(gy), fmt(gw), fmt(gh), fmt(rx), group_fill(gid),
             g_stroke, fmt(S(g_width)), dash))
+        if is_comp and mem in ("double", "double_dashed"):
+            ins = S(3.2)
+            if gw > 2.0 * ins + S(8.0) and gh > 2.0 * ins + S(8.0):
+                in_dash = (' stroke-dasharray="%s %s"' % (fmt(S(4.5)), fmt(S(2.5)))) if mem == "double_dashed" else ""
+                add('<rect x="%s" y="%s" width="%s" height="%s" rx="%s" fill="none" stroke="%s" stroke-width="%s" stroke-opacity="0.85"%s/>' % (
+                    fmt(gx + ins), fmt(gy + ins), fmt(gw - 2.0 * ins), fmt(gh - 2.0 * ins),
+                    fmt(max(S(2.0), rx - ins)), g_stroke, fmt(S(0.85)), in_dash))
         add("</g>")
         group_titles.append((gid, box, group_title(figure, record)))
         labels.append(str(record.get("label", "")))
@@ -4023,9 +4179,17 @@ def render_figure(ledger, fig, style=None, units=None):
             add('<rect x="%s" y="%s" width="%s" height="%s" rx="%s" %s/>' % (fmt(x), fmt(y), fmt(w), fmt(h), fmt(h / 2), paint))
         else:
             add('<rect x="%s" y="%s" width="%s" height="%s" rx="%s" %s/>' % (fmt(x), fmt(y), fmt(w), fmt(h), fmt(S(5)), paint))
+            if w > S(10):
+                n_acc = _node_accent(item, figure, style)
+                add('<rect x="%s" y="%s" width="%s" height="%s" rx="%s" fill="%s" fill-opacity="0.9"/>' % (
+                    fmt(x + S(3)), fmt(y + S(1.2)), fmt(w - S(6)), fmt(S(2.4)), fmt(S(1.2)), n_acc))
         centre = x + w / 2
         if item.get("icon"):
-            add(icon_svg(item["icon"], x + S(6), y + h / 2 - S(10), S(20), style["node"]["stroke"], S(1.0)))
+            ic_pal = _icon_palette(item["icon"], style)
+            add('<rect x="%s" y="%s" width="%s" height="%s" rx="%s" fill="%s" stroke="%s" stroke-opacity="0.28" stroke-width="%s"/>' % (
+                fmt(x + S(5)), fmt(y + h / 2 - S(11)), fmt(S(22)), fmt(S(22)), fmt(S(4)),
+                ic_pal[0], ic_pal[2], fmt(S(0.75))))
+            add(icon_svg(item["icon"], x + S(6), y + h / 2 - S(10), S(20), style["node"]["stroke"], S(1.0), palette=ic_pal))
             centre = x + S(ICON_W) / 2 + w / 2
         lines, plines = item["lines"], item["params"]
         block_h = len(lines) * label_px * 1.28 + len(plines) * param_px * 1.32 + (5 if plines else 0)
@@ -4075,10 +4239,16 @@ def render_figure(ledger, fig, style=None, units=None):
         bx, by, bw, bh = group_title_box(figure, gid, style)
         rx_b, ry_b, rw_b, rh_b = X(bx), Y(by), S(bw), S(bh)
         is_p = is_panel(figure.groups[gid]["record"])
+        _, gpal, _ = group_pals.get(gid, (None, None, False))
         add('<g id=%s data-kind="group-label">' % quoteattr(gid + "-label"))
-        bg = "#e2e8f0" if is_p else "#e8eef7"
-        bdr = "#94a3b8" if is_p else "#cbd5e1"
-        bar_c = "#0f172a" if is_p else "#1e3a5f"
+        if is_p:
+            bg, bdr, bar_c = "#e2e8f0", "#64748b", "#0f172a"
+        elif gpal:
+            bg = gpal.get("header", "#e8eef7")
+            bdr = gpal.get("border", "#cbd5e1")
+            bar_c = gpal.get("bar", "#1e3a5f")
+        else:
+            bg, bdr, bar_c = "#e8eef7", "#cbd5e1", "#1e3a5f"
         add('<rect x="%s" y="%s" width="%s" height="%s" rx="%s" fill="%s" stroke="%s" stroke-width="%s"/>' % (
             fmt(rx_b), fmt(ry_b), fmt(rw_b), fmt(rh_b), fmt(S(4.0)), bg, bdr, fmt(S(0.85 if is_p else 0.75))))
         bar_w = S(3.8 if is_p else 3.2)
@@ -4157,9 +4327,13 @@ def render_figure(ledger, fig, style=None, units=None):
 
     layer("legend")
     if legend_items:
-        lrule_y = oy + (footer_y + notes_h + 2.5) * scale
-        add('<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="#e2e8f0" stroke-width="%s"/>' % (
-            fmt(ox), fmt(lrule_y), fmt(ox + content_w * scale), fmt(lrule_y), fmt(S(0.6))))
+        leg_box_y = oy + (footer_y + notes_h + 2.5) * scale
+        leg_box_h = max(0.0, (legend_h - 3.5) * scale)
+        max_rw = max(legend_row_widths) if legend_row_widths else 0.0
+        leg_box_w = min(content_w, max_rw + 24.0) * scale
+        leg_box_x = ox + (content_w * scale - leg_box_w) / 2.0
+        add('<rect x="%s" y="%s" width="%s" height="%s" rx="%s" fill="#f8fafc" stroke="#e2e8f0" stroke-width="%s"/>' % (
+            fmt(leg_box_x), fmt(leg_box_y), fmt(leg_box_w), fmt(leg_box_h), fmt(S(5.0)), fmt(S(0.85))))
         row_h = legend_px * 1.65
         leg_top = footer_y + notes_h + 6.0
         for r_idx, (row_items, r_w) in enumerate(zip(legend_rows, legend_row_widths)):

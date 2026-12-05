@@ -760,6 +760,34 @@ def test_lifecycle(data, root, report):
     report.add("lifecycle", "tf_chart (TRACEFIG_NO_MPL=1) plots verbatim stdlib SVG with N/R gap and plotted_equals_source",
                ch_ok, "status=%s pes=%s excs=%d" % (ch_res.get("status"), pes_ok, len(ch_excs)))
 
+    # 15. v0.1.7: 32 multi-tone cutaway icons (zero polygon/A-arc) and WCAG AAA palettes
+    sym_bad = []
+    for sym in sorted(tf_core.SYMBOL_NAMES):
+        isvg = tf_draw.icon_svg(sym, 0.0, 0.0, 20.0, "#1e293b", 1.0)
+        if "<polygon" in isvg.lower():
+            sym_bad.append("%s:polygon" % sym)
+            continue
+        try:
+            iroot = ET.fromstring('<svg xmlns="http://www.w3.org/2000/svg">%s</svg>' % isvg)
+        except Exception:
+            sym_bad.append("%s:xml" % sym)
+            continue
+        elems = [el for el in iroot.iter() if el is not iroot]
+        if len(elems) < 3:
+            sym_bad.append("%s:tags=%d" % (sym, len(elems)))
+        elif any(re.search(r"[Aa]", el.get("d") or "") for el in iroot.iter() if el.get("d")):
+            sym_bad.append("%s:arc" % sym)
+    st15 = tf_draw.style_of(tf_core.Paths())
+    pal_audit = tf_out.audit_palette_contrast(st15)
+    pal_keys_bad = [pk for pk in ("icon_palettes", "group_palettes", "compartment_palettes")
+                    if pk in st15 and (not isinstance(st15.get(pk), (dict, list)) or not st15.get(pk))]
+    pal_ok = bool(pal_audit["ok"] and pal_audit["min_palette"] >= 14.0 and pal_audit["secondary"] >= 10.0 and not pal_keys_bad)
+    v17_ok = len(tf_core.SYMBOL_NAMES) == 32 and not sym_bad and pal_ok
+    report.add("lifecycle", "32 cutaway icons (zero polygon/A-arc) and WCAG AAA palettes (>=14:1)",
+               v17_ok, "icons=%d bad=%s min_pal=%.1f:1 sec=%.1f:1%s" % (
+                   len(tf_core.SYMBOL_NAMES), ",".join(sym_bad[:4]) or "0", pal_audit["min_palette"], pal_audit["secondary"],
+                   (" pal_err=%s" % ",".join(pal_keys_bad + pal_audit["failures"][:3])) if (pal_keys_bad or pal_audit["failures"]) else ""))
+
 
 def test_contract_matrix():
     """Verify 10 output_contract shapes end-to-end (in-memory, < 50 ms)."""

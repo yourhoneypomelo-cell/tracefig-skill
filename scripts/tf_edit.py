@@ -1235,18 +1235,19 @@ def patch_svg(data, ops, file_key=None):
       op0, _, op1, _ = tgs; mf = mt = False; nfg, ntg = op0, op1; skb = set()
       def _end(bk, pk, xk, opp):
         if op.get(xk) is not None: return _parse_xy(op[xk], xk)
-        bx, _ = _find_target_err(els, {"target": op[bk]})
-        if bx is None: return None, "%s %r not found" % (bk, op[bk])
+        bval = op.get(bk) or op.get(bk.replace("_box", "_target"))
+        bx, _ = _find_target_err(els, {"target": bval})
+        if bx is None: return None, "%s %r not found" % (bk, bval)
         skb.update(_desc(els, bx["index"])); bb = _el_gbb(els, bx, ms, api)
-        if bb is None: return None, "no bbox for %s %r" % (bk, op[bk])
+        if bb is None: return None, "no bbox for %s %r" % (bk, bval)
         return _resolve_port(bb, op.get(pk), bx, opp)[0::2]
-      if op.get("from_box") or op.get("from_xy") is not None:
+      if op.get("from_box") or op.get("from_target") or op.get("from_xy") is not None:
         mf = True; nfg, pe = _end("from_box", "from_port", "from_xy", op1)
         if pe: probs.append("%s: %s" % (oid, pe)); continue
-      if op.get("to_box") or op.get("to_xy") is not None:
+      if op.get("to_box") or op.get("to_target") or op.get("to_xy") is not None:
         mt = True; ntg, pe = _end("to_box", "to_port", "to_xy", nfg if mf else op0)
         if pe: probs.append("%s: %s" % (oid, pe)); continue
-      if not (mf or mt): probs.append("%s: rewire needs from/to" % oid); continue
+      if not (mf or mt): probs.append("%s: rewire needs target plus to_box/to_xy or from_box/from_xy" % oid); continue
       up, ntgs, re_ = _rewire_local(tg, _am(inv_l, nfg), _am(inv_l, ntg), mf, mt, bool(op.get("keep_midpoints", True)))
       if re_: probs.append("%s: %s" % (oid, re_)); continue
       if not all(qxml(tg, uk, uv_, oid, lbl) for uk, uv_ in up.items()): continue
@@ -1288,6 +1289,7 @@ def patch_svg(data, ops, file_key=None):
   try: after = _parse_svg(new)
   except Exception as e: return data, [], ["the edited SVG does not parse (%s)" % str(e)[:80]]
 
+  re_inserted = set(c.get("element") for c in chgs if c.get("change") == "inserted")
   for ch in chgs:
     el = next((e for e in after if e["attrs"].get("id") == ch["element"]), None)
     if ch["change"] == "text":
@@ -1296,7 +1298,7 @@ def patch_svg(data, ops, file_key=None):
         if el["text"] != exp: return data, [], ["internal: text of %s not found after edit" % ch["element"]]
       elif not any(e["text"] == exp for e in after if e["tag"] in _TEXT_TAGS):
         return data, [], ["internal: text %r not found after edit" % exp]
-    if ch["change"] == "deleted" and el is not None:
+    if ch["change"] == "deleted" and el is not None and ch["element"] not in re_inserted:
       return data, [], ["internal: %s still present after delete" % ch["element"]]
 
   if mk_touch or ptouch or rw_chk:
