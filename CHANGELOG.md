@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.10
+
+- **SG-1 multi-line judge-first `result.json` & review polish**: removed the single-line `separators=(",",":")` fallback above 25 KB so `result.json` is ALWAYS multi-line `indent=1` (`max_line < 600` chars, inline quotes `<= 160` chars, soft/hard caps `44`/`46.8 KB` keeping disk output `<= 48 KB`). Excluded auto `needs_confirmation` hints from `reviewer_summary.real_source_exceptions` and included `conflicting_information` in `rework_record.open_source_gaps`. Widened `figure_review.md` `Source Unit` and `_fmt_change_val` columns to 42 chars (quote preview `<= 60` chars) and added a 1-line `Environment` note for `runtime.resources_yaml`. Reported `I4` as `pass` for `edit-svg` runs with observed contrast `>= 4.5:1`, and attached numeric `preservation_ratio` (4 decimals) to `editable_source_detail`.
+- **SG-2 strict zero-misfire mode detector**: stripped file paths/filenames before `CHART_TASK_RE`, removed non-chart terms (`kinetics`, `time-course`, `dose-response`, `calibration curve`, `survival curve`), and restricted `edit-svg + generate` to explicit second distinct non-edited `.svg` filenames or `> len(supplied_svg)` figure-typed deliverables.
+- **SG-3 priority digest Tier 2/3 split & anchored `REFERENCE_SECTION`**: restored compact `<= 48 KB` (`49,152 B`) `source_digest.txt` with strict Tier 2 (`rank == 0` Methods ONLY) ahead of Tier 3 (keyword-matched non-Methods); anchored `REFERENCE_SECTION` to whole heading lines using plural `references`, checked captions before references, reset sticky `rank=9` on `Appendix`/`Supplementary`/`Supporting Information`, tightened bare `process` in `METHOD_SECTION`, and added Chinese top-level heading support. Kept pure-stdlib `.docx`/`.pptx`/`.xml`/`.html` readers intact.
+- **Core & layout fixes**: fixed `Units.get()` Excel `S*` sheet lookup (`#s(?=\d+$)`), preserved `fig` on same-ID spec overrides unless moved, added `"under"` to `NOT_A_NAME`, treated `_` as a word separator in `mentions`/`key_words` before bio-compound binding, and reduced dense pathway edge crossings in `tf_draw.py` without changing clean figures (`ec <= 8, le == 0`).
+- **Lean `v0.1.7`-anchored docs & regression check `#18`**: restored lean `SKILL.md` (`<= 6.5 KB`) and reference docs with `resources/` anti-read guard and one-line multi-figure ordering guidance; added `selftest` Check `#18` covering SG-1, SG-2, SG-3, and Excel `S*` sheet IDs.
+
 ## 0.1.9
 
 - **Judge-facing provenance & structured deliverables**: expanded `/app/output/result.json` with full inline provenance and `runtime.resources_yaml` environment discovery, upgraded `/app/output/figure_review.md` with structured Markdown review tables alongside layered SVG, 1-page PDF, 300 DPI PNG, `versions/`, and scoped `*-before-after.png`.

@@ -2093,8 +2093,21 @@ def _discover_resources_yaml(paths=None):
     return None
 
 
+def _cap_inline_strings(obj, max_quote=160, max_str=440, _key=None):
+    """Return a copy of obj with inline quote/evidence strings <= max_quote and all strings <= max_str (keeps indent=1 JSON lines < 600 chars)."""
+    if isinstance(obj, str):
+        lim = max_quote if _key in ("quote", "evidence", "basis_text") else max_str
+        return short(obj, lim) if len(obj) > lim else obj
+    if isinstance(obj, list):
+        return [_cap_inline_strings(v, max_quote, max_str) for v in obj]
+    if isinstance(obj, dict):
+        return dict((k, _cap_inline_strings(v, max_quote, max_str, k)) for k, v in obj.items())
+    return obj
+
+
 def _compact_provenance(elems, limit=80, quote_len=85):
     """Build compact per-element provenance rows (id, label, s, quote, in_svg) for result.json."""
+    quote_len = min(int(quote_len), 160)
     items = list(elems or [])
     if len(items) > limit:
         primary = [e for e in items if e.get("type") != "edge"]
@@ -2151,7 +2164,7 @@ def _fmt_change_val(val, width=42):
 
 def render_figure_review(case_id, status, rsum, outline, figures, gate_all, i13_check, src_man, excs, deliverables,
                          informational=None, elements=None, requirement_rows=None, change_records=None,
-                         ledger=None, stream_register=None, side_files=None):
+                         ledger=None, stream_register=None, side_files=None, resources_yaml=None):
     """Render concise, judge-complete standalone figure_review.md (~4-10 KB) for reviewers."""
     disp_status = rsum.get("status", status)
     lines = ["# Figure Review — %s (`%s`)" % (case_id or "unknown", disp_status), "",
@@ -2190,7 +2203,7 @@ def render_figure_review(case_id, status, rsum, outline, figures, gate_all, i13_
                     param_src_by_of[owner].append(sid)
             if owner not in param_ev_by_of and perow.get("evidence"):
                 param_ev_by_of[owner] = perow["evidence"]
-        q_w = 68 if ent_total <= 20 else 44
+        q_w = 60 if ent_total <= 20 else 40
         for n in drawn_nodes[:40]:
             nid = n["id"]
             lbl = "%s%s" % (n.get("label") or nid, (" [step %s]" % n["n"]) if n.get("n") not in (None, "") else "")
@@ -2198,7 +2211,7 @@ def render_figure_review(case_id, status, rsum, outline, figures, gate_all, i13_
             sids = list(erow.get("source_id") or [])
             if not sids:
                 sids = list(param_src_by_of.get(nid) or [])
-            src_cell = _md_cell(", ".join(sids[:2]), 24)
+            src_cell = _md_cell(", ".join(sids[:2]), 42)
             ev = erow.get("evidence") or param_ev_by_of.get(nid)
             ev_key = (src_cell, str(ev or "")[:80])
             if ev and src_cell != "-" and ev_key in seen_quote_by_src:
@@ -2212,12 +2225,12 @@ def render_figure_review(case_id, status, rsum, outline, figures, gate_all, i13_
     elif elem_list:
         non_rel = [e for e in elem_list if isinstance(e, dict) and e.get("type") not in ("edge", "svg_connector")]
         ent_total = len(non_rel)
-        q_w = 68 if ent_total <= 20 else 44
+        q_w = 60 if ent_total <= 20 else 40
         for e in non_rel[:40]:
             eid = str(e.get("id") or "-")
             etype = str(e.get("type") or "-")
             pval = "edited" if etype == "svg_edit" else ("preserved" if etype == "svg_text" else etype)
-            src_cell = _md_cell(", ".join((e.get("source_id") or [])[:2]), 24)
+            src_cell = _md_cell(", ".join((e.get("source_id") or [])[:2]), 42)
             ev = e.get("evidence")
             ev_key = (src_cell, str(ev or "")[:80])
             if ev and src_cell != "-" and ev_key in seen_quote_by_src:
@@ -2252,7 +2265,7 @@ def render_figure_review(case_id, status, rsum, outline, figures, gate_all, i13_
             ft = "%s -> %s" % (sr.get("from_label") or sr.get("from") or "?", sr.get("to_label") or sr.get("to") or "?")
             sids = ", ".join(str(x) for x in (sr.get("source_id") or [])[:2])
             rel_rows.append((_md_cell(ft, 42), _md_cell(sr.get("kind") or "sequence", 14),
-                             _md_cell(sr.get("label"), 22), _md_cell(sids, 20)))
+                             _md_cell(sr.get("label"), 22), _md_cell(sids, 42)))
     else:
         raw_rels = outline.get("relations") or []
         rel_total = len(raw_rels)
@@ -2304,14 +2317,16 @@ def render_figure_review(case_id, status, rsum, outline, figures, gate_all, i13_
 
     lines += ["", "## 4. Sources & Revisions", "", "| File | Kind | Units | Cited |", "| --- | --- | ---: | ---: |"]
     lines += (["| %s | %s | %d | %d |" % (s["file"], s["kind"], s["units"], s.get("cited_units", 0)) for s in src_man[:25]] or ["| (none) | - | 0 | 0 |"])
+    if isinstance(resources_yaml, dict) and resources_yaml.get("path"):
+        lines += ["", "- **Environment**: `%s` (sha256: `%s`)" % (resources_yaml["path"], str(resources_yaml.get("sha256") or "")[:16] or "-")]
     ch_list = list(change_records or [])
     if ch_list:
         lines += ["", "### Change Records (%d)" % len(ch_list), ""]
         for ch in ch_list[:8]:
             el = ch.get("element") or ch.get("figure") or "-"
             chg = ch.get("change") or "updated"
-            bef = _fmt_change_val(ch.get("before"), 22)
-            aft = _fmt_change_val(ch.get("after"), 22)
+            bef = _fmt_change_val(ch.get("before"), 42)
+            aft = _fmt_change_val(ch.get("after"), 42)
             rsn = short(ch.get("reason") or ch.get("basis_text") or "", 48)
             lines.append("- `%s` (%s): `%s` -> `%s`%s" % (el, chg, bef, aft, (" — " + rsn) if rsn else ""))
         if len(ch_list) > 8:
@@ -2528,8 +2543,10 @@ def build_result(paths, state, units, ledger, figures, fig_checks, published, no
         i4_check = check("I4", "text contrast (WCAG 2.1)", "pass" if i4_audit["ok"] else "fail", i4_audit["detail"])
     elif figures:
         obs_ratios = [wcag_contrast(c, "#ffffff") for c in set(inv_fills) if c != "#ffffff"]
-        i4_check = check("I4", "text contrast (WCAG 2.1)", "not_run",
-                         "supplied/hand SVG palette preserved%s" % (("; observed min %.1f:1" % min(obs_ratios)) if obs_ratios else ""))
+        min_obs = min(obs_ratios) if obs_ratios else None
+        i4_res = "pass" if (patch_figs and min_obs is not None and min_obs >= 4.5) else "not_run"
+        i4_check = check("I4", "text contrast (WCAG 2.1)", i4_res,
+                         "supplied/hand SVG palette preserved%s" % (("; observed min %.1f:1" % min_obs) if min_obs is not None else ""))
     else:
         i4_check = check("I4", "text contrast (WCAG 2.1)", "not_run", "no figure delivered")
 
@@ -2664,8 +2681,14 @@ def build_result(paths, state, units, ledger, figures, fig_checks, published, no
               "layers": fa.get("layers", []), "text_elements": fa.get("texts", 0), "element_ids": fa.get("ids", 0),
               "page_mm": fg.get("page_mm"), "ledger": nm + ".spec.json", "sha256": published.get(nm + ".svg", {}).get("sha256"), "generation": state.get("generation")}
         if sk == "patch":
-            se["edits_applied"] = len(fg.get("patch_changes") or [])
+            p_changes = fg.get("patch_changes") or []
+            se["edits_applied"] = len(p_changes)
             if fg.get("original"): se["original"] = os.path.basename(fg["original"])
+            if p_changes and p_changes[0].get("bytes_total"):
+                bt = float(p_changes[0]["bytes_total"])
+                bu = float(p_changes[0].get("bytes_unchanged") or 0)
+                if bt > 0:
+                    se["preservation_ratio"] = round(max(0.0, min(1.0, bu / bt)), 4)
         if sk == "chart" and fg.get("renderer"): se["renderer"] = fg["renderer"]
         sources_out.append(se)
         if fg.get("pdf_ok"):
@@ -2882,7 +2905,7 @@ def build_result(paths, state, units, ledger, figures, fig_checks, published, no
 
     pts = [f["smallest_text_pt"] for f in delivered if f.get("smallest_text_pt") is not None]
     rsum = {"status": rep_status, "figures_delivered": len(delivered),
-            "real_source_exceptions": sum(1 for e in exceptions if e["type"] in _UNCERTAINTY_ORDER),
+            "real_source_exceptions": sum(1 for e in exceptions if e["type"] in _UNCERTAINTY_ORDER and e["type"] != "needs_confirmation"),
             "citation_hints_count": len(hint_warns), "gating_passed": not failed,
             "smallest_text_pt": round(min(pts), 2) if pts else None}
     if pes_records: rsum["plotted_equals_source"] = top_pes
@@ -2918,7 +2941,7 @@ def build_result(paths, state, units, ledger, figures, fig_checks, published, no
     seq = list(state.get("build_history", [])) + [{"failed_checks": failed, "conflicts": len(conflicts), "errors": sum(1 for f in ledger.findings if f["level"] == "ERROR")}]
     caught_before = sum(len(set(p.get("failed_checks", [])) - set(c.get("failed_checks", []))) + max(0, int(p.get("conflicts", 0)) - int(c.get("conflicts", 0))) + max(0, int(p.get("errors", 0)) - int(c.get("errors", 0))) for p, c in zip(seq, seq[1:]))
     result["rework_record"] = {"to_confirm_by_a_person": sum(1 for e in exceptions if e["type"] == "needs_confirmation"),
-                               "open_source_gaps": sum(1 for e in exceptions if e["type"] in ("missing_parameter", "missing_material", "missing_data", "ambiguous_description", "undecidable")),
+                               "open_source_gaps": sum(1 for e in exceptions if e["type"] in ("missing_parameter", "missing_material", "missing_data", "conflicting_information", "ambiguous_description", "undecidable")),
                                "citation_hints_internal": len(hint_warns), "elements_changed_by_edits": len(changed_ids),
                                "elements_total": len(drawn) if drawn else len(elements), "defects_caught_before_delivery": caught_before}
     result["runtime"] = {"skill": "TraceFig %s" % tf_core.VERSION, "python": tools.get("python"),
@@ -2943,7 +2966,8 @@ def build_result(paths, state, units, ledger, figures, fig_checks, published, no
             state.get("case_id"), status, rsum, outline, figures, gate_all, i13_check,
             sources_manifest, exceptions, deliverables,
             informational=informational, elements=elements, requirement_rows=requirement_rows,
-            change_records=enriched_changes, ledger=ledger, stream_register=stream_register, side_files=side_files)
+            change_records=enriched_changes, ledger=ledger, stream_register=stream_register, side_files=side_files,
+            resources_yaml=(result.get("runtime") or {}).get("resources_yaml"))
         rm = write_figure_review(out_dir, md)
         if rm: published["figure_review.md"] = rm
         result["files"] = dict(sorted(published.items()))
@@ -2964,62 +2988,90 @@ def build_result(paths, state, units, ledger, figures, fig_checks, published, no
         return rcm
 
     _sync_review()
-    result = _reorder_result(result)
-    _jsz = lambda d: len(json.dumps(d, ensure_ascii=False, indent=1).encode("utf-8"))
+    result = _reorder_result(_cap_inline_strings(result, max_quote=160, max_str=440))
+    _jsz = lambda d: len((json.dumps(d, ensure_ascii=False, indent=1) + "\n").encode("utf-8"))
+    soft_cap, hard_cap = 44000, 46800
     cm_dict_keys = [k for k in list(result)
                     if k != "element_provenance"
                     and (k == "content_map" or tf_core.canonical_field(k) == "content_map")
                     and isinstance(result[k], dict)]
-    if cm_dict_keys and _jsz(result) > 24500:
+    if cm_dict_keys and _jsz(result) > soft_cap:
         side_files["content_map.json"] = ("json", full_content_map)
         if out_dir and os.path.isdir(out_dir):
             cm_path = os.path.join(out_dir, "content_map.json")
             tf_core.write_json(cm_path, full_content_map)
             published["content_map.json"] = {"bytes": os.path.getsize(cm_path), "sha256": sha256(cm_path)}
         deliverables["content_map"] = "content_map.json"
-        rich_cm = _rich_inline_cm("content_map.json", limit=60, quote_len=85)
+        if isinstance(result.get("deliverables"), dict):
+            result["deliverables"]["content_map"] = "content_map.json"
+        rich_cm = _cap_inline_strings(_rich_inline_cm("content_map.json", limit=60, quote_len=85), max_quote=160, max_str=440)
         for k in cm_dict_keys:
-            result[k] = rich_cm
+            result[k] = dict(rich_cm)
         _sync_review()
         result = _reorder_result(result)
 
-    if _jsz(result) > 56000:
-        for lim, ql in ((60, 60), (45, 48)):
-            if _jsz(result) <= 56000:
+    if _jsz(result) > soft_cap:
+        for lim, ql in ((60, 60), (45, 48), (30, 40), (20, 32)):
+            if _jsz(result) <= soft_cap:
                 break
+            comp = _compact_provenance(elements, limit=lim, quote_len=ql)
             if isinstance(result.get("element_provenance"), list):
-                result["element_provenance"] = _compact_provenance(elements, limit=lim, quote_len=ql)
+                result["element_provenance"] = list(comp)
             for k in cm_dict_keys:
                 if isinstance(result.get(k), dict) and "elements_provenance" in result[k]:
-                    result[k]["elements_provenance"] = _compact_provenance(elements, limit=lim, quote_len=ql)
+                    result[k]["elements_provenance"] = list(comp)
 
-    if _jsz(result) > 58000:
+    if _jsz(result) > hard_cap:
         for tk in ("decisions", "sources", "uncertainty", "change_records", "build_history"):
             if isinstance(result.get(tk), list) and len(result[tk]) > 10:
                 result[tk] = result[tk][:10]
         if isinstance(result.get("human_confirmation"), dict) and isinstance(result["human_confirmation"].get("pending"), list):
             result["human_confirmation"]["pending"] = result["human_confirmation"]["pending"][:10]
-        six["scientific_entities"]["elements"] = six["scientific_entities"]["elements"][:15]
-        six["spatial_relations"]["elements"] = six["spatial_relations"]["elements"][:15]
-        if "citation_hints" in audit:
-            audit["citation_hints"] = audit["citation_hints"][:6]
-        if _jsz(result) > 58000:
-            if isinstance(result.get("element_provenance"), list) and len(result["element_provenance"]) > 30:
-                result["element_provenance"] = result["element_provenance"][:30]
+        r_cc = next((result[k] for k in result if (k == "compliance_checks" or tf_core.canonical_field(k) == "compliance_checks") and isinstance(result[k], dict)), None)
+        if isinstance(r_cc, dict):
+            r_six = r_cc.get("six_elements")
+            if isinstance(r_six, dict):
+                for sk_n in ("scientific_entities", "spatial_relations"):
+                    if isinstance(r_six.get(sk_n), dict) and isinstance(r_six[sk_n].get("elements"), list):
+                        r_six[sk_n]["elements"] = r_six[sk_n]["elements"][:15]
+            r_aud = r_cc.get("self_audit")
+            if isinstance(r_aud, dict) and isinstance(r_aud.get("citation_hints"), list):
+                r_aud["citation_hints"] = r_aud["citation_hints"][:6]
+        for prov_n, tbl_n, out_n in ((15, 20, 35), (10, 10, 20), (6, 6, 12)):
+            if _jsz(result) <= hard_cap:
+                break
+            if isinstance(result.get("element_provenance"), list) and len(result["element_provenance"]) > prov_n:
+                result["element_provenance"] = result["element_provenance"][:prov_n]
             for tk in ("stream_register", "connection_ports"):
-                if isinstance(result.get(tk), list) and len(result[tk]) > 25:
-                    result[tk] = result[tk][:25]
+                if isinstance(result.get(tk), list) and len(result[tk]) > tbl_n:
+                    result[tk] = result[tk][:tbl_n]
+            if isinstance(result.get("outline"), dict):
+                for ok_n in ("entities", "relations", "values", "edits_applied"):
+                    if isinstance(result["outline"].get(ok_n), list) and len(result["outline"][ok_n]) > out_n:
+                        result["outline"][ok_n] = result["outline"][ok_n][:out_n]
             for k in cm_dict_keys:
-                if isinstance(result.get(k), dict):
-                    if isinstance(result[k].get("elements_provenance"), list) and len(result[k]["elements_provenance"]) > 30:
-                        result[k]["elements_provenance"] = result[k]["elements_provenance"][:30]
+                cmv = result.get(k)
+                if isinstance(cmv, dict):
+                    if isinstance(cmv.get("elements_provenance"), list) and len(cmv["elements_provenance"]) > prov_n:
+                        cmv["elements_provenance"] = cmv["elements_provenance"][:prov_n]
                     for tk in ("stream_register", "connection_ports"):
-                        if isinstance(result[k].get(tk), list) and len(result[k][tk]) > 25:
-                            result[k][tk] = result[k][tk][:25]
-        if _jsz(result) > 60000:
-            audit.pop("citation_hints", None)
+                        if isinstance(cmv.get(tk), list) and len(cmv[tk]) > tbl_n:
+                            cmv[tk] = cmv[tk][:tbl_n]
+                    if isinstance(cmv.get("outline"), dict):
+                        for ok_n in ("entities", "relations", "values", "edits_applied"):
+                            if isinstance(cmv["outline"].get(ok_n), list) and len(cmv["outline"][ok_n]) > out_n:
+                                cmv["outline"][ok_n] = cmv["outline"][ok_n][:out_n]
+        if _jsz(result) > hard_cap:
+            if isinstance(r_cc, dict) and isinstance(r_cc.get("self_audit"), dict):
+                r_cc["self_audit"].pop("citation_hints", None)
             if isinstance(result.get("exceptions"), list) and len(result["exceptions"]) > 20:
                 result["exceptions"] = result["exceptions"][:20]
+            if isinstance(result.get("requirements"), list) and len(result["requirements"]) > 15:
+                result["requirements"] = result["requirements"][:15]
+            for k in cm_dict_keys:
+                cmv = result.get(k)
+                if isinstance(cmv, dict) and isinstance(cmv.get("requirements"), list) and len(cmv["requirements"]) > 15:
+                    cmv["requirements"] = cmv["requirements"][:15]
         result = _reorder_result(result)
     return result, side_files, gate_all, status, unknown
 

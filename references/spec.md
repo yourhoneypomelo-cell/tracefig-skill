@@ -1,10 +1,10 @@
 # TraceFig record reference
 
-Version 0.1.9. Printed one section at a time by `tracefig.py help TOPIC`.
+Version 0.1.10. Printed one section at a time by `tracefig.py help TOPIC`.
 
 ## records
 
-One JSON object per line in `/app/work/tracefig/spec/NN-name.json` (`<= 25 records/file`, one figure per file in multi-figure runs). Later record with same `id` replaces earlier one (incrementing `ver`). `{"t":"drop","id":"N07"}` removes a record.
+One JSON object per line in `/app/work/tracefig/spec/NN-name.json` (`<= 25 records/file`; complete figure 1's files before figure 2's). Later record with same `id` replaces earlier one (incrementing `ver`, preserving `fig` unless explicitly moved). `{"t":"drop","id":"N07"}` removes a record.
 
 - `fig`: `id`, `name` (file stem), `kind` (`apparatus|process|flow|route|mechanism|chart`; `pathway` aliases `mechanism`), `title`, `lang`, `layout` (`train|loop|bands|columns|lanes|hub`), `page` (`single|double|slide` or width mm), `dir` (`LR|TB`), `dpi`. For `chart` fields see `help chart`.
 - `group`: `id`, `label`, `kind` (`stage|zone|container|lane|panel`), `parent`, `layout` (for panels), `fig` (auto-inherits from member nodes if omitted), `s`.
@@ -16,14 +16,14 @@ One JSON object per line in `/app/work/tracefig/spec/NN-name.json` (`<= 25 recor
 - `req`: `id`, `from` (`wo:` leaf or prefix), `text`, `status` (`met|partly|not_applicable|blocked`), `by`, `why`.
 - `decision`: `what`, `because`, `cond`. `issue`: `type` (`missing|missing_parameter|ambiguous|conflict|conflicting_information|undecidable`), `detail`, `s`, `action`.
 - `field`: `name`, `value` (unmapped contract field). `ack`: `ids`, `why` (resolves eligible `CONFLICT`s).
-- Evidence: `s`/`s2` are `[UNIT_ID]` values from priority-ranked `<= 64 KB` `source_digest.txt` (indexing JSON, MD, PDF, `.docx`/`.pptx`/`.xml`/`.html`, `.csv`/`.tsv`/`.xlsx`, `.yaml`, SVG, rasters). `ev`: `stated` (default), `supported` (`why`), `assumed` (not drawn unless `"draw":true` + `issue`), `derived`.
+- Evidence: `s`/`s2` are `[UNIT_ID]` values from priority-ranked `<= 48 KB` `source_digest.txt` (JSON, MD, PDF, `.docx`/`.pptx`/`.xml`/`.html`, `.csv`/`.tsv`/`.xlsx`, `.yaml`, SVG, rasters). `ev`: `stated` (default), `supported` (`why`), `assumed` (not drawn unless `"draw":true` + `issue`), `derived`.
 
 ## chart
 
 Used ONLY when numeric `.csv`/`.tsv`/`.xlsx` data exists in `/input` AND the task/workorder requests a quantitative chart:
 - `{"t":"fig","id":"F1","name":"yield","kind":"chart","chart_type":"bar","data":"artifacts/data.csv","x":"Sample","y":"Yield","err":"SD","title":"...","xlabel":"...","ylabel":"...","s":"data:data#header"}`
 - Multi-series on shared y-axis: `"y":["col1","col2"]`, `"err":["sd1","sd2"]`, `"series_labels":["WT-Lac","Eng-Dual"]` (use publication labels, never raw CSV column headers!).
-- `chart_type`: `bar`, `barh`, `grouped_bar`, `stacked_bar`, `line`, `scatter`. Optional: `sheet`, `group_by`, `y2`, `y2_err`, `y2label`, `log_x`, `log_y`, `xlim`, `ylim`, `xticks`, `show_values`, `fit` (`linear`), `ref_lines`, `notes`.
+- `chart_type`: `bar`, `barh`, `grouped_bar`, `stacked_bar`, `line`, `scatter`. Error bars: `err` (alias `y_err`). Optional: `sheet`, `group_by`, `y2`, `y2_err`, `y2label`, `log_x`, `log_y`, `xlim`, `ylim`, `xticks`, `show_values`, `fit` (`linear`), `ref_lines`, `notes`.
 - All plotted numbers come verbatim from the source table (`plotted_equals_source`). Missing/`N/R` cells remain gaps (logged as `missing_data` exceptions, never imputed). Runs matplotlib with automatic pure-stdlib SVG fallback (`TRACEFIG_NO_MPL=1`).
 
 ## flags
@@ -43,13 +43,13 @@ Used ONLY when numeric `.csv`/`.tsv`/`.xlsx` data exists in `/input` AND the tas
 - B29 `CONFLICT` non-integer `count` (move mass/volume to `param`).
 - B30 `CONFLICT` isolated node with no edge or rel.
 - B31 `CONFLICT` numbered steps with zero `sequence` edges.
-- Gates: `K1` SVG/labels/patch bytes; `K2` 1-page PDF & text; `K3` PNG size/clipping/ink/CJK/`>= 6 pt`; `K4` `result.json` contract; `K5` reqs resolved; `K6` zero open `CONFLICT`. Informational checks `I1`–`I13` include 9/9 live self-check (`I11`), geometry (`I12`), and `plotted_equals_source` (`I13`).
+- Gates: `K1` SVG/labels/patch bytes; `K2` 1-page PDF & text; `K3` PNG size/clipping/ink/CJK/`>= 6 pt`; `K4` `result.json` contract; `K5` reqs resolved; `K6` zero open `CONFLICT`.
 
 ## layout
 
 - `page`: `single` (85 mm), `double` (180 mm, default), `slide` (254 mm), or custom mm (height <= 297 mm).
-- `layout` (`resources/layouts.json`): `train`, `loop`, `bands`, `columns`, `lanes`, `hub`. Panels: two `kind:"panel"` groups with own `layout` get `(a)`, `(b)`. Biological compartment palettes (`kind:"compartment"`): `Plasma membrane`, `Cytoplasm`, `Lysosome`, `Autophagosome`, `Nucleus`, `Mitochondria`.
-- Keep 3–6 flat groups; put unnumbered reagents/inputs in one group wired to target steps; keep labels `<= 6` words; attach every parameter to its true owning node (never move a parameter onto a neighbor step to stay at 2 lines; 3-4 compact param lines are fine, or combine short pairs like '27 °C, 168 h') or split figures when `< 6 pt` fails `K3`.
+- `layout` (`resources/layouts.json`): `train`, `loop`, `bands`, `columns`, `lanes`, `hub`. Panels: two `kind:"panel"` groups with own `layout` get `(a)`, `(b)`.
+- Keep 3–6 flat groups; put unnumbered reagents/inputs in one group wired to target steps, and place offline analytical instruments (e.g. `ICS-1100`, HPLC, GC-MS) as explicit nodes linked via sample/signal edges (never only in `alias`). Attach every parameter to its true owning node (3–4 compact param lines or paired values like `27 °C, 168 h` are fine; never shift a param onto a neighbor node); use `slide` or split figures when `< 6 pt` fails `K3`.
 
 ## ops
 
@@ -58,8 +58,8 @@ Used ONLY when numeric `.csv`/`.tsv`/`.xlsx` data exists in `/input` AND the tas
 - Revisions of generated figures: same `id` + `why_change` in a new spec file -> `build` keeps `versions/`, `change_records`, and scoped `*-before-after.png`. `undo [N]` restores last complete spec.
 - In-place supplied-SVG edits (`svgop`, compare-and-swap, atomic, untouched bytes preserved; ALWAYS use `"do"` and a unique `"op_id"` such as `"X1"` so later fixes replace it instead of duplicating):
   - Example: `{"t":"svgop","op_id":"X5","file":"artifacts/start.svg","do":"rewire","target":"sig-line","to_box":"daq-box","to_port":"left","why":"wo:/edits/4"}`
-  - Selectors: `"target"` by `id`, `idx:N` (from `show --svg`), `path:svg/g#layer/tag[i]`, or `"text"` (or `"target":"text"` + `"old"`) with `"nth"`/`"occurrence": 1|2` or `"near_id": "v2-box"` when duplicate text exists. Always pass `"file"`, `"why"`, and `"old"` (for `set_text`/`set_attr`).
-  - `set_text`: pass replacement text in `"to"` (alias `"new"`); use `"\n"` for multiline wrapped labels (automatically emits `<tspan>` lines); literal Unicode (`°`, `μ`, `×`), never `&#176;`; target specific leaf `<tspan>` or `idx:N`.
+  - Selectors: `"target"` by `id`, `idx:N` (from `show --svg`), `path:svg/g#layer/tag[i]`, or `"text"` with `"occurrence"`/`"nth": 1|2` or `"near_id": "v1-box"` when duplicate text exists. Always pass `"file"`, `"why"`, and `"old"` (for `set_text`/`set_attr`).
+  - `set_text`: pass replacement text in `"to"` (aliases `"new"`, `"text"`); use `"\n"` for multiline wrapped labels (emits `<tspan>` lines); literal Unicode (`°`, `μ`, `×`), never `&#176;`; target specific leaf `<tspan>` or `idx:N`.
   - `set_attr`: `attr`/`to` or `attrs:{...}` (patches inline CSS `style` cleanly; reverse marker arrows in one op via `attrs:{"marker-start":"none","marker-end":"url(#arrow)"}`).
   - `set_style`: `styles:{"stroke":"#...","stroke-dasharray":"4 3"}` (+ `"important":true` to override CSS `!important` rules).
   - `reverse_arrow`: reverses ANY arrow in one op—works on `orient="auto"` Bezier curves, fixed-orient markers, and manual `<polygon>`/`<polyline>` arrowheads (target the line or arrowhead by `id` or `idx:N`).
@@ -71,7 +71,6 @@ Used ONLY when numeric `.csv`/`.tsv`/`.xlsx` data exists in `/input` AND the tas
 - `generate` (default): apparatus, process/material flows, technical routes, and bio mechanisms/pathways -> spec records, then `build`.
 - `edit-svg`: supplied starting SVG -> `show --svg`, atomic `svgop` records, then `build` (never redraw).
 - `chart`: numeric `.csv`/`.tsv`/`.xlsx` + quantitative chart request -> `fig` with `kind:"chart"`, then `build`.
-- Multi-mode: a single case can combine an `edit` `fig` (+ `svgop`) alongside `generate` and/or `chart` `fig` records; tag `"fig"` per figure and write one figure per spec file.
 - `adopt` (optional escape hatch): bespoke hand-written SVG in `/app/work/tracefig/draw/NAME.svg` (mm width/height, viewBox, live `<text>`, matching ledger IDs) -> `adopt NAME.svg`.
 
 ## symbols
@@ -106,7 +105,7 @@ Used ONLY when numeric `.csv`/`.tsv`/`.xlsx` data exists in `/input` AND the tas
 
 ## contract
 
-`result.json` (written last with full inline provenance + `runtime.resources_yaml`, plus structured `figure_review.md` tables and `content_map.json` when spilled) holds `case_id`, `status`, `summary`, `human_confirmation`, `decisions`, and all `output_contract` fields (list, dict, JSON Schema, path-typed side files, case-insensitive status vocabularies). Use `{"t":"field","name":"...","value":...}` for unmapped keys. `complete` = all requested figures delivered and `K1`–`K6` pass.
+`result.json` (multi-line `indent=1`, `<= 48 KB`, written last with inline provenance + `runtime.resources_yaml`; full map auto-spilled to `content_map.json` only when `> 44 KB` + structured `figure_review.md`) holds `case_id`, `status`, `summary`, `human_confirmation`, `decisions`, and all `output_contract` fields (list, dict, JSON Schema, path-typed side files, case-insensitive status vocabularies). Use `{"t":"field","name":"...","value":...}` for unmapped keys. `complete` = all requested figures delivered and `K1`–`K6` pass.
 
 ## fallback
 

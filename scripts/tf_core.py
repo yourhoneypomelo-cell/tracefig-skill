@@ -11,7 +11,7 @@ import re
 import time
 import unicodedata
 
-VERSION = "0.1.9"
+VERSION = "0.1.10"
 MIN_TEXT_PT = 6.0          # smallest text a delivered figure may show (gating, K3)
 MAX_PAGE_HEIGHT_MM = 297.0
 
@@ -314,7 +314,7 @@ def stem(word):
 
 
 def key_words(text):
-    s = _norm_greek_lower(_collapse_spaced_formulas_lower(norm(text)))
+    s = re.sub(r"\s+", " ", _norm_greek_lower(_collapse_spaced_formulas_lower(norm(text))).replace("_", " ")).strip()
     for pat, repl in _BIO_BIND:
         s = pat.sub(repl, s)
     out = []
@@ -352,7 +352,7 @@ def mentions(names, sentence_norm, sentence_words=None, sentence_raw=None):
     raw_probe = str(sentence_raw) if sentence_raw is not None else raw_s
     probe_has_upper = any("A" <= ch <= "Z" for ch in raw_probe)
     has_upper = any("A" <= ch <= "Z" or u"\u0391" <= ch <= u"\u03a9" for ch in raw_s)
-    sent = _norm_greek_lower(_collapse_spaced_formulas_lower(norm(raw_s) if has_upper else raw_s))
+    sent = re.sub(r"\s+", " ", _norm_greek_lower(_collapse_spaced_formulas_lower(norm(raw_s) if has_upper else raw_s)).replace("_", " ")).strip()
     if sentence_words is None:
         sentence_words = set(key_words(sent))
     squeezed, expanded = None, list(names)
@@ -363,7 +363,7 @@ def mentions(names, sentence_norm, sentence_words=None, sentence_raw=None):
             expanded.append(stripped)
     for name in expanded:
         raw_name = str(name or "").strip()
-        name_norm = _norm_greek_lower(_collapse_spaced_formulas_lower(norm(raw_name)))
+        name_norm = re.sub(r"\s+", " ", _norm_greek_lower(_collapse_spaced_formulas_lower(norm(raw_name))).replace("_", " ")).strip()
         if not name_norm:
             continue
         if has_cjk(name_norm):
@@ -510,7 +510,7 @@ class Units(object):
     def get(self, uid):
         if not uid:
             return None
-        key = str(uid).strip().lower().replace("#s", ".s")
+        key = re.sub(r"#s(?=\d+$)", ".s", str(uid).strip().lower())
         return self.index.get(key)
 
     def evidence(self):
@@ -543,7 +543,7 @@ def match_wo_unit(uid, units):
         exact = units.get(uid)
         if exact is not None:
             return exact
-        low_key = str(uid).strip().lower().replace("#s", ".s")
+        low_key = re.sub(r"#s(?=\d+$)", ".s", str(uid).strip().lower())
         for k, v in units.items():
             if str(k).lower() == low_key:
                 return v
@@ -557,7 +557,7 @@ def match_wo_unit(uid, units):
     exact = units.get(uid)
     if exact is not None:
         return exact
-    prefix = str(uid).strip().lower().replace("#s", ".s").rstrip("/") + "/"
+    prefix = re.sub(r"#s(?=\d+$)", ".s", str(uid).strip().lower()).rstrip("/") + "/"
     if prefix == "/":
         return None
     for item in units.items:
@@ -675,7 +675,7 @@ _EN_HEAD_NOUN = (
     r"apparatus|setup|set-up|equipment|instrumentation|procedures?|protocols?|preparation|synthesis|fabrication|construction|cultivation|"
     r"characterization(?:\s+techniques?)?|measurements?|testing|tests?|evaluation|assay|analysis|simulation|modeling|modelling|"
     r"results?|findings|observations|discussion|conclusions?|concluding\s+remarks|outlook|perspectives?|future\s+work|"
-    r"references?|bibliography|works?\s+cited|literature\s+cited|notes?\s+and\s+references?|acknowledg(?:e)?ments?|funding(?:\s+information)?|"
+    r"references|bibliography|works?\s+cited|literature\s+cited|notes?\s+and\s+references|acknowledg(?:e)?ments?|funding(?:\s+(?:information|statement|sources?))?|"
     r"author\s+contributions?|competing\s+interests?|conflict(?:s)?\s+of\s+interest|declaration\s+of\s+(?:competing\s+)?interests?|"
     r"data\s+availability|code\s+availability|ethics\s+statement|associated\s+content|supporting\s+information|"
     r"supplementary\s+(?:information|materials?|data|methods?|figures?|tables?)|figure\s+(?:captions?|legends?)|list\s+of\s+(?:figures|tables)|captions?|appendix|appendices)"
@@ -683,12 +683,29 @@ _EN_HEAD_NOUN = (
 _EN_HEAD_ITEM = r"(?:%s)?%s" % (_EN_HEAD_MOD, _EN_HEAD_NOUN)
 _ZH_HEAD_RE = (
     u"(?:\u6458\u8981|\u5f15\u8a00|\u7eea\u8bba|\u524d\u8a00|\u80cc\u666f|\u5b9e\u9a8c\u90e8\u5206|\u5b9e\u9a8c\u65b9\u6cd5|\u5b9e\u9a8c\u6750\u6599|"
-    u"\u6750\u6599\u4e0e\u65b9\u6cd5|\u5b9e\u9a8c\u4e0e\u65b9\u6cd5|\u6750\u6599\u4e0e\u8868\u5f81|\u5b9e\u9a8c\u88c5\u7f6e|\u5b9e\u9a8c\u7cfb\u7edf|"
-    u"\u5b9e\u9a8c\u6d41\u7a0b|\u5b9e\u9a8c\u6b65\u9aa4|\u5236\u5907\u4e0e\u8868\u5f81|\u5236\u5907\u8fc7\u7a0b|\u5236\u5907\u65b9\u6cd5|"
-    u"\u8868\u5f81\u65b9\u6cd5|\u6d4b\u8bd5\u65b9\u6cd5|\u5206\u6790\u65b9\u6cd5|\u88c5\u7f6e\u4e0e\u65b9\u6cd5|\u7ed3\u679c\u4e0e\u8ba8\u8bba|"
-    u"\u5b9e\u9a8c\u7ed3\u679c|\u7ed3\u679c\u4e0e\u5206\u6790|\u7ed3\u679c|\u8ba8\u8bba|\u7ed3\u8bba\u4e0e\u5c55\u671b|\u7ed3\u8bba|\u603b\u7ed3|"
+    u"\u5b9e\u9a8c\u6750\u6599[\u4e0e\u548c\u53ca]\u65b9\u6cd5|\u5b9e\u9a8c\u8bbe\u8ba1[\u4e0e\u548c]\u65b9\u6cd5|"
+    u"\u6750\u6599[\u4e0e\u548c]\u65b9\u6cd5|\u5b9e\u9a8c[\u4e0e\u548c]\u65b9\u6cd5|\u6750\u6599[\u4e0e\u548c]\u8868\u5f81|\u5b9e\u9a8c\u88c5\u7f6e|\u5b9e\u9a8c\u7cfb\u7edf|"
+    u"\u5b9e\u9a8c\u6d41\u7a0b|\u5de5\u827a\u6d41\u7a0b|\u6280\u672f\u8def\u7ebf|\u5b9e\u9a8c\u6b65\u9aa4|\u5236\u5907[\u4e0e\u548c]\u8868\u5f81|\u5236\u5907\u8fc7\u7a0b|\u5236\u5907\u65b9\u6cd5|"
+    u"\u8868\u5f81\u65b9\u6cd5|\u6d4b\u8bd5\u65b9\u6cd5|\u5206\u6790\u65b9\u6cd5|\u88c5\u7f6e[\u4e0e\u548c]\u65b9\u6cd5|\u7ed3\u679c[\u4e0e\u548c]\u8ba8\u8bba|"
+    u"\u5b9e\u9a8c\u7ed3\u679c|\u7ed3\u679c[\u4e0e\u548c]\u5206\u6790|\u7ed3\u679c|\u8ba8\u8bba|\u7ed3\u8bba[\u4e0e\u548c]\u5c55\u671b|\u7ed3\u8bba|\u603b\u7ed3|"
     u"\u53c2\u8003\u6587\u732e|\u5f15\u7528\u6587\u732e|\u81f4\u8c22|\u9e23\u8c22|\u57fa\u91d1\u8d44\u52a9|\u4f5c\u8005\u8d21\u732e|\u5229\u76ca\u51b2\u7a81|"
     u"\u652f\u6301\u4fe1\u606f|\u8865\u5145\u6750\u6599|\u56fe\u8868\u8bf4\u660e|\u9644\u5f55)"
+)
+_APPENDIX_HEAD_RE = re.compile(
+    r"^(?:"
+    r"(?:appendix|appendices)(?:\s+(?:[A-Z]\d*|\d+|S\d+|[IVX]{1,4}))?(?:\s*[:.\-\u2013\u2014]\s*.*|$)|"
+    r"(?:supplementary|supporting)\s+(?:information|materials?|methods?|data|text|section|experimental|notes?)"
+    r"(?:\s+[A-Z0-9.\-]+)?(?:\s*[:.\-\u2013\u2014]\s*.*|$)|"
+    u"(?:\u9644\u5f55|\u8865\u5145\u6750\u6599|\u652f\u6301\u4fe1\u606f)"
+    u"(?:\\s*(?:[A-Z]\\d*|\\d+|S\\d+|[\u4e00\u4e8c\u4e09\u56db\u4e94\u516d\u4e03\u516b\u4e5d\u5341]+))?"
+    u"(?:\\s*[:\uff1a.\u3001\\-\u2013\u2014]\\s*.*|\\s+.*|$)"
+    r")$",
+    re.IGNORECASE,
+)
+_APPENDIX_PROSE_RE = re.compile(
+    r"^(?:appendix|appendices|supplementary|supporting)\b[^:.\n]*\b"
+    r"(?:shows?|presents?|lists?|contains?|provides?|summarizes?|includes?|describes?|is|are|was|were)\b",
+    re.IGNORECASE,
 )
 _KNOWN_HEADING_RE = re.compile(
     r"^(?:%s(?:\s*(?:,?\s*(?:and|&)|/|,)\s*%s){0,2}|%s)$" % (_EN_HEAD_ITEM, _EN_HEAD_ITEM, _ZH_HEAD_RE),
@@ -747,6 +764,10 @@ def _detect_section_heading(line, top_num=None, top_sec=None):
                 body = m_zh.group(1).strip()
     clean_body = body.rstrip(":\uff1a.").strip()
     label = s.rstrip(":\uff1a.").strip()
+    if (clean_body and _APPENDIX_HEAD_RE.match(clean_body)
+            and not re.search(r"[.;?!\u3002\uff1b\uff1f\uff01]$", s)
+            and len(s.split()) <= 14 and not _APPENDIX_PROSE_RE.match(clean_body)):
+        return (label, None, label)
     if clean_body and _KNOWN_HEADING_RE.match(clean_body):
         if has_sub:
             return (label, top_num, top_sec)
@@ -1444,7 +1465,7 @@ def _read_xml_doc(path):
         if tg == "table":
             extract_table(el, sec)
             return
-        if tg in ("sec", "section"):
+        if tg in ("sec", "section", "app"):
             lbl, ttl = "", ""
             for ch in el:
                 ctg = ch.tag.split("}")[-1].lower()
@@ -2141,6 +2162,18 @@ def load_spec(paths):
             for index, old in enumerate(order):
                 if old["id"] == obj["id"]:
                     if old["t"] == kind:
+                        if not obj.get("fig") and old.get("fig"):
+                            old_fig = old["fig"]
+                            ref_gid = obj.get("parent") if kind == "group" else (obj.get("group") if kind == "node" else None)
+                            ref_rec = next((r for r in order if r.get("t") == "group" and r.get("id") == ref_gid), None) if ref_gid else None
+                            moved = bool(ref_rec is not None and ref_rec.get("fig") and ref_rec.get("fig") != old_fig)
+                            if not moved and kind == "edge":
+                                ea = next((r for r in order if r.get("t") == "node" and r.get("id") == obj.get("a")), None)
+                                eb = next((r for r in order if r.get("t") == "node" and r.get("id") == obj.get("b")), None)
+                                if ea and eb and ea.get("fig") and eb.get("fig") and ea.get("fig") == eb.get("fig") and ea.get("fig") != old_fig:
+                                    moved = True
+                            if not moved:
+                                obj["fig"] = old_fig
                         obj["ver"] = old.get("ver", 1) + 1
                         order[index] = obj
                         replaced = True
@@ -3178,34 +3211,63 @@ QUANTITY = re.compile(
      r"ghz\b|mhz\b|khz\b|hz\b|kn\b|n\b|ml\b|μl\b|l\b|μm\b|nm\b|mm\b|cm\b|m\b|mg\b|μg\b|kg\b|g\b)").replace("{SUP}", _SUP_CHARS), re.I)
 DIMENSION = re.compile(r"(?<![\w.\-])\d+(?:\.\d+)?\s?[x×]\s?\d+(?:\.\d+)?(?:\s?[x×]\s?\d+(?:\.\d+)?)?\s?(?:mm|cm|m|μm|nm)\b", re.I)
 METHOD_SECTION = re.compile(
-    r"method|experiment|procedure|preparation|fabrication|test|technique|material|setup|set-up|apparatus|"
-    r"process|protocol|synthesis|measurement|assay|determination|cultivation|construction|characterization|"
-    r"quantification|instrumentation|reagent|reactor|\u65b9\u6cd5|\u5b9e\u9a8c|\u5de5\u827a|\u6750\u6599|\u88c5\u7f6e|\u6d41\u7a0b|\u6d4b\u8bd5|\u5236\u5907|\u6d4b\u5b9a|\u8868\u5f81|\u57f9\u517b|\u6784\u5efa|\u5b9a\u91cf",
+    r"method|experiment|procedure|preparation|fabrication|\btest(?:s|ing)?\b|technique|material|setup|set-up|apparatus|"
+    r"(?:experimental|fabrication|synthesis)\s+process|process\s+(?:flow|description)|"
+    r"protocol|synthesis|measurement|assay|determination|cultivation|construction|characterization|"
+    r"quantification|instrumentation|reagent|reactor|"
+    u"\u65b9\u6cd5|\u5b9e\u9a8c|\u5de5\u827a\u6d41\u7a0b|\u5b9e\u9a8c\u6d41\u7a0b|\u6750\u6599|\u88c5\u7f6e|\u6d4b\u8bd5|\u5236\u5907|\u6d4b\u5b9a|\u8868\u5f81|\u57f9\u517b|\u6784\u5efa|\u5b9a\u91cf",
     re.I,
 )
 CAPTION_SECTION = re.compile(r"(?:figure|fig\.?|scheme|table)?\s*caption|figure\s+legend|\u56fe\u6ce8|\u8868\u6ce8|\u56fe\u8868\u8bf4\u660e", re.I)
 RESULTS_SECTION = re.compile(r"\b(?:results?|findings|observations)\b|\u7ed3\u679c|\u5b9e\u9a8c\u7ed3\u679c", re.I)
 ABSTRACT_SECTION = re.compile(r"\b(?:abstract|summary|synopsis|highlights?|title)\b|\u6458\u8981|\u6982\u8981", re.I)
 INTRO_DISC_SECTION = re.compile(r"\b(?:introduction|background|discussion|conclusions?|concluding|outlook|related\s+work|literature\s+review)\b|\u5f15\u8a00|\u7eea\u8bba|\u524d\u8a00|\u80cc\u666f|\u8ba8\u8bba|\u7ed3\u8bba|\u603b\u7ed3", re.I)
+_REF_PREFIX_RE = (
+    r"(?:(?:\d+(?:\.\d+)*|[ivxlcdm]+)\.?\s+|"
+    u"[\u4e00\u4e8c\u4e09\u56db\u4e94\u516d\u4e03\u516b\u4e5d\u5341]+[\u3001.\uff0e]\\s*)?"
+)
 REFERENCE_SECTION = re.compile(
-    r"\b(?:references?|bibliography|works?\s+cited|literature\s+cited|acknowledg(?:e)?ments?|funding|"
-    r"author\s+contributions?|competing\s+interests?|conflict(?:s)?\s+of\s+interest|declaration\s+of\s+(?:competing\s+)?interests?)\b|"
-    r"\u53c2\u8003\u6587\u732e|\u5f15\u7528\u6587\u732e|\u81f4\u8c22|\u9e23\u8c22|\u57fa\u91d1\u8d44\u52a9|\u5229\u76ca\u51b2\u7a81",
+    r"^" + _REF_PREFIX_RE + r"(?:"
+    r"references|bibliography|works\s+cited|literature\s+cited|notes\s+and\s+references|"
+    r"acknowledg(?:e)?ments?|funding(?:\s+(?:information|statement|sources?))?|"
+    r"author\s+contributions?|competing\s+interests?|conflict(?:s)?\s+of\s+interest|"
+    r"declaration\s+of\s+(?:competing\s+)?interests?|data\s+availability|"
+    u"\u53c2\u8003\u6587\u732e|\u5f15\u7528\u6587\u732e|\u81f4\u8c22|\u9e23\u8c22|"
+    u"\u57fa\u91d1\u8d44\u52a9|\u5229\u76ca\u51b2\u7a81|\u4f5c\u8005\u8d21\u732e"
+    r")\s*[:\uff1a.]?$",
     re.I,
 )
 BACKGROUND_SECTION = INTRO_DISC_SECTION
 
 
+def _is_ref_heading(section):
+    """True only when a heading line (or compound path segment not overridden by appendix/methods) is an anchored reference/ack heading."""
+    s = re.sub(r"\s+", " ", str(section or "")).strip()
+    if not s:
+        return False
+    if REFERENCE_SECTION.match(s):
+        return True
+    segs = [sg.strip() for sg in re.split(r"\s*(?:/|>)\s*", s) if sg.strip()]
+    if len(segs) <= 1:
+        return False
+    last = segs[-1]
+    if REFERENCE_SECTION.match(last):
+        return True
+    if _APPENDIX_HEAD_RE.match(last) or METHOD_SECTION.search(last):
+        return False
+    return any(REFERENCE_SECTION.match(sg) for sg in segs[:-1])
+
+
 def section_rank(unit):
     """0=Caption/Methods/Experimental/Apparatus/Procedure, 1=Results, 2=Abstract/Summary, 3=Intro/Discussion/Conclusion, 4=Other/None, 9=References/Acknowledgments/Funding."""
-    section = str((unit.get("section") if isinstance(unit, dict) else unit) or "")
+    section = str((unit.get("section") if isinstance(unit, dict) else unit) or "").strip()
     if not section:
         return 4
-    if REFERENCE_SECTION.search(section):
-        return 9
-    if CAPTION_SECTION.search(section):
+    if CAPTION_SECTION.search(section) or _CAPTION_RE.match(section):
         return 0
-    if METHOD_SECTION.search(section) and not re.match(r"^(?:\d+(?:\.\d+)*\.?\s+)?(?:experimental\s+results?|\u5b9e\u9a8c\u7ed3\u679c)$", section.strip(), re.I):
+    if _is_ref_heading(section):
+        return 9
+    if METHOD_SECTION.search(section) and not re.match(r"^(?:\d+(?:\.\d+)*\.?\s+)?(?:experimental\s+results?|\u5b9e\u9a8c\u7ed3\u679c)$", section, re.I):
         return 0
     if RESULTS_SECTION.search(section):
         return 1
@@ -3245,7 +3307,7 @@ BRAND_EQUIP = re.compile(
 )
 BRAND_STOP = set("fdm sla sls cnc pcr dna rna uv ir".split())
 BALANCE_EXCLUDE = re.compile(r"\b(?:(?:mass|heat|energy|material|charge|water|carbon)\s+balance|balance\s+gas)\b")
-NOT_A_NAME = set("in on at by for from to the a an fig figs figure figures table tables eq eqs equation section sections ref refs page pages vol no since after before over about around between with and of day days step steps sample samples run runs group groups type types case cases test tests week weeks year years total all each approximately nearly only up".split())
+NOT_A_NAME = set("in on at by for from to the a an fig figs figure figures table tables eq eqs equation section sections ref refs page pages vol no since after before over under about around between with and of day days step steps sample samples run runs group groups type types case cases test tests week weeks year years total all each approximately nearly only up".split())
 
 # Unambiguous Chinese instrument translations for not_in_ledger() (excludes method words like 分光光度法).
 _EN_EQUIP_ZH = dict(

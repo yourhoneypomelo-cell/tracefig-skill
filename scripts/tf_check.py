@@ -27,7 +27,7 @@ SKILL_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ENTRY = os.path.join(SKILL_DIR, "scripts", "tracefig.py")
 ALLOWED_EXT = (".md", ".py", ".json", ".txt")
 FORBIDDEN_SEGMENTS = ("submission", "outputs", "results", "skills", "native_trace", "__pycache__")
-MAX_FILES, MAX_FILE_BYTES, MAX_TOTAL_BYTES, MAX_SKILL_RAW_BYTES = 50, 500 * 1024, 1350000, 7600
+MAX_FILES, MAX_FILE_BYTES, MAX_TOTAL_BYTES, MAX_SKILL_RAW_BYTES = 50, 500 * 1024, 1150000, 6600
 SECRET = re.compile(r"(asp_[A-Za-z0-9]{12,}|sk-[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|"
                     r"AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY|BOHRIUM_ACCESS_KEY\s*=|Authorization:\s*Bearer\s+[A-Za-z0-9._-]{16,})")
 STOP_EARLY = ("stop on ready", "do not inspect", "don't inspect", "stop early", "skip inspection", "ready_to_finish",
@@ -672,7 +672,7 @@ def test_lifecycle(data, root, report):
                f1_n == ["N1", "N2"] and f2_n == ["N3", "N4"] and f2_e == ["E2"] and f2_g == ["G2", "G2a"] and not b19_cross,
                "F1=%s F2=%s F2_edges=%s F2_groups=%s B19=%d" % (f1_n, f2_n, f2_e, f2_g, len(b19_cross)))
 
-    # 11. v0.1.6/v0.1.9: <=64 KB source_digest.txt + count_call increments without debounce
+    # 11. v0.1.6/v0.1.10: <=48 KB source_digest.txt + count_call increments without debounce
     f_dg = os.path.join(root, "life-digest")
     materialize(base, cases, f_dg)
     tf_core.write_text(os.path.join(f_dg, "input", "artifacts", "yields.csv"), "Sample,Yield,SD\nPt/C,84.2,2.1\nPd/C,N/R,\n")
@@ -682,20 +682,23 @@ def test_lifecycle(data, root, report):
     dg_txt = dg_raw.decode("utf-8", "replace")
     run(f_dg, ["show", "SYN-P001"])
     calls_after = (tf_core.load_json(os.path.join(f_dg, "work", "tracefig", "state.json"), {}) or {}).get("calls", 0)
-    dg_ok = (0 < len(dg_raw) <= 64000 and "SYN-001" in dg_txt and "output_contract" in dg_txt
+    dg_ok = (0 < len(dg_raw) <= 49152 and "SYN-001" in dg_txt and "output_contract" in dg_txt
              and "yields.csv" in dg_txt and "N/R" in dg_txt and "[SYN-P00" in dg_txt
              and "source_digest.txt" in st_dg["out"] and calls_after >= 2)
-    report.add("lifecycle", "start writes <=64 KB source_digest.txt (with N/R hints) and count_call counts every call",
+    report.add("lifecycle", "start writes <=48 KB source_digest.txt (with N/R hints) and count_call counts every call",
                dg_ok, "bytes=%d calls=%d" % (len(dg_raw), calls_after))
 
-    # 12. v0.1.6/v0.1.9: <=56 KB result.json + standalone figure_review.md
+    # 12. v0.1.6/v0.1.10: <=48 KB multi-line result.json + standalone figure_review.md
     rj_path = os.path.join(folder3, "output", "result.json")
     rv_path = os.path.join(folder3, "output", "figure_review.md")
-    rj_sz = os.path.getsize(rj_path) if os.path.isfile(rj_path) else 999999
+    rj_raw = open(rj_path, "rb").read() if os.path.isfile(rj_path) else b""
+    rj_sz = len(rj_raw) if rj_raw else 999999
+    rj_lines = rj_raw.decode("utf-8", "replace").splitlines()
     rv_sz = os.path.getsize(rv_path) if os.path.isfile(rv_path) else 0
-    rev_ok = rj_sz <= 57344 and rv_sz > 40 and "figure_review.md" in (res3.get("files") or {})
-    report.add("lifecycle", "build emits <=56 KB result.json and standalone figure_review.md",
-               rev_ok, "result=%d B review=%d B" % (rj_sz, rv_sz))
+    rev_ok = (rj_sz <= 49152 and len(rj_lines) > 10 and max((len(l) for l in rj_lines), default=0) < 600
+              and rv_sz > 40 and "figure_review.md" in (res3.get("files") or {}))
+    report.add("lifecycle", "build emits <=48 KB multi-line result.json and standalone figure_review.md",
+               rev_ok, "result=%d B lines=%d review=%d B" % (rj_sz, len(rj_lines), rv_sz))
 
     # 13. v0.1.6: bio SBGN edges (activate, inhibit, catalyze, bind) + zero <polygon>
     bio_u = tf_core.Units()
@@ -824,8 +827,8 @@ def test_lifecycle(data, root, report):
     report.add("lifecycle", "v0.1.8 svgop guards (missing to/newline/occurrence/near_id), B28 confocal signal and tf_chart y_err",
                e_ok and b28_ok and yerr_ok, "svgop=%s b28=%s yerr=%s" % (e_ok, b28_ok, yerr_ok))
 
-    # 17. v0.1.9: priority-partitioned 64 KB digest, stdlib docx/JATS XML readers, and combined edit-svg + generate mode
-    f17 = os.path.join(root, "life-v019-digest")
+    # 17. v0.1.10: priority-partitioned 48 KB digest, stdlib docx/JATS XML readers, and combined edit-svg + generate mode
+    f17 = os.path.join(root, "life-v0110-digest")
     os.makedirs(os.path.join(f17, "input", "artifacts"), exist_ok=True)
     tf_core.write_json(os.path.join(f17, "input", "case.json"), {"case_id": "SYN-V19", "output_contract": ["case_id", "status"]})
     tf_core.write_text(os.path.join(f17, "input", "task.md"), "Draw the experimental apparatus diagram of the reactor system.\n")
@@ -843,7 +846,7 @@ def test_lifecycle(data, root, report):
     d17_p = os.path.join(f17, "work", "tracefig", "source_digest.txt")
     d17_raw = open(d17_p, "rb").read() if os.path.isfile(d17_p) else b""
     d17_txt = d17_raw.decode("utf-8", "replace")
-    dig17_ok = (0 < len(d17_raw) <= 64000 and u"85 \u00b0C" in d17_txt and "Fixed-bed reactor" in d17_txt
+    dig17_ok = (0 < len(d17_raw) <= 49152 and u"85 \u00b0C" in d17_txt and "Fixed-bed reactor" in d17_txt
                 and "84.2" in d17_txt and "Figure 3." in d17_txt and "REF_OMIT_999" not in d17_txt
                 and "reference/acknowledgment" in d17_txt)
     f17d = os.path.join(root, "life-v019-docs")
@@ -884,9 +887,171 @@ def test_lifecycle(data, root, report):
     st17m = run(f17m, ["start"])
     mode17_ok = ("MODE: edit-svg + " in st17m["out"] and "DELIVERABLE NAMES:" in st17m["out"]
                  and "fig1_edited.svg" in st17m["out"] and "fig2_route.svg" in st17m["out"])
-    report.add("lifecycle", "v0.1.9 priority 64 KB digest (omits refs), stdlib docx/JATS readers, and combined edit-svg+generate mode",
+    report.add("lifecycle", "priority 48 KB digest (omits refs), stdlib docx/JATS readers, and combined edit-svg+generate mode",
                dig17_ok and docx_ok and jats_ok and mode17_ok,
                "digest=%s(%dB) docx=%s jats=%s mode=%s" % (dig17_ok, len(d17_raw), docx_ok, jats_ok, mode17_ok))
+
+    # 18. v0.1.10 regressions: SG-1 multi-line result.json (>25 KB), SG-2 strict mode matrix, SG-3 Tier 2/3 & anchored refs, P-41 Excel S* sheets
+    import tracefig as _tf_mod
+    # 18a. SG-1: synthetic result.json > 25 KB must stay multi-line indent=1 (lines > 50, max_line < 600, inline quote <= 160)
+    f18r = os.path.join(root, "life-v0110-sg1")
+    for sub in ("input", "work/tracefig/spec", "output"):
+        os.makedirs(os.path.join(f18r, sub), exist_ok=True)
+    tf_core.write_json(os.path.join(f18r, "input", "case.json"), {
+        "case_id": "SYN-V110-SG1",
+        "output_contract": ["case_id", "status", "editable_source", "export_artifact", "content_map", "compliance_checks", "exceptions"],
+    })
+    long_q = "Detailed catalyst preparation description repeated for provenance length checking. " * 4
+    sg1_u = tf_core.Units()
+    sg1_u.files = [{"path": "material.json", "kind": "material", "bytes": 4096}]
+    sg1_recs = [{"t": "fig", "id": "F1", "name": "bigfig", "kind": "process", "title": "Multi-stage process"}]
+    for i in range(1, 36):
+        uid = "M-P%03d" % i
+        sg1_u.add(uid, "material", "material.json", "Unit Module%02d operated at %d C under steady nitrogen flow. %s" % (i, 100 + i, long_q))
+        sg1_recs.append({"t": "node", "id": "N%02d" % i, "label": "Module%02d Reactor Unit" % i, "s": uid})
+        if i > 1:
+            sg1_recs.append({"t": "edge", "id": "E%02d" % (i - 1), "a": "N%02d" % (i - 1), "b": "N%02d" % i, "kind": "material", "s": uid})
+        if i <= 12:
+            sg1_recs.append({"t": "param", "id": "N%02d.T" % i, "of": "N%02d" % i, "k": "T", "v": str(100 + i), "u": "C", "s": uid})
+    sg1_l = tf_core.Ledger()
+    sg1_l.records = sg1_recs
+    sg1_l.by_id = dict((r["id"], r) for r in sg1_recs)
+    tf_core.run_rules(sg1_l, sg1_u)
+    sg1_figs = [{"fig": "F1", "name": "bigfig", "source": "engine", "svg": None, "svg_ok": True, "pdf_ok": True, "png_ok": True,
+                 "page_mm": [180.0, 120.0], "dpi": 300, "labels": ["Module%02d Reactor Unit" % i for i in range(1, 36)],
+                 "layers": ["nodes", "edges"], "legend": ["material"], "version": 1, "overflow": None, "smallest_text_pt": 7.0,
+                 "deterministic": True, "svg_ids": ["N%02d" % i for i in range(1, 36)], "svg_texts": [],
+                 "svg_facts": {"layers": ["nodes", "edges"], "texts": 35, "ids": 70}, "pdf_fonts": [], "png_px": [2126, 1417],
+                 "backend": "pw", "png_tool": "pymupdf", "attempts": []}]
+    sg1_fc = [[{"id": k, "name": k, "result": "pass", "detail": "ok"} for k in ("K1", "K2", "K3")]]
+    sg1_pub = {"bigfig.svg": {"bytes": 4096, "sha256": "a" * 64}, "bigfig.pdf": {"bytes": 4096, "sha256": "b" * 64}, "bigfig.png": {"bytes": 4096, "sha256": "c" * 64}}
+    sg1_st = {"case_id": "SYN-V110-SG1", "contract": tf_core.parse_contract({"output_contract": ["case_id", "status", "editable_source", "export_artifact", "content_map", "compliance_checks", "exceptions"]}),
+              "status_words": [], "started_at": time.time(), "tools": {"python": sys.version.split()[0], "modules": {"playwright": True}, "commands": {}},
+              "generation": 1, "builds": 1, "invocations": 2, "change_records": []}
+    sg1_res, _, _, _, _ = tf_out.build_result(case_paths(f18r), sg1_st, sg1_u, sg1_l, sg1_figs, sg1_fc, sg1_pub, "")
+    sg1_raw = json.dumps(sg1_res, ensure_ascii=False, indent=1) + "\n"
+    sg1_lines = sg1_raw.splitlines()
+    sg1_bytes = len(sg1_raw.encode("utf-8"))
+    sg1_maxl = max((len(l) for l in sg1_lines), default=0)
+    sg1_src = tf_core.read_text(ENTRY)
+    sg1_ok = (25000 < sg1_bytes <= 48000 and len(sg1_lines) > 50 and sg1_maxl < 600
+              and 'separators=(",", ":")' not in sg1_src and 'separators=(",",":")' not in sg1_src)
+
+    # 18b. SG-2: strict zero-misfire mode matrix
+    def _mk_wo_units(task_txt, delivs=None, has_csv=None, has_svg=None):
+        uu = tf_core.Units()
+        uu.add("task:p1", "task", "task.md", task_txt)
+        if has_csv:
+            uu.files.append({"path": has_csv, "kind": "data", "bytes": 64})
+            uu.add("data:t#header", "data", has_csv, "Time | Value")
+            uu.add("data:t#r1", "data", has_csv, "Time=1; Value=42.5")
+        if has_svg:
+            for sp_f in has_svg:
+                uu.files.append({"path": sp_f, "kind": "supplied-svg", "bytes": 120})
+        if delivs is not None:
+            for di, dv in enumerate(delivs):
+                if isinstance(dv, dict):
+                    for dk, dvv in dv.items():
+                        if isinstance(dvv, list):
+                            for li, lv in enumerate(dvv):
+                                uu.add("wo:/deliverables/%d/%s/%d" % (di, dk, li), "workorder", "wo.json", str(lv))
+                        else:
+                            uu.add("wo:/deliverables/%d/%s" % (di, dk), "workorder", "wo.json", str(dvv))
+                else:
+                    uu.add("wo:/deliverables/%d" % di, "workorder", "wo.json", str(dv))
+        return uu
+
+    def _eval_mode(uu, sup_svgs=()):
+        nt = _tf_mod.numeric_data_files(uu)
+        wa = " ".join(x["text"] for x in uu.items if x["kind"] in ("workorder", "task", "case"))
+        wc = bool(nt and _tf_mod.CHART_TASK_RE.search(_tf_mod._strip_paths_for_mode(wa)))
+        fc, _ = _tf_mod._workorder_deliverables(uu, supplied_svg=sup_svgs)
+        eg = bool(sup_svgs and fc > len(sup_svgs))
+        if sup_svgs:
+            return "edit-svg" + (" + chart" if wc else "") + (" + generate" if eg else "")
+        return "chart" if wc else "generate"
+
+    f18_r05 = os.path.join(root, "life-v0110-r05")
+    os.makedirs(os.path.join(f18_r05, "input", "artifacts"), exist_ok=True)
+    tf_core.write_json(os.path.join(f18_r05, "input", "case.json"), {"case_id": "SYN-R05M", "output_contract": ["case_id", "status"]})
+    tf_core.write_text(os.path.join(f18_r05, "input", "task.md"), "Draw the bioprocess technical route using artifacts/bioreactor-timecourse.csv operating summary.\n")
+    tf_core.write_text(os.path.join(f18_r05, "input", "artifacts", "bioreactor-timecourse.csv"), "Hour,OD600\n0,0.2\n24,4.8\n")
+    r05_cli_ok = "MODE: generate" in run(f18_r05, ["start"])["out"]
+    edit_cases = [
+        [{"name": "start-edited.svg"}, {"name": "audit-report.md", "type": "report"}],
+        [{"name": "start-patched.svg"}, {"name": "changelog.txt", "type": "changelog"}, {"name": "before-after.png"}],
+        [{"name": "start-modified.svg"}, {"name": "change_table.csv", "type": "change_table"}, {"name": "result.json"}],
+        [{"name": "start.svg"}, {"name": "start.pdf"}, {"name": "start.png"}, {"name": "start.tiff"}, {"name": "start.jpg"}, {"name": "start.eps"}],
+        [{"name": "start-edited.svg"}, {"name": "manifest.json", "type": "manifest"}, {"name": "metadata.json", "type": "metadata"}, {"name": "run.log", "type": "log"}],
+        ["Patched SVG figure output", "Change log report summarizing edits", "Before-and-after comparison panel", "Audit metadata JSON table"],
+    ]
+    sg2_edit_ok = all(_eval_mode(_mk_wo_units("Edit start.svg per notes.", d, has_svg=["artifacts/start.svg"]), ["artifacts/start.svg"]) == "edit-svg" for d in edit_cases)
+    sg2_nonchart_ok = all(
+        _eval_mode(_mk_wo_units(prompt, has_csv="artifacts/assay-kinetics.csv")) == "generate"
+        for prompt in (
+            "Draw the reactor schematic used to measure adsorption kinetics in artifacts/assay-kinetics.csv.",
+            "Illustrate the dose-response screening workflow with assay-kinetics.csv parameters.",
+            "Generate the calibration curve sample preparation procedure referencing standards.csv.",
+            "Show the survival curve animal cohort timeline from table.csv.",
+        )
+    )
+    sg2_chart_ok = _eval_mode(_mk_wo_units("Plot a bar chart of yield from artifacts/yields.csv.", has_csv="artifacts/yields.csv")) == "chart"
+    sg2_combo_ok = _eval_mode(_mk_wo_units("Edit start.svg and generate route2.svg.", [{"name": "start-edited.svg"}, {"name": "route2.svg"}], has_svg=["artifacts/start.svg"]), ["artifacts/start.svg"]) == "edit-svg + generate"
+    sg2_ok = r05_cli_ok and sg2_edit_ok and sg2_nonchart_ok and sg2_chart_ok and sg2_combo_ok
+
+    # 18c. SG-3: anchored REFERENCE_SECTION, caption precedence, sticky Appendix reset, and 70 KB keyword-dense Intro vs 100% Methods
+    sr_ok = (
+        tf_core.section_rank("2.2 Reference Electrode Setup") == 0
+        and tf_core.section_rank("Materials / Reference Compounds") == 0
+        and tf_core.section_rank("Experimental > Reference Catalyst Preparation") == 0
+        and tf_core.section_rank("2.6 Reference Standard Preparation") == 0
+        and tf_core.section_rank("Figure 1. Reference schematic of reactor") == 0
+        and tf_core.section_rank("Table 1. Summary of reference values") == 0
+        and tf_core.section_rank("3.2 Funding and Cell Growth") != 9
+        and tf_core.section_rank("5.1.2 Technoeconomic Analysis of the Novel Microwave Process") != 0
+        and tf_core.section_rank("References") == 9
+        and tf_core.section_rank("6. References") == 9
+        and tf_core.section_rank(u"\u4e00\u3001\u5b9e\u9a8c\u6750\u6599\u4e0e\u65b9\u6cd5") == 0
+    )
+    f18_dig = os.path.join(root, "life-v0110-sg3")
+    os.makedirs(os.path.join(f18_dig, "input"), exist_ok=True)
+    tf_core.write_json(os.path.join(f18_dig, "input", "case.json"), {"case_id": "SYN-SG3", "output_contract": ["case_id", "status"]})
+    tf_core.write_text(os.path.join(f18_dig, "input", "task.md"), "Draw the photocatalyst photoreactor zeolite quartzbed membrane assembly.\n")
+    _kws = ("photocatalyst", "photoreactor", "zeolite", "quartzbed", "membrane")
+    dense_intro = "\n\n".join(
+        "Intro paragraph %d reviewing %s literature and prior historical overview across many published studies without operating specs." % (i, _kws[i % 5])
+        for i in range(620)
+    )
+    meth_paras = ["METH_KEEP_%02d: quartzbed operated at %d C with zeolite charge %d mg." % (i, 200 + i, 50 + i) for i in range(12)]
+    tf_core.write_text(
+        os.path.join(f18_dig, "input", "paper.txt"),
+        "1. Introduction\n\n" + dense_intro + "\n\n2. Experimental Methods\n\n" + "\n\n".join(meth_paras)
+        + "\n\nReferences\n\n[1] Smith et al. REF_DROP_777.\n\nAppendix A. Experimental Setup\n\nAPPX_KEEP_99: auxiliary trap held at 4 C.\n",
+    )
+    run(f18_dig, ["start"])
+    d18_p = os.path.join(f18_dig, "work", "tracefig", "source_digest.txt")
+    d18_raw = open(d18_p, "rb").read() if os.path.isfile(d18_p) else b""
+    d18_txt = d18_raw.decode("utf-8", "replace")
+    sg3_ok = (sr_ok and 0 < len(d18_raw) <= 49152
+              and all(("METH_KEEP_%02d" % i) in d18_txt for i in range(12))
+              and "APPX_KEEP_99" in d18_txt and "REF_DROP_777" not in d18_txt)
+
+    # 18d. P-41: Units.get() Excel S* sheet IDs + #sN sentence suffix + underscore mentions
+    u_xl = tf_core.Units()
+    for uid in ("data:book#Sheet1!r2", "data:book#ScaleUp!r3", "data:book#Summary!r2", "data:book#S1!r2", "C01-P004.s2"):
+        u_xl.add(uid, "data" if uid.startswith("data:") else "material", "f", "Phytase_Activity_U_mL = 128")
+    p41_ok = (
+        u_xl.get("data:book#Sheet1!r2") is not None
+        and u_xl.get("data:book#ScaleUp!r3") is not None
+        and u_xl.get("data:book#Summary!r2") is not None
+        and u_xl.get("data:book#S1!r2") is not None
+        and u_xl.get("C01-P004#s2") is not None
+        and tf_core.mentions(["Phytase activity"], "Phytase_Activity_U_mL = 128")
+        and "under" in tf_core.NOT_A_NAME
+    )
+    report.add("lifecycle", "v0.1.10 guards: SG-1 multiline result.json, SG-2 strict mode, SG-3 Tier 2/refs/appendix, P-41 Excel S* sheets",
+               sg1_ok and sg2_ok and sg3_ok and p41_ok,
+               "sg1=%s(%dB/%dL/max%d) sg2=%s sg3=%s(%dB) p41=%s" % (sg1_ok, sg1_bytes, len(sg1_lines), sg1_maxl, sg2_ok, sg3_ok, len(d18_raw), p41_ok))
 
 
 def test_contract_matrix():

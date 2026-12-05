@@ -2198,7 +2198,7 @@ def _layout_aesthetic(option, fig, style, ledger=None):
     fill = min(1.0, top_area / canvas)
     ratio = option.width / max(option.height, 1.0)
     aspect_pen = max(0.0, ratio - 1.8) * 0.08 + max(0.0, 0.55 - ratio) * 0.12
-    score = scale * 1.25 + fill * 0.35 - min(ec, 24) * 0.025 - aspect_pen - polish_pen
+    score = scale * 1.25 + fill * 0.35 - (min(ec, 24) * 0.025 + max(0, ec - 24) * 0.015) - aspect_pen - polish_pen
     return (0 if hard_bad == 0 else -hard_bad, k3_ok, 0 if ro_bad == 0 else -ro_bad,
             0 if le_bad == 0 else -le_bad, 0 if soft_bad == 0 else -soft_bad, round(score, 4), round(scale, 4))
 
@@ -2231,8 +2231,10 @@ def best_layout(ledger, fig, style, _bio_auto=True):
 
     best_pair = max(candidates, key=_rank)
     best_score = _rank(best_pair)
-    best_ec = int((getattr(best_pair[1], "issues", {}) or {}).get("edge_crossings", 0))
-    best_fh = len((getattr(best_pair[1], "issues", {}) or {}).get("frame_hugs", []))
+    best_iss = getattr(best_pair[1], "issues", {}) or {}
+    best_ec = int(best_iss.get("edge_crossings", 0))
+    best_fh = len(best_iss.get("frame_hugs", []))
+    le_bad = len(best_iss.get("label_edges", []))
     # Try wider/compact wraps if text fell under 6 pt, any defect/reading-order/label-edge/frame-hug remained, or crossing density is high (D50/D51)
     if (best_score[:5] != (0, 1, 0, 0, 0) or best_ec > 8 or best_fh > 0) and not fig.get("page_fixed"):
         k3_rescue = (best_score[1] == 0)
@@ -2241,6 +2243,12 @@ def best_layout(ledger, fig, style, _bio_auto=True):
             attempts = ((0.50, 1.0), (1.35, 1.0), (1.65, 1.0), (1.0, 0.78), (0.72, 0.78), (0.50, 0.78), (1.35, 0.78), (0.65, 0.68), (0.85, 0.68), (0.46, 0.62))
             dirs = (("TB", "LR"), ("LR", "LR"), ("LR", "TB"), ("TB", "TB"))
             if best_score[0] == 0 and best_score[2] == 0:
+                fpt = style["font_pt"]
+                pre_floor = max(0.0, max(fpt["min"] / float(fpt["label"]), (tf_core.MIN_TEXT_PT - 0.02) / float(min(fpt["param"], fpt["edge"], fpt["legend"]))) - 0.03)
+        elif best_ec > 8 or le_bad > 0:
+            attempts = ((1.15, 1.0), (1.28, 1.0), (1.25, 0.78), (1.25, 0.76), (0.50, 0.78))
+            dirs = (("TB", "LR"), ("LR", "LR"), ("LR", "TB"), ("TB", "TB"))
+            if best_score[0] == 0 and best_score[1] == 1:
                 fpt = style["font_pt"]
                 pre_floor = max(0.0, max(fpt["min"] / float(fpt["label"]), (tf_core.MIN_TEXT_PT - 0.02) / float(min(fpt["param"], fpt["edge"], fpt["legend"]))) - 0.03)
         else:
@@ -3935,10 +3943,19 @@ def render_figure(ledger, fig, style=None, units=None):
     ch, content_w, content_h, page_w_mm, fixed_h, avail_w, scale, min_scale, max_h, width_scale, smallest_pt, hard_bad = _prepare_metrics(figure)
     if str(fig.get("kind", "")).lower() in ("mechanism", "pathway"):
         has_auto_bio = any(it.get("icon") and not str((it.get("record") or {}).get("sym") or "").strip() for it in figure.nodes.values())
-        if has_auto_bio and (smallest_pt < 6.4 or hard_bad > 0):
+        cur_iss = getattr(figure, "issues", {}) or {}
+        cur_ec = int(cur_iss.get("edge_crossings", 0))
+        cur_le = len(cur_iss.get("label_edges", []))
+        if has_auto_bio and (hard_bad > 0 or smallest_pt < tf_core.MIN_TEXT_PT or cur_ec >= 18
+                             or (smallest_pt < 6.4 and (len(figure.nodes) < 18 or cur_le > 0 or cur_ec > 14))):
             fb = best_layout(ledger, fig, style, _bio_auto=False)
             fb_m = _prepare_metrics(fb)
-            if hard_bad > fb_m[11] or (smallest_pt < 6.4 and fb_m[10] > smallest_pt + 1e-6 and fb_m[11] <= hard_bad):
+            fb_iss = getattr(fb, "issues", {}) or {}
+            fb_ec = int(fb_iss.get("edge_crossings", 0))
+            fb_le = len(fb_iss.get("label_edges", []))
+            if (hard_bad > fb_m[11]
+                    or (smallest_pt < 6.4 and fb_m[10] > smallest_pt + 1e-6 and fb_m[11] <= hard_bad)
+                    or (fb_m[10] >= tf_core.MIN_TEXT_PT and fb_m[11] <= hard_bad and fb_le <= cur_le and cur_ec - fb_ec >= 6)):
                 figure = fb
                 ch, content_w, content_h, page_w_mm, fixed_h, avail_w, scale, min_scale, max_h, width_scale, smallest_pt, hard_bad = fb_m
     title = ch["title"]

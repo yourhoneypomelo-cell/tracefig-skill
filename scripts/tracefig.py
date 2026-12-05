@@ -27,7 +27,7 @@ import tf_out  # noqa: E402
 
 MAX_LINES = 60
 MAX_CHARS = 7800
-DIGEST_MAX_BYTES = 64000
+DIGEST_MAX_BYTES = 49152
 COMMAND_SECONDS = float(os.environ.get("TRACEFIG_COMMAND_SECONDS") or 40.0)
 ANSWER_AFTER = 540
 REQUEST_LIMIT = 64         # model requests the platform allows for one case
@@ -52,15 +52,28 @@ KIND_WORDS = (("apparatus", (u"\u88c5\u7f6e", "apparatus", "setup", "set-up", "e
               ("flow", (u"\u7269\u6599", u"\u6d41\u5411", "material flow", "stream")),
               ("route", (u"\u8def\u7ebf", u"\u6280\u672f\u8def\u7ebf", "route", "roadmap", "technical route")),
               ("pathway", (u"\u901a\u8def", u"\u673a\u5236", u"\u4fe1\u53f7\u8f6c\u5bfc", "pathway", "signaling", "signalling", "mechanism")))
+_MODE_PATH_RE = re.compile(
+    r"(?:(?:/input/|/app/|artifacts/|inputs/|outputs/|data/|files/)[^\s,;:'\"()\[\]]+|"
+    r"\b[\w.\-/]+\.(?:csv|tsv|xlsx?|svg|pdf|png|jpe?g|tiff?|eps|json|jsonl|md|txt|docx?|pptx?|xml|html?|ya?ml)\b)",
+    re.IGNORECASE,
+)
+
+
+def _strip_paths_for_mode(text):
+    """Strip file paths and filenames before running CHART_TASK_RE so filenames never misfire chart mode."""
+    return _MODE_PATH_RE.sub(" ", str(text or ""))
+
+
 CHART_TASK_RE = re.compile(
     r"\b(?:bar\s*chart|line\s*chart|line\s*plot|scatter\s*plot|box\s*plot|heatmap|heat\s*map|histogram|"
     r"grouped\s*bar|stacked\s*bar|error\s*bars?|data\s*(?:plot|chart|figure)|quantitative\s*(?:plot|chart)|"
-    r"dose[\s\-]*response|time[\s\-]*course|kinetics|calibration\s*curve|survival\s*curve|"
-    r"plot\s+(?:the\s+)?(?:data|results|values|curves?|measurements|table|csv|xlsx)|chart\s+of|x-y\s+plot)\b|"
+    r"(?<!not\s)(?<!don't\s)plot\s+(?:the\s+|a\s+)?(?:(?:[a-z0-9\-]+\s+){0,2})"
+    r"(?:data|results|values|curves?|measurements|table|csv|xlsx|series|chart|graph|points)|"
+    r"(?<!not\s)(?<!don't\s)plot\s+[a-z0-9\-]+\s+(?:vs\.?|versus|against)\s+[a-z0-9\-]+|"
+    r"chart\s+of|x-y\s+plot)\b|"
     r"(?:\u67f1\u72b6\u56fe|\u6761\u5f62\u56fe|\u6298\u7ebf\u56fe|\u6563\u70b9\u56fe|\u7bb1\u7ebf\u56fe|"
-    r"\u70ed\u56fe|\u76f4\u65b9\u56fe|\u6570\u636e\u56fe|\u5b9a\u91cf\u56fe|\u8bef\u5dee\u68d2|\u66f2\u7ebf\u56fe|"
-    r"\u5b9a\u91cf\u56fe\u8868|\u5242\u91cf[\u6548\u5e94\u53cd\u5e94]*\u66f2\u7ebf|\u65f6\u7a0b\u66f2\u7ebf|"
-    r"\u52a8\u529b\u5b66\u66f2\u7ebf|\u6807\u51c6\u66f2\u7ebf|\u6821\u51c6\u66f2\u7ebf|\u751f\u5b58\u66f2\u7ebf)",
+    r"\u70ed\u56fe|\u76f4\u65b9\u56fe|\u6570\u636e\u56fe|\u7edf\u8ba1\u56fe|\u5b9a\u91cf\u56fe|\u8bef\u5dee\u68d2|"
+    r"\u7ed8\u5236[^\n\u3002;,.]{0,12}\u66f2\u7ebf\u56fe|\u66f2\u7ebf\u56fe|\u5b9a\u91cf\u56fe\u8868)",
     re.IGNORECASE,
 )
 _NR_VAL_RE = re.compile(r"^(?:n/?r|n/?a|nd|n\.d\.|not\s+reported|missing|none|null|nan|\u2014|--|-)$", re.IGNORECASE)
@@ -203,7 +216,7 @@ def figure_kinds(units):
     wt = [(-w, i, k) for i, (k, ws) in enumerate(KIND_WORDS)
           for w in (sum(3 * wo.count(tf_core.norm(x)) + oth.count(tf_core.norm(x)) for x in ws),) if w]
     ranked = [k for _, _, k in sorted(wt)]
-    if numeric_data_files(units) and CHART_TASK_RE.search(" ".join(u["text"] for u in units.items if u["kind"] in ("workorder", "task", "case"))):
+    if numeric_data_files(units) and CHART_TASK_RE.search(_strip_paths_for_mode(" ".join(u["text"] for u in units.items if u["kind"] in ("workorder", "task", "case")))):
         ranked = ["chart"] + [k for k in ranked if k != "chart"]
     return ranked or ["apparatus", "process"]
 
@@ -254,7 +267,7 @@ _DIGEST_STOP = set((
     "task", "case", "status", "complete", "partial", "blocked", "check", "checks", "review", "audit",
     "compliance", "trace", "map", "content", "change", "changes", "record", "records", "exception", "exceptions",
     "keep", "kept", "unchanged", "must", "should", "need", "needs", "include", "including", "show", "showing",
-    "shown", "using", "used", "based", "from", "with", "into", "onto", "about", "each", "both", "separate",
+    "shown", "using", "used", "based", "without", "under", "from", "with", "into", "onto", "about", "each", "both", "separate",
     "main", "only", "also", "system", "process", "method", "methods", "study", "work", "data", "result",
     "results", "value", "values", "unit", "units", "part", "parts", "step", "steps", "stage", "stages",
     "flow", "direction", "apparatus", "route", "technical", "pathway", "mechanism", "experimental", "experiment",
@@ -270,8 +283,39 @@ _FORMAT_ONLY_DELIV_RE = re.compile(
 )
 
 
-def _workorder_deliverables(units):
-    """Extract (figure_deliverable_count, explicit_deliverable_names) from workorder units."""
+_NON_FIG_DELIV_TYPES = set((
+    "report", "changelog", "change_log", "change-log", "change_table", "change-table",
+    "change_records", "before_after", "before-after", "comparison", "diff",
+    "pdf", "png", "tiff", "tif", "jpg", "jpeg", "eps", "json", "manifest", "metadata",
+    "table", "log", "audit", "review", "summary", "md", "txt", "csv", "tsv", "export", "raster", "sidecar",
+))
+_EXPLICIT_FIG_TYPES = set(("figure", "diagram", "schematic", "roadmap", "apparatus"))
+_SIDE_EXT_RE = re.compile(
+    r"\.(?:json|jsonl|md|txt|csv|tsv|pdf|png|tiff?|jpe?g|eps|log|xlsx?|ya?ml|xml|html?)$",
+    re.IGNORECASE,
+)
+_SIDE_STEM_RE = re.compile(
+    r"(?:^|[\-_])(?:before[\-_]?after|changelog|change[\-_]?log|change[\-_]?table|change[\-_]?report|"
+    r"change[\-_]?records?|result|manifest|metadata|figure[\-_]?review|content[\-_]?map|audit[\-_]?report)$",
+    re.IGNORECASE,
+)
+_EDITED_STEM_RE = re.compile(r"(?:^|[\-_])(?:before[\-_]?after|edited|patched|modified)$", re.IGNORECASE)
+_EXPLICIT_SVG_RE = re.compile(r"\b([\w.\-/]+\.svg)\b", re.IGNORECASE)
+_TEXT_SIDE_DESC_RE = re.compile(
+    r"\b(?:before[\s\-_]*after|changelog|change[\s\-_]*(?:log|table|report|summary|record)|"
+    r"audit\s+report|review\s+report|compliance\s+report|manifest|metadata|result\.json)\b",
+    re.IGNORECASE,
+)
+
+
+def _workorder_deliverables(units, supplied_svg=None):
+    """Extract (figure_deliverable_count, explicit_deliverable_names) from workorder units.
+
+    When supplied_svg is non-empty, only counts an extra generated figure (> len(supplied_svg)) when the
+    workorder explicitly asks for a second distinct non-edited .svg filename or strictly > len(supplied_svg)
+    items typed as figure/diagram/schematic/roadmap/apparatus. Never counts reports, logs, tables,
+    before-after comparisons, raster/PDF/EPS exports, JSON/MD/TXT/CSV sidecars, or unlabeled prose strings.
+    """
     groups, order, single_names = {}, [], []
     for u in units.items:
         if u["kind"] != "workorder":
@@ -293,8 +337,12 @@ def _workorder_deliverables(units):
         if m2 or m3:
             if len(txt) <= 80 and ("\n" not in txt) and (re.search(r"\.[a-z]{2,4}$", txt, re.I) or len(txt.split()) <= 4):
                 single_names.append(txt)
-    fig_count, names, seen = 0, [], set()
+    sup_list = list(supplied_svg or ())
+    sup_stems = set(os.path.splitext(os.path.basename(str(p)))[0].lower() for p in sup_list if p)
+    names, seen = [], set()
     name_keys = ("filename", "file", "output_file", "output_filename", "svg", "svg_file", "path", "name", "stem")
+    explicit_svg_stems, new_svg_stems = set(), set()
+    svg_or_typed_groups, typed_fig_count, non_edited_typed, plain_fig_count = 0, 0, 0, 0
     for gk in order:
         g = groups[gk]
         chosen = None
@@ -306,19 +354,80 @@ def _workorder_deliverables(units):
         if chosen and chosen not in seen:
             seen.add(chosen)
             names.append(chosen)
-        is_side_ext = bool(chosen and re.search(r"\.(?:json|md|txt|csv|tsv)$", chosen, re.I))
-        has_fig_fmt = any(re.search(r"\b(?:svg|png|pdf)\b", str(v), re.I) for k, v in g.items() if "format" in k)
         gtype = str(g.get("type") or g.get("kind") or "").strip().lower()
-        if set(g.keys()) == set(("_text",)):
+        if gtype in _NON_FIG_DELIV_TYPES:
+            continue
+        if chosen and os.path.basename(chosen).lower() == "result.json":
+            continue
+        c_stem = os.path.splitext(os.path.basename(chosen))[0].lower() if chosen else ""
+        if c_stem and _SIDE_STEM_RE.search(c_stem):
+            continue
+        g_svg_stems = []
+        for nk in name_keys:
+            val = str(g.get(nk) or "").strip()
+            if val.lower().endswith(".svg") and "\n" not in val:
+                st = os.path.splitext(os.path.basename(val))[0].lower()
+                if st and not _SIDE_STEM_RE.search(st):
+                    g_svg_stems.append(st)
+        is_text_only = (set(g.keys()) == set(("_text",)))
+        if is_text_only:
             t = g["_text"]
-            if not _FORMAT_ONLY_DELIV_RE.match(t) and not re.match(r"^[\w\-/]+\.(?:json|md|txt|csv|tsv)$", t, re.I):
-                fig_count += 1
-        elif not (is_side_ext and not has_fig_fmt) and gtype not in ("report", "json", "manifest", "metadata", "table", "log"):
-            fig_count += 1
+            if _FORMAT_ONLY_DELIV_RE.match(t) or _TEXT_SIDE_DESC_RE.search(t):
+                continue
+            if _SIDE_EXT_RE.search(t.strip()) and not _EXPLICIT_SVG_RE.search(t):
+                continue
+            for sm in _EXPLICIT_SVG_RE.findall(t):
+                st = os.path.splitext(os.path.basename(sm))[0].lower()
+                if st and not _SIDE_STEM_RE.search(st):
+                    g_svg_stems.append(st)
+            if g_svg_stems:
+                svg_or_typed_groups += 1
+                for st in g_svg_stems:
+                    explicit_svg_stems.add(st)
+                    if st not in sup_stems and not _EDITED_STEM_RE.search(st):
+                        new_svg_stems.add(st)
+            elif not sup_list:
+                plain_fig_count += 1
+            continue
+        if chosen and _SIDE_EXT_RE.search(chosen) and not g_svg_stems:
+            continue
+        has_svg_fmt = any(re.search(r"\bsvg\b", str(v), re.I) for k, v in g.items() if "format" in k)
+        is_typed_fig = gtype in _EXPLICIT_FIG_TYPES
+        if g_svg_stems or has_svg_fmt or is_typed_fig:
+            svg_or_typed_groups += 1
+            for st in g_svg_stems:
+                explicit_svg_stems.add(st)
+                if st not in sup_stems and not _EDITED_STEM_RE.search(st):
+                    new_svg_stems.add(st)
+            if is_typed_fig:
+                typed_fig_count += 1
+                if not c_stem or (c_stem not in sup_stems and not _EDITED_STEM_RE.search(c_stem)):
+                    non_edited_typed += 1
+        elif not sup_list:
+            has_any_fmt = any(re.search(r"\b(?:svg|png|pdf)\b", str(v), re.I) for k, v in g.items() if "format" in k)
+            if has_any_fmt or not chosen or not _SIDE_EXT_RE.search(chosen):
+                plain_fig_count += 1
     for nm in single_names:
         if nm not in seen:
             seen.add(nm)
             names.append(nm)
+        if nm.lower().endswith(".svg"):
+            st = os.path.splitext(os.path.basename(nm))[0].lower()
+            if st and not _SIDE_STEM_RE.search(st):
+                explicit_svg_stems.add(st)
+                if st not in sup_stems and not _EDITED_STEM_RE.search(st):
+                    new_svg_stems.add(st)
+    if sup_list:
+        n_sup = len(sup_list)
+        total_slots = max(len(explicit_svg_stems), svg_or_typed_groups)
+        extra = (
+            (typed_fig_count > n_sup)
+            or (bool(new_svg_stems) and total_slots > n_sup)
+            or (non_edited_typed > 0 and total_slots > n_sup)
+        )
+        fig_count = (n_sup + 1) if extra else min(n_sup, total_slots)
+    else:
+        fig_count = svg_or_typed_groups + plain_fig_count
     return fig_count, names
 
 
@@ -352,7 +461,7 @@ def _digest_task_keywords(units, non_ref_texts):
 
 
 def write_source_digest(paths, units, info, quantities, cues, mode, prefix, child_counts=None, deliverable_names=None):
-    """Write <= 64 KB priority-partitioned source_digest.txt so the Agent reads key sources in one read_file call."""
+    """Write <= 48 KB priority-partitioned source_digest.txt so the Agent reads key sources in one read_file call."""
     dp = os.path.join(paths.work, "source_digest.txt")
     if child_counts is None:
         child_counts = {}
@@ -387,7 +496,7 @@ def write_source_digest(paths, units, info, quantities, cues, mode, prefix, chil
         rows = [u for u in units.items if u["kind"] == kind]
         if rows:
             add("\n" + heading)
-            scap = min(DIGEST_MAX_BYTES - 12000, used[0] + cap_d)
+            scap = min(DIGEST_MAX_BYTES - 10000, used[0] + cap_d)
             for idx, u in enumerate(rows):
                 if not add("[%s] %s" % (u["id"], u["text"]), cap=scap):
                     add("... (%d more; %s %s)" % (len(rows) - idx, prefix, hint))
@@ -409,22 +518,25 @@ def write_source_digest(paths, units, info, quantities, cues, mode, prefix, chil
         elif k in ("material", "text", "pdf"):
             art.append("- SOURCE (%s): %s (%d B, %d paras)" % (k, rel, e.get("bytes", 0), len([u for u in units.items if u.get("file") == rel and u["parent"] is None])))
     for line in (art or ["- (none)"])[:40]:
-        add(line, cap=DIGEST_MAX_BYTES - 8000)
+        add(line, cap=DIGEST_MAX_BYTES - 6000)
     cands = tf_core.not_in_ledger(tf_core.Ledger(), units, tf_core.resource(paths, "lexicon.json", {}) or {}, limit=24)
     if cands or quantities or cues:
         add("\n## CANDIDATES")
         if cands:
-            add("entities_and_terms: %s" % "; ".join(cands[:24]), cap=DIGEST_MAX_BYTES - 6000)
+            add("entities_and_terms: %s" % "; ".join(cands[:24]), cap=DIGEST_MAX_BYTES - 4000)
         if quantities:
-            add("quantities: %s" % ", ".join(quantities[:16]), cap=DIGEST_MAX_BYTES - 6000)
+            add("quantities: %s" % ", ".join(quantities[:16]), cap=DIGEST_MAX_BYTES - 4000)
         if cues:
-            add("flow_direction_units: %s" % ", ".join(cues[:12]), cap=DIGEST_MAX_BYTES - 6000)
+            add("flow_direction_units: %s" % ", ".join(cues[:12]), cap=DIGEST_MAX_BYTES - 4000)
 
     leaves = [u for u in units.items if u["kind"] in ("material", "text", "pdf", "data", "art")
               and not (u["parent"] is None and child_counts.get(u["id"], 0) > 0)]
     add("\n## SOURCE UNITS (%d leaf units; cite [UNIT_ID] in spec s/s2)" % len(leaves))
 
-    # Classify leaves into Tier 1 (Data/Art/Captions), Tier 2 (Methods/Task-key), Tier 3 (Results/Abstract), Tier 4 (Intro/Other), Tier 9 (References/Ack)
+    # Classify leaves into strict tiers:
+    # Tier 1: Data/Art/Captions; Tier 2: Methods/Experimental/Materials (rank==0 ONLY);
+    # Tier 3: task-keyword-matched non-Methods (rank not in (0, 9)); Tier 4: Results/Abstract;
+    # Tier 5: Intro/Discussion/Other; Tier 9: References/Ack (omitted behind 1-line count summary).
     non_ref, ref_omitted = [], 0
     for idx, u in enumerate(leaves):
         sec = u.get("section") or ((units.get(u["parent"]) or {}).get("section") if u.get("parent") else None) or ""
@@ -433,7 +545,7 @@ def write_source_digest(paths, units, info, quantities, cues, mode, prefix, chil
         if rank >= 9:
             ref_omitted += 1
             continue
-        non_ref.append([idx, u, sec, txt, rank, 4])
+        non_ref.append([idx, u, sec, txt, rank, 5])
 
     kw_set = _digest_task_keywords(units, [item[3].lower() for item in non_ref])
     for item in non_ref:
@@ -445,11 +557,11 @@ def write_source_digest(paths, units, info, quantities, cues, mode, prefix, chil
         else:
             low_t = txt.lower()
             if kw_set and any(rx.search(low_t) for rx in kw_set):
-                item[5] = 2
-            elif rank in (1, 2):
                 item[5] = 3
-            else:
+            elif rank in (1, 2):
                 item[5] = 4
+            else:
+                item[5] = 5
 
     body_cap = DIGEST_MAX_BYTES - 360
     doc_bytes, prev_sec = 0, None
@@ -542,8 +654,8 @@ def cmd_start(paths, argv):
     wo_task = " ".join(u["text"] for u in units.items if u["kind"] in ("workorder", "task"))
     wo_all = " ".join(u["text"] for u in units.items if u["kind"] in ("workorder", "task", "case"))
     num_tables = numeric_data_files(units)
-    fig_deliv_count, deliverable_names = _workorder_deliverables(units)
-    want_chart = bool(num_tables and CHART_TASK_RE.search(wo_all))
+    fig_deliv_count, deliverable_names = _workorder_deliverables(units, supplied_svg=info["supplied_svg"])
+    want_chart = bool(num_tables and CHART_TASK_RE.search(_strip_paths_for_mode(wo_all)))
     quantities, cues = [], []
     reading = sorted((u for u in units.sentences() if u["kind"] in ("material", "text", "pdf") and tf_core.section_rank(u) < 9), key=tf_core.section_rank)
     for u in reading:
@@ -1090,8 +1202,6 @@ def deliver(paths, state, units, ledger, items, started, stage, note=""):
                               "figures": [dict((k, v) for k, v in i.items() if k in keep_keys) for i in items]}
     result["files"] = dict(sorted(published.items()))
     raw_res = json.dumps(result, ensure_ascii=False, indent=1) + "\n"
-    if len(raw_res.encode("utf-8")) > 25000:
-        raw_res = json.dumps(result, ensure_ascii=False, separators=(",", ":")) + "\n"
     tf_core.write_text(os.path.join(paths.out, "result.json"), raw_res)       # last: describes files on disk
     tf_core.save_state(paths, state)
     return result, gates, status, unknown, items
