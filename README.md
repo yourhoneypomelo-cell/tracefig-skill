@@ -1,6 +1,6 @@
 # TraceFig
 
-Version 0.1.2. A source-bound figure compiler for scientific apparatus diagrams, process flowcharts, material-flow
+Version 0.1.3. A source-bound figure compiler for scientific apparatus diagrams, process flowcharts, material-flow
 diagrams, technical routes, biological mechanism schematics, and quantitative source-data charts, packaged as an Agent
 Skill for the DeepSeek Harness.
 
@@ -53,7 +53,7 @@ and plotting engines are guarded inside `try`/`except` and discovered at runtime
 | Poppler / MuPDF CLI | System package | `pdftoppm`, `pdftotext`, `pdffonts`, `pdftops`, `mutool` | Optional | Alternative PDF text/raster/EPS fallback; GPL / AGPL |
 | Ghostscript / librsvg / Inkscape | System package | `gs`, `rsvg-convert`, `inkscape` | Optional (EPS export / SVG fallback) | Honest `tool_unavailable` exception if no EPS tool exists; AGPL / LGPL / GPL |
 | OCR engine | System package | `tesseract` (via `show --ocr`) | Optional | Direct PNG inspection + zoom crops (`show --pdf-page`); Apache-2.0 |
-| Bundled resources | TraceFig `0.1.2` (original) | `resources/symbols.json`, `layouts.json`, `styles.json`, `lexicon.json` | Bundled | Loaded at runtime; MIT Licence (`LICENSE.txt`) |
+| Bundled resources | TraceFig `0.1.3` (original) | `resources/symbols.json`, `layouts.json`, `styles.json`, `lexicon.json` | Bundled | Loaded at runtime; MIT Licence (`LICENSE.txt`) |
 
 ## Inputs, outputs and reusable resources
 

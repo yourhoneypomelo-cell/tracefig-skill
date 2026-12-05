@@ -1,6 +1,6 @@
 # TraceFig Method Specification
 
-Version 0.1.2. Structured methodology, export parameters, innovation boundaries, and shareable visual design guidelines for source-bound scientific diagram and chart authoring.
+Version 0.1.3. Structured methodology, export parameters, innovation boundaries, and shareable visual design guidelines for source-bound scientific diagram and chart authoring.
 
 ## 1. 实体抽取 (Entity Extraction)
 

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""TraceFig source-data quantitative chart engine (v0.1.2).
+"""TraceFig source-data quantitative chart engine (v0.1.3).
 
 Standard library only at top level; optional matplotlib runs in a deadline-guarded
 isolated child process. Emits deterministic, editable live-text SVG with zero
@@ -37,14 +37,61 @@ except ImportError:
         except Exception:
             tf_core = None
 
-CHART_VERSION = "0.1.2"
+CHART_VERSION = "0.1.3"
 PX_PER_MM = 96.0 / 25.4
 PX_PER_PT = 96.0 / 72.0
 CHART_TYPES = ("line", "bar", "grouped_bar", "stacked_bar", "scatter")
 PAGE_WIDTHS_MM = {"single": 85.0, "double": 180.0, "slide": 254.0}
-PALETTE = ["#0072b2", "#c2410c", "#0f766e", "#9d174d", "#6d28d9", "#334155"]
+PALETTE = ["#0072b2", "#c2410c", "#0f766e", "#9d174d", "#6d28d9", "#334155", "#713f12"]
 MARKERS = ["o", "s", "^", "D", "v"]
 DASHES = ["", "6 3", "2 2.5", "6 2.5 2 2.5"]
+_TO_SUP = str.maketrans("0123456789-+", u"\u2070\u00b9\u00b2\u00b3\u2074\u2075\u2076\u2077\u2078\u2079\u207b\u207a")
+_TO_SUB = str.maketrans("0123456789-+", u"\u2080\u2081\u2082\u2083\u2084\u2085\u2086\u2087\u2088\u2089\u208b\u208a")
+_ITALIC_LATIN_RE = re.compile(
+    r"(?<![A-Za-z])(in vitro|in vivo|in situ|in silico|ex vivo|de novo)(?![A-Za-z])",
+    re.IGNORECASE,
+)
+_ITALIC_BIO_RE = re.compile(
+    r"(?<![A-Za-z])("
+    r"Pichia pastoris|Komagataella phaffii|Escherichia coli|Saccharomyces cerevisiae|Bacillus subtilis|"
+    r"Arabidopsis thaliana|Drosophila melanogaster|Caenorhabditis elegans|Homo sapiens|Mus musculus|"
+    r"Staphylococcus aureus|Pseudomonas aeruginosa|"
+    r"E\.\s?coli|K\.\s?phaffii|S\.\s?cerevisiae|M\.\s?musculus|B\.\s?subtilis|P\.\s?pastoris|"
+    r"A\.\s?thaliana|D\.\s?melanogaster|C\.\s?elegans|H\.\s?sapiens|S\.\s?aureus|P\.\s?aeruginosa"
+    r")(?![A-Za-z])"
+)
+_ITALIC_FAST_RE = re.compile(
+    r"\b(?:in\s+(?:vitro|vivo|situ|silico)|ex\s+vivo|de\s+novo|"
+    r"[EKSMBAPDCH]\.\s?(?:coli|phaffii|cerevisiae|musculus|subtilis|pastoris|thaliana|melanogaster|elegans|sapiens|aureus|aeruginosa)|"
+    r"Pichia|Komagataella|Escherichia|Saccharomyces|Bacillus|Arabidopsis|Drosophila|Caenorhabditis|Homo|Mus|Staphylococcus|Pseudomonas)\b",
+    re.IGNORECASE,
+)
+_RICH_CHEM_SET = (
+    "H2SO4", "H2O2", "H2O", "SO2", "SO3", "O2", "O3", "N2", "CO2", "CH4", "C2H4", "C2H6", "C2H2",
+    "C3H6", "C3H8", "H2", "NH3", "NO2", "NO3", "N2O", "H2S", "H3PO4", "HNO3", "TiO2", "SiO2",
+    "Al2O3", "Fe2O3", "Fe3O4", "CeO2", "MnO2", "CaCO3", "Na2CO3", "Na2SO4", "K2CO3", "KH2PO4",
+    "K2HPO4", "MgSO4", "CaCl2", "C6H12O6", "OD600", "IC50", "EC50", "LD50", "CH3OH", "C2H5OH",
+    "Na2HPO4", "NaH2PO4", "NH4Cl", "Ca(OH)2", "(NH4)2SO4", "LiPF6", "LiFePO4", "MoS2", "g-C3N4",
+    "Cu2O", "D2O", "CDCl3", "Cl2", "Br2", "I2", "NaBH4",
+)
+_RICH_CHEM_RE = re.compile(
+    r"(?<![A-Za-z0-9])(" + "|".join(sorted((re.escape(k) for k in _RICH_CHEM_SET), key=len, reverse=True)) + r"|OD\d{3})(?![A-Za-z0-9])"
+)
+_RICH_ION_TABLE = {
+    "Fe2+": ("Fe", "2+"), "Fe^2+": ("Fe", "2+"), "Fe3+": ("Fe", "3+"), "Fe^3+": ("Fe", "3+"),
+    "Cu2+": ("Cu", "2+"), "Cu^2+": ("Cu", "2+"), "Ca2+": ("Ca", "2+"), "Mg2+": ("Mg", "2+"),
+    "Zn2+": ("Zn", "2+"), "Al3+": ("Al", "3+"), "Mn2+": ("Mn", "2+"), "Ni2+": ("Ni", "2+"),
+    "H+": ("H", "+"), "Na+": ("Na", "+"), "K+": ("K", "+"), "Li+": ("Li", "+"),
+    "NH4+": ("NH4", "+"), "OH-": ("OH", "-"), "Cl-": ("Cl", "-"), "NO3-": ("NO3", "-"),
+    "SO4^2-": ("SO4", "2-"), "SO42-": ("SO4", "2-"), "CO3^2-": ("CO3", "2-"), "PO4^3-": ("PO4", "3-"),
+}
+_RICH_ION_RE = re.compile(
+    r"(?<![A-Za-z0-9])(" + "|".join(sorted((re.escape(k) for k in _RICH_ION_TABLE), key=len, reverse=True)) + r")(?![A-Za-z0-9])"
+)
+_RICH_SCI_CARET_RE = re.compile(r"(?<![A-Za-z0-9])10\^([-+]?\d+)(?![A-Za-z0-9])")
+_RICH_UNIT_SUP_RE = re.compile(
+    u"(?<![A-Za-z0-9])(cm|mm|nm|mL|ml|\u00b5L|\u03bcL|uL|mg|\u00b5g|\u03bcg|ug|kg|mol|min|kJ|Pa|atm|bar|m|s|h|L|g|J|W|K)(\\^?)(-?[123])(?![A-Za-z0-9])"
+)
 FONT_STACK = (
     "Arial, Helvetica, 'Liberation Sans', 'Noto Sans', 'Microsoft YaHei', "
     "'Noto Sans CJK SC', 'SimHei', 'WenQuanYi Micro Hei', 'DejaVu Sans', sans-serif"
@@ -119,6 +166,149 @@ def _fmt(val):
     return s.rstrip("0").rstrip(".") if "." in s else s
 
 
+def _y2_color(palette, n_s):
+    """Pick a distinct AAA-safe color for y2 avoiding collision with series 0..n_s-1 (e.g. when n_s == 6)."""
+    used = set(palette[i % len(palette)] for i in range(n_s))
+    for col in palette:
+        if col not in used:
+            return col
+    return "#166534" if "#166534" not in used else palette[(n_s + 1) % len(palette)]
+
+
+def _norm_pm(text):
+    """Normalize ASCII '+/-' to typographic '±' without touching verbatim numbers."""
+    s = str(text or "")
+    return s.replace("+/-", u"\u00b1") if "+/-" in s else s
+
+
+def _sub_digits_uni(tok):
+    return re.sub(r"\d+", lambda m: m.group(0).translate(_TO_SUB), tok)
+
+
+def _format_rich_unicode(text):
+    """Apply safe Unicode rich typography (+/- -> ±, chemical subscripts, ion/unit/10^n superscripts)
+    to titles, axis labels, legends, and notes while preserving reading order & NFKC squeeze parity.
+    NEVER call on numeric data labels from _fmt_data_value."""
+    s = _norm_pm(text)
+    if not s or not re.search(r"[\d\^+\-]", s):
+        return s
+
+    def _fmt_units(seg, prev_ch=" "):
+        if not seg or not re.search(r"\d", seg):
+            return seg
+        out, pos = [], 0
+        for m in _RICH_UNIT_SUP_RE.finditer(seg):
+            unit, caret, exp = m.group(1), m.group(2), m.group(3)
+            before = seg[m.start() - 1] if m.start() > 0 else prev_ch
+            if before not in (" ", "/", "(", u"\u00b7", u"\u2022", u"\u00d7", "="):
+                continue
+            if not caret:
+                after = seg[m.end()] if m.end() < len(seg) else ""
+                allow = (
+                    exp.startswith("-")
+                    or (unit in ("cm", "mm") and exp in ("2", "3"))
+                    or (unit == "m" and exp in ("2", "3") and (before in ("/", u"\u00b7", u"\u2022", u"\u00d7") or after in ("/", u"\u00b7", u"\u2022")))
+                    or (before == "/" and unit == "s" and exp == "2")
+                )
+                if not allow:
+                    continue
+            if m.start() > pos:
+                out.append(seg[pos:m.start()])
+            out.append(unit + exp.translate(_TO_SUP))
+            pos = m.end()
+        if pos < len(seg):
+            out.append(seg[pos:])
+        return "".join(out)
+
+    def _fmt_chem_sci_unit(seg, prev_ch=" "):
+        if not seg:
+            return seg
+        out, pos = [], 0
+        for m in _RICH_CHEM_RE.finditer(seg):
+            if m.start() > pos:
+                pc = seg[pos - 1] if pos > 0 else prev_ch
+                sub = _RICH_SCI_CARET_RE.sub(lambda sm: "10" + sm.group(1).translate(_TO_SUP), seg[pos:m.start()])
+                out.append(_fmt_units(sub, pc))
+            out.append(_sub_digits_uni(m.group(1)))
+            pos = m.end()
+        if pos < len(seg):
+            pc = seg[pos - 1] if pos > 0 else prev_ch
+            sub = _RICH_SCI_CARET_RE.sub(lambda sm: "10" + sm.group(1).translate(_TO_SUP), seg[pos:])
+            out.append(_fmt_units(sub, pc))
+        return "".join(out)
+
+    out, pos = [], 0
+    for m in _RICH_ION_RE.finditer(s):
+        if m.start() > pos:
+            pc = s[pos - 1] if pos > 0 else " "
+            out.append(_fmt_chem_sci_unit(s[pos:m.start()], pc))
+        base, chg = _RICH_ION_TABLE[m.group(1)]
+        out.append(_sub_digits_uni(base) + chg.translate(_TO_SUP))
+        pos = m.end()
+    if pos < len(s):
+        pc = s[pos - 1] if pos > 0 else " "
+        out.append(_fmt_chem_sci_unit(s[pos:], pc))
+    return "".join(out)
+
+
+def _italicize_escaped_chunk(chunk):
+    if not chunk or not _ITALIC_FAST_RE.search(chunk):
+        return chunk
+    hits = []
+    for pat in (_ITALIC_LATIN_RE, _ITALIC_BIO_RE):
+        for m in pat.finditer(chunk):
+            hits.append((m.start(), m.end(), m.group(1)))
+    if not hits:
+        return chunk
+    hits.sort(key=lambda it: (it[0], -(it[1] - it[0])))
+    out, pos = [], 0
+    for st, en, tok in hits:
+        if st < pos:
+            continue
+        if st > pos:
+            out.append(chunk[pos:st])
+        out.append('<tspan font-style="italic">%s</tspan>' % tok)
+        pos = en
+    if pos < len(chunk):
+        out.append(chunk[pos:])
+    return "".join(out)
+
+
+def _svg_rich_escape(text):
+    """XML-escape text and wrap curated biological binomials / Latin phrases in <tspan font-style='italic'>."""
+    return _italicize_escaped_chunk(escape(str(text or "")))
+
+
+def _inject_mpl_italics(svg_text):
+    """Wrap curated binomial/Latin terms in <tspan font-style='italic'> inside matplotlib's single live <text>
+    elements (avoids matplotlib mathtext SVG per-glyph out-of-order <tspan> scrambling and preserves K1/K3)."""
+    if not _ITALIC_FAST_RE.search(svg_text):
+        return svg_text
+
+    def _patch_text_el(match):
+        block = match.group(0)
+        if not _ITALIC_FAST_RE.search(block):
+            return block
+        parts = re.split(r"(<!--.*?-->|<[^>]+>)", block, flags=re.S)
+        in_italic = 0
+        for idx, part in enumerate(parts):
+            if not part or part.startswith("<!--"):
+                continue
+            if part.startswith("<"):
+                low = part.lower()
+                if low.startswith("</tspan"):
+                    if in_italic > 0:
+                        in_italic -= 1
+                elif low.startswith("<tspan") and ("italic" in low or "oblique" in low) and not low.endswith("/>"):
+                    in_italic += 1
+                continue
+            if in_italic == 0:
+                parts[idx] = _italicize_escaped_chunk(part)
+        return "".join(parts)
+
+    return re.sub(r"<text\b[^>]*>.*?</text>", _patch_text_el, svg_text, flags=re.S)
+
+
 def _fmt_tick(val):
     if abs(val) < 1e-12:
         return "0"
@@ -127,39 +317,52 @@ def _fmt_tick(val):
         exp = int(math.floor(math.log10(av)))
         mant = val / (10.0 ** exp)
         if abs(abs(mant) - 1.0) < 1e-6:
-            return ("%s10^%d" % ("-" if val < 0 else "", exp))
-        return "%g×10^%d" % (round(mant, 4), exp)
+            return "%s10%s" % ("-" if val < 0 else "", str(exp).translate(_TO_SUP))
+        return u"%g\u00d710%s" % (round(mant, 4), str(exp).translate(_TO_SUP))
     if abs(val - round(val)) < 1e-9:
-        return "%d" % int(round(val))
-    return "%.6g" % val
+        iv = int(round(val))
+        return "0" if iv == 0 else ("%d" % iv)
+    res = "%.6g" % val
+    return "0" if res in ("-0", "-0.0") else res
 
 
 def _fmt_data_value(val, raw_cell=None):
-    """Format a plotted data label without truncating source precision (e.g. keep 186.81, never 186.8)."""
+    """Format a plotted data label without truncating source precision (e.g. keep 186.81, '85.4%', normalize -0.0 -> 0)."""
     if val is None:
         return None
     if isinstance(raw_cell, str):
         s = raw_cell.replace(u"\u00a0", " ").translate(_DASH_MAP).strip()
         if s and not re.match(u"^\\([^)]+\\)\\s*[xX\u00d7*]\\s*10", s):
-            head = re.split(u"\\s*(?:\u00b1|\\+/-)\\s*", s, maxsplit=1)[0].strip()
-            plain = head.replace(",", "") if re.match(r"^[+-]?\d{1,3}(?:,\d{3})+(?:\.\d+)?$", head) else head
+            parts = re.split(u"\\s*(?:\u00b1|\\+/-)\\s*", s, maxsplit=1)
+            head = parts[0].strip()
+            has_pct = head.endswith("%") or s.endswith("%")
+            num_head = head[:-1].strip() if head.endswith("%") else head
+            plain = num_head.replace(",", "") if re.match(r"^[+-]?\d{1,3}(?:,\d{3})+(?:\.\d+)?$", num_head) else num_head
             m = re.match(r"^([+-]?\d+)(?:\.(\d+))?$", plain)
             if m and len(m.group(2) or "") <= 8:
                 try:
-                    if math.isclose(float(plain), float(val), rel_tol=1e-12, abs_tol=1e-12):
-                        return plain
+                    fv = float(plain)
+                    if math.isclose(fv, float(val), rel_tol=1e-12, abs_tol=1e-12):
+                        if abs(fv) < 1e-12 and plain.startswith("-"):
+                            return "0%" if has_pct else "0"
+                        return (plain + "%") if has_pct else plain
                 except (ValueError, OverflowError):
                     pass
     v = float(val)
     if abs(v) < 1e-12:
         return "0"
     if abs(v - round(v)) < 1e-9 and abs(v) < 1e12:
-        return "%d" % int(round(v))
+        iv = int(round(v))
+        return "0" if iv == 0 else ("%d" % iv)
     clean = float("%.12g" % v)
+    if abs(clean) < 1e-12:
+        return "0"
     av = abs(clean)
     if 1e-4 <= av < 1e6:
-        return ("%.10f" % clean).rstrip("0").rstrip(".")
-    return "%.10g" % clean
+        out = ("%.10f" % clean).rstrip("0").rstrip(".")
+        return "0" if out in ("", "-0") else out
+    out = "%.10g" % clean
+    return "0" if out in ("-0", "-0.0") else out
 
 
 def _text_width_px(text, font_px):
@@ -201,6 +404,8 @@ def _parse_single_float(token):
         return None
     s = _SUP_POW10_RE.sub(lambda m: "10^" + m.group(1).translate(_SUP_MAP), s)
     s = s.translate(_DASH_MAP).strip()
+    if s.endswith("%"):
+        s = s[:-1].strip()
     if not s or s.lower() in MISSING_TOKENS:
         return None
     m_pow = re.match(r"^([+-]?)10\s*\^\s*([+-]?\d+)$", s)
@@ -519,9 +724,15 @@ def _extract_series(table, fig, record_warnings=True):
     if y2_col and y2_col not in headers:
         raise ValueError("y2 column %r not found in headers %s" % (y2_col, headers))
 
+    y2_err_col = fig.get("y2_err") or None
+    if y2_err_col and y2_err_col not in headers:
+        raise ValueError("y2_err column %r not found in headers %s" % (y2_err_col, headers))
+
     group_by = fig.get("group_by") or None
     if group_by and group_by not in headers:
         raise ValueError("group_by column %r not found in headers %s" % (group_by, headers))
+    if y2_col and group_by:
+        warns.append("y2 column %r ignored because group_by=%r is set (dual-axis y2 requires ungrouped series)" % (y2_col, group_by))
 
     log_x = bool(fig.get("log_x", False))
     log_y = bool(fig.get("log_y", False))
@@ -600,14 +811,17 @@ def _extract_series(table, fig, record_warnings=True):
         for r_idx, row in enumerate(rows, 2):
             raw_cell = row.get(y2_col)
             yv, inline_e = _parse_value_err(raw_cell)
+            if raw_cell is not None and yv is None:
+                warns.append("row %d col %r non-numeric value %r treated as None" % (r_idx, y2_col, raw_cell))
+            ev = parse_float(row.get(y2_err_col)) if y2_err_col else inline_e
             vals.append(yv)
-            errs.append(abs(inline_e) if inline_e is not None else None)
+            errs.append(abs(ev) if ev is not None else None)
             rlbls.append(_fmt_data_value(yv, raw_cell))
             if yv is not None:
                 refs.append("data:%s#r%d" % (stem, r_idx))
         y2_series = {
             "key": y2_col, "label": _series_display(y2_col, len(series_list), s_labels),
-            "column": y2_col, "err_column": None, "values": vals, "errors": errs,
+            "column": y2_col, "err_column": y2_err_col, "values": vals, "errors": errs,
             "raw_labels": rlbls, "refs": refs, "axis": "y2",
         }
 
@@ -645,7 +859,7 @@ def _extract_series(table, fig, record_warnings=True):
     eff_type = "grouped_bar" if (ctype == "bar" and len(series_list) > 1) else ctype
     return {
         "chart_type": ctype, "eff_type": eff_type, "x_col": x_col, "y_cols": y_cols,
-        "err_cols": [c for c in err_cols if c], "y2_col": y2_col, "group_by": group_by,
+        "err_cols": [c for c in err_cols if c], "y2_col": y2_col, "y2_err_col": y2_err_col, "group_by": group_by,
         "x_raw": x_raw, "x_vals": x_vals, "x_is_numeric": x_is_numeric,
         "series": series_list, "y2": y2_series, "log_x": log_x, "log_y": log_y,
         "baseline_zero": baseline_zero, "warnings": warns if record_warnings else [],
@@ -731,13 +945,36 @@ def _nice_ticks(vmin, vmax, max_ticks=6, baseline_zero=False):
 
 
 def _log_ticks(vmin, vmax):
-    e0 = int(math.floor(math.log10(max(vmin, 1e-300))))
-    e1 = int(math.ceil(math.log10(max(vmax, 1e-300))))
+    lo_v = max(float(vmin), 1e-300)
+    hi_v = max(float(vmax), 1e-300)
+    if hi_v < lo_v:
+        lo_v, hi_v = hi_v, lo_v
+    e0 = int(math.floor(math.log10(lo_v)))
+    e1 = int(math.ceil(math.log10(hi_v)))
     if e0 == e1:
         e1 += 1
+    span_dec = math.log10(hi_v) - math.log10(lo_v)
+    if span_dec < 0.45 and hi_v > lo_v:
+        cands = sorted(set(
+            m * (10.0 ** e) for e in range(e0 - 1, e1 + 1)
+            for m in (1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0)
+        ))
+        lo_t = max([c for c in cands if c <= lo_v * (1.0 + 1e-9)] or [10.0 ** e0])
+        hi_t = min([c for c in cands if c >= hi_v * (1.0 - 1e-9)] or [10.0 ** e1])
+        if hi_t <= lo_t:
+            idx = cands.index(lo_t) if lo_t in cands else 0
+            hi_t = cands[min(len(cands) - 1, idx + 2)]
+        sub = [c for c in cands if lo_t * (1.0 - 1e-9) <= c <= hi_t * (1.0 + 1e-9)]
+        if len(sub) > 6:
+            step_i = max(1, (len(sub) - 1) // 4)
+            sub = sorted(set([sub[0], sub[-1]] + sub[::step_i]))
+        if len(sub) >= 3:
+            return lo_t, hi_t, sub
     ticks = [10.0 ** e for e in range(e0, e1 + 1)]
     if e1 - e0 <= 1:
-        ticks = sorted(set(ticks + [m * (10.0 ** e0) for m in (2.0, 5.0)]))
+        ticks = sorted(set(ticks + [m * (10.0 ** e0) for m in (2.0, 3.0, 5.0)]))
+    elif span_dec < 1.2:
+        ticks = sorted(set(ticks + [m * (10.0 ** e) for e in range(e0, e1) for m in (2.0, 5.0)]))
     return 10.0 ** e0, 10.0 ** e1, ticks
 
 
@@ -891,6 +1128,7 @@ def _postprocess_mpl_svg(svg_text, page_mm, fig_id, title, rel_data, sha256, row
             idx = svg.rfind("</svg>")
             if idx != -1:
                 svg = svg[:idx] + " </g>\n" + svg[idx:]
+    svg = _inject_mpl_italics(svg)
     return svg.rstrip("\n") + "\n"
 
 
@@ -941,16 +1179,35 @@ n_s = len(series)
 
 def fmt_v(v, raw_lbl=None):
     if raw_lbl:
-        return str(raw_lbl)
+        s_r = str(raw_lbl)
+        if s_r in ("-0", "-0.0", "-0.00"):
+            return "0"
+        if s_r in ("-0%", "-0.0%", "-0.00%"):
+            return "0%"
+        return s_r
     if abs(v) < 1e-12:
         return "0"
     if abs(v - round(v)) < 1e-9 and abs(v) < 1e12:
-        return "%d" % int(round(v))
+        iv = int(round(v))
+        return "0" if iv == 0 else ("%d" % iv)
     clean = float("%.12g" % float(v))
+    if abs(clean) < 1e-12:
+        return "0"
     av = abs(clean)
     if 1e-4 <= av < 1e6:
-        return ("%.10f" % clean).rstrip("0").rstrip(".")
-    return "%.10g" % clean
+        out = ("%.10f" % clean).rstrip("0").rstrip(".")
+        return "0" if out in ("", "-0") else out
+    out = "%.10g" % clean
+    return "0" if out in ("-0", "-0.0") else out
+
+def pick_y2_color(pal, ns):
+    used = set(pal[i % len(pal)] for i in range(ns))
+    for c in pal:
+        if c not in used:
+            return c
+    return "#166534" if "#166534" not in used else pal[(ns + 1) % len(pal)]
+
+_TO_SUP = str.maketrans("0123456789-+", "\u2070\u00b9\u00b2\u00b3\u2074\u2075\u2076\u2077\u2078\u2079\u207b\u207a")
 
 def finite_or_nan(v):
     return float("nan") if v is None else float(v)
@@ -1009,7 +1266,7 @@ elif ctype in ("bar", "grouped_bar"):
             if ei is not None and ei > 0:
                 ex.append(pos); ey.append(yi); ee.append(ei)
         if bx:
-            ax.bar(bx, by, width=bw * 0.92, color=col, edgecolor="#ffffff", linewidth=0.5, label=s["label"], zorder=3)
+            ax.bar(bx, by, width=bw * 0.92, color=col, edgecolor="none", linewidth=0.0, label=s["label"], zorder=3)
         if ex:
             ax.errorbar(ex, ey, yerr=ee, fmt="none", ecolor="#0f172a", elinewidth=0.85, capsize=2.6, capthick=0.85, zorder=4)
         if show_vals:
@@ -1036,13 +1293,16 @@ elif ctype == "stacked_bar":
             else:
                 neg_b[j] += yi
         if bx:
-            ax.bar(bx, by, bottom=bb, width=0.58, color=col, edgecolor="#ffffff", linewidth=0.5, label=s["label"], zorder=3)
+            ax.bar(bx, by, bottom=bb, width=0.58, color=col, edgecolor="none", linewidth=0.0, label=s["label"], zorder=3)
     ymin_all.extend(neg_b); ymax_all.extend(pos_b)
     if show_vals:
         for j in range(n_x):
             if pos_b[j] > 0:
                 ax.annotate(fmt_v(pos_b[j]), (j, pos_b[j]), xytext=(0, 3), textcoords="offset points",
                             ha="center", va="bottom", fontsize=6.8, color="#1e293b")
+            if neg_b[j] < 0:
+                ax.annotate(fmt_v(neg_b[j]), (j, neg_b[j]), xytext=(0, -3), textcoords="offset points",
+                            ha="center", va="top", fontsize=6.8, color="#1e293b")
 
 for rl in p.get("ref_lines") or []:
     if rl.get("y") is not None:
@@ -1059,9 +1319,9 @@ for rl in p.get("ref_lines") or []:
             ax.text(xv, 0.99, " " + str(rl["label"]), transform=ax.get_xaxis_transform(),
                     ha="left", va="top", fontsize=6.8, color="#475569")
 
-if p.get("log_x") and x_num or p.get("log_y"):
+if (p.get("log_x") and x_num) or p.get("log_y"):
     from matplotlib import ticker as mticker
-    def _fmt_log(val, _pos):
+    def _fmt_log_val(val, allow_sub=False):
         if val <= 0:
             return ""
         lv = math.log10(val)
@@ -1069,15 +1329,81 @@ if p.get("log_x") and x_num or p.get("log_y"):
             e = int(round(lv))
             if -3 <= e <= 4:
                 return ("%d" % (10 ** e)) if e >= 0 else ("%.*f" % (-e, 10.0 ** e))
-            return "10^%d" % e
-        return ""
+            return "10" + str(e).translate(_TO_SUP)
+        if not allow_sub:
+            return ""
+        if 1e-3 <= val < 1e5:
+            if abs(val - round(val)) < 1e-6:
+                return "%d" % int(round(val))
+            return "%.4g" % val
+        e = int(math.floor(lv))
+        mant = round(val / (10.0 ** e), 3)
+        return "%g\u00d710%s" % (mant, str(e).translate(_TO_SUP))
+
+    def _sub_decade_ticks(lo_v, hi_v):
+        lo_v, hi_v = max(lo_v, 1e-300), max(hi_v, 1e-300)
+        if hi_v <= lo_v:
+            hi_v = lo_v * 10.0
+        e0 = int(math.floor(math.log10(lo_v)))
+        e1 = int(math.ceil(math.log10(hi_v)))
+        span_d = math.log10(hi_v) - math.log10(lo_v)
+        if span_d < 0.45:
+            cands = sorted(set(
+                m * (10.0 ** e) for e in range(e0 - 1, e1 + 1)
+                for m in (1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0)
+            ))
+            lo_t = max([c for c in cands if c <= lo_v * (1.0 + 1e-9)] or [10.0 ** e0])
+            hi_t = min([c for c in cands if c >= hi_v * (1.0 - 1e-9)] or [10.0 ** e1])
+            sub = [c for c in cands if lo_t * (1.0 - 1e-9) <= c <= hi_t * (1.0 + 1e-9)]
+            if len(sub) > 6:
+                st = max(1, (len(sub) - 1) // 4)
+                sub = sorted(set([sub[0], sub[-1]] + sub[::st]))
+            if len(sub) >= 3:
+                return lo_t, hi_t, sub
+        tks = sorted(set(
+            [10.0 ** e for e in range(e0, e1 + 1)]
+            + [m * (10.0 ** e) for e in range(e0, max(e0 + 1, e1)) for m in ((2.0, 3.0, 5.0) if e1 - e0 <= 1 else (2.0, 5.0))]
+        ))
+        return 10.0 ** e0, 10.0 ** max(e0 + 1, e1), tks
+
 if p.get("log_x") and x_num:
     ax.set_xscale("log")
-    ax.xaxis.set_major_formatter(mticker.FuncFormatter(_fmt_log))
+    xp = [v for v in x_vals if v is not None and v > 0]
+    if xp and (math.log10(max(xp)) - math.log10(min(xp))) < 1.15:
+        lx_lo, lx_hi, lx_tks = _sub_decade_ticks(min(xp), max(xp))
+        ax.set_xlim(lx_lo, lx_hi)
+        ax.xaxis.set_major_locator(mticker.FixedLocator(lx_tks))
+        ax.xaxis.set_major_formatter(mticker.FuncFormatter(lambda v, _p: _fmt_log_val(v, True)))
+    else:
+        ax.xaxis.set_major_formatter(mticker.FuncFormatter(lambda v, _p: _fmt_log_val(v, False)))
     ax.xaxis.set_minor_formatter(mticker.NullFormatter())
 if p.get("log_y"):
     ax.set_yscale("log")
-    ax.yaxis.set_major_formatter(mticker.FuncFormatter(_fmt_log))
+    yp = [v for s in series for v in s["values"] if v is not None and v > 0]
+    if yp:
+        yp_hi = max(
+            (v + (e or 0.0)) for s in series for v, e in zip(s["values"], s["errors"])
+            if v is not None and v > 0
+        )
+        yp_lo = min(
+            (v - e) if (e is not None and v - e > 0) else v
+            for s in series for v, e in zip(s["values"], s["errors"])
+            if v is not None and v > 0
+        )
+        if show_vals:
+            yp_hi = yp_hi * max(1.18, (yp_hi / max(yp_lo, 1e-300)) ** 0.14)
+        if (math.log10(yp_hi) - math.log10(yp_lo)) < 1.15:
+            ly_lo, ly_hi, ly_tks = _sub_decade_ticks(yp_lo, yp_hi)
+            ax.set_ylim(ly_lo, ly_hi)
+            ax.yaxis.set_major_locator(mticker.FixedLocator(ly_tks))
+            ax.yaxis.set_major_formatter(mticker.FuncFormatter(lambda v, _p: _fmt_log_val(v, True)))
+        else:
+            if show_vals:
+                cur_lo, cur_hi = ax.get_ylim()
+                ax.set_ylim(cur_lo, max(cur_hi, yp_hi))
+            ax.yaxis.set_major_formatter(mticker.FuncFormatter(lambda v, _p: _fmt_log_val(v, False)))
+    else:
+        ax.yaxis.set_major_formatter(mticker.FuncFormatter(lambda v, _p: _fmt_log_val(v, False)))
     ax.yaxis.set_minor_formatter(mticker.NullFormatter())
 elif p.get("baseline_zero") and ymin_all and ymax_all:
     lo, hi = min(ymin_all), max(ymax_all)
@@ -1089,36 +1415,86 @@ elif p.get("baseline_zero") and ymin_all and ymax_all:
     else:
         ax.axhline(0.0, color="#334155", linewidth=0.7, zorder=1)
         ax.set_ylim(lo * pad, hi * pad)
+elif show_vals and ymin_all and ymax_all:
+    lo, hi = min(ymin_all), max(ymax_all)
+    span_y = max(hi - lo, abs(hi) * 0.12, abs(lo) * 0.12, 1e-6)
+    bot_pad = 0.16 * span_y if lo < 0 else 0.06 * span_y
+    if lo < 0 < hi:
+        ax.axhline(0.0, color="#334155", linewidth=0.7, zorder=1)
+    ax.set_ylim(lo - bot_pad, hi + 0.18 * span_y)
 
-if not x_num:
-    ax.set_xticks(list(range(n_x)))
-    total_ch = sum(len(str(lb)) + 2 for lb in x_raw)
+xlim_spec = p.get("xlim")
+if isinstance(xlim_spec, list) and len(xlim_spec) == 2 and x_num:
+    xl0, xl1 = xlim_spec[0], xlim_spec[1]
+    if p.get("log_x"):
+        if xl0 is not None and xl0 <= 0: xl0 = None
+        if xl1 is not None and xl1 <= 0: xl1 = None
+    ax.set_xlim(left=xl0, right=xl1)
+ylim_spec = p.get("ylim")
+if isinstance(ylim_spec, list) and len(ylim_spec) == 2:
+    yl0, yl1 = ylim_spec[0], ylim_spec[1]
+    if p.get("log_y"):
+        if yl0 is not None and yl0 <= 0: yl0 = None
+        if yl1 is not None and yl1 <= 0: yl1 = None
+    ax.set_ylim(bottom=yl0, top=yl1)
+
+xticks_spec = p.get("xticks")
+if x_num and isinstance(xticks_spec, list) and xticks_spec:
+    num_tks = [float(t) for t in xticks_spec if isinstance(t, (int, float)) and (not p.get("log_x") or t > 0)]
+    if num_tks:
+        ax.set_xticks(num_tks)
+elif not x_num:
+    lbls_x = list(x_raw)
+    pos_x = list(range(n_x))
+    if isinstance(xticks_spec, list) and xticks_spec:
+        if len(xticks_spec) == n_x and not all(isinstance(t, int) for t in xticks_spec):
+            lbls_x = [str(t) for t in xticks_spec]
+        elif all(isinstance(t, int) and 0 <= t < n_x for t in xticks_spec):
+            pos_x = list(xticks_spec)
+            lbls_x = [x_raw[t] for t in pos_x]
+        elif len(xticks_spec) == n_x:
+            lbls_x = [str(t) for t in xticks_spec]
+    ax.set_xticks(pos_x)
+    total_ch = sum(len(str(lb)) + 2 for lb in lbls_x)
     rot = 28 if (total_ch > max(24, w_mm * 0.34)) else 0
-    ax.set_xticklabels(x_raw, rotation=rot, ha=("right" if rot else "center"), fontsize=7.0)
+    ax.set_xticklabels(lbls_x, rotation=rot, ha=("right" if rot else "center"), fontsize=7.0)
 
 ax.spines["top"].set_visible(False)
 ax.spines["right"].set_visible(bool(y2))
 for sp in ("left", "bottom"):
     ax.spines[sp].set_color("#334155")
     ax.spines[sp].set_linewidth(0.8)
+    ax.spines[sp].set_zorder(5)
 ax.tick_params(direction="out", width=0.75, length=3.2, colors="#334155", labelcolor="#0f172a", labelsize=7.0)
 ax.yaxis.grid(True, linestyle="--", linewidth=0.55, color="#e2e8f0")
 ax.set_axisbelow(True)
 
+y1_tint = palette[0] if (y2 is not None and n_s == 1) else None
+if y1_tint:
+    ax.spines["left"].set_color(y1_tint)
+    ax.tick_params(axis="y", colors=y1_tint, labelcolor=y1_tint)
+
 if p.get("xlabel"):
     ax.set_xlabel(p["xlabel"], fontsize=8.0, color="#0f172a", labelpad=4)
 if p.get("ylabel"):
-    ax.set_ylabel(p["ylabel"], fontsize=8.0, color="#0f172a", labelpad=4)
+    ax.set_ylabel(p["ylabel"], fontsize=8.0, color=(y1_tint or "#0f172a"), labelpad=4)
 
 handles, labels = ax.get_legend_handles_labels()
 if y2 is not None:
     ax2 = ax.twinx()
-    col2 = palette[n_s % len(palette)]
+    col2 = pick_y2_color(palette, n_s)
     mk2 = markers[n_s % len(markers)]
     xs2 = [finite_or_nan(v) for v in x_vals]
     ys2 = [finite_or_nan(v) for v in y2["values"]]
     ax2.plot(xs2, ys2, color=col2, marker=mk2, markersize=4.2, linewidth=1.3, linestyle=(0, (4, 2.5)), label=y2["label"], zorder=4)
+    ex2, ey2, ee2 = [], [], []
+    for xi, yi, ei in zip(x_vals, y2["values"], y2.get("errors") or [None] * len(y2["values"])):
+        if xi is not None and yi is not None and ei is not None and ei > 0:
+            ex2.append(xi); ey2.append(yi); ee2.append(ei)
+    if ex2:
+        ax2.errorbar(ex2, ey2, yerr=ee2, fmt="none", ecolor=col2, elinewidth=0.85, capsize=2.4, capthick=0.85, zorder=3)
     ax2.spines["top"].set_visible(False)
+    ax2.spines["left"].set_visible(False)
     ax2.spines["right"].set_color(col2)
     ax2.spines["right"].set_linewidth(0.8)
     ax2.tick_params(direction="out", width=0.75, length=3.2, colors=col2, labelcolor=col2, labelsize=7.0)
@@ -1126,24 +1502,31 @@ if y2 is not None:
     h2, l2 = ax2.get_legend_handles_labels()
     handles += h2; labels += l2
 
+h_pt = max(120.0, h_mm * 72.0 / 25.4)
 show_leg = bool(handles) and (len(handles) > 1 or y2 is not None)
-top_rect = 0.96
-if p.get("title"):
-    fig.suptitle(p["title"], fontsize=9.5, fontweight="bold", color="#0f172a", y=0.965)
-    top_rect = 0.89
+t_lines = p.get("title_lines") or ([p["title"]] if p.get("title") else [])
+top_rect = 1.0 - 4.0 / h_pt
+if t_lines:
+    t_fs = 9.2
+    fig.suptitle("\n".join(t_lines), fontsize=t_fs, fontweight="bold", color="#0f172a",
+                 y=1.0 - 4.5 / h_pt, va="top", linespacing=1.18)
+    top_rect = 1.0 - (4.5 + len(t_lines) * t_fs * 1.18 + 2.5) / h_pt
 if show_leg:
     ncol = min(len(handles), 2 if w_mm < 110 else 4)
-    n_rows_leg = int(math.ceil(len(handles) / float(ncol)))
-    ax.legend(handles, labels, loc="lower center", bbox_to_anchor=(0.5, 1.02),
-              ncol=ncol, frameon=False, fontsize=7.0, handlelength=2.2, columnspacing=1.2)
-    top_rect -= 0.04 * n_rows_leg
+    # tight_layout already reserves ax.legend's bbox inside rect; do NOT double-subtract legend height from top_rect
+    ax.legend(handles, labels, loc="lower center", bbox_to_anchor=(0.5, 1.01),
+              ncol=ncol, frameon=False, fontsize=7.0, handlelength=2.0, columnspacing=1.1,
+              borderaxespad=0.15, handletextpad=0.45)
 
-bot_rect = 0.02
-if p.get("note_text"):
-    fig.text(0.025, 0.015, p["note_text"], fontsize=6.8, color="#475569", ha="left", va="bottom")
-    bot_rect = 0.065
+n_lines = p.get("note_lines") or ([p["note_text"]] if p.get("note_text") else [])
+bot_rect = 0.015
+if n_lines:
+    n_fs = 6.5
+    fig.text(0.02, 3.5 / h_pt, "\n".join(n_lines), fontsize=n_fs, color="#475569",
+             ha="left", va="bottom", linespacing=1.18)
+    bot_rect = (3.5 + len(n_lines) * n_fs * 1.18 + 2.5) / h_pt
 
-fig.tight_layout(rect=[0.015, bot_rect, 0.985, max(0.55, top_rect)], pad=0.75)
+fig.tight_layout(rect=[0.01, min(0.32, bot_rect), 0.99, max(0.60, top_rect)], pad=0.45)
 fig.savefig(out_path, format="svg", metadata={"Date": None, "Creator": None})
 plt.close(fig)
 """
@@ -1268,27 +1651,59 @@ def _render_stdlib_svg(payload, fig_id, rel_data, sha256, rows_total):
         for s in series:
             for v, e in zip(s["values"], s["errors"]):
                 if v is not None:
-                    y_pts.extend((v - (e or 0.0), v + (e or 0.0)))
+                    y_pts.extend((v, v - (e or 0.0), v + (e or 0.0)))
     for rl in ref_lines:
         if rl.get("y") is not None:
             y_pts.append(float(rl["y"]))
     if log_y:
         y_pos = [v for v in y_pts if v > 0] or [1.0]
-        y_lo, y_hi, y_ticks = _log_ticks(min(y_pos), max(y_pos))
+        yp_lo, yp_hi = min(y_pos), max(y_pos)
+        if show_vals:
+            yp_hi = yp_hi * max(1.18, (yp_hi / max(yp_lo, 1e-300)) ** 0.14)
+        y_lo, y_hi, y_ticks = _log_ticks(yp_lo, yp_hi)
     else:
         raw_lo, raw_hi = min(y_pts), max(y_pts)
-        if show_vals and raw_hi > 0:
-            raw_hi *= 1.08
+        span_y = max(raw_hi - raw_lo, abs(raw_hi) * 0.12, abs(raw_lo) * 0.12, 1e-6)
+        if show_vals:
+            if raw_hi > 0:
+                raw_hi += (raw_hi * 0.12) if baseline_zero else max(raw_hi * 0.08, span_y * 0.15)
+            elif raw_hi == 0 and raw_lo == 0:
+                raw_hi = 1.0
+            else:
+                raw_hi += span_y * 0.10
+            if raw_lo < 0:
+                raw_lo -= max(abs(raw_lo) * 0.12, span_y * 0.15)
         y_lo, y_hi, y_ticks, _ = _nice_ticks(raw_lo, raw_hi, max_ticks=6, baseline_zero=baseline_zero)
+    ylim_spec = payload.get("ylim")
+    if isinstance(ylim_spec, list) and len(ylim_spec) == 2:
+        yl0, yl1 = ylim_spec[0], ylim_spec[1]
+        cand_lo = y_lo if yl0 is None else float(yl0)
+        cand_hi = y_hi if yl1 is None else float(yl1)
+        if (not log_y or (cand_lo > 0 and cand_hi > 0)) and cand_hi > cand_lo:
+            if log_y:
+                _, _, y_ticks = _log_ticks(cand_lo, cand_hi)
+                y_ticks = [t for t in y_ticks if cand_lo * (1.0 - 1e-9) <= t <= cand_hi * (1.0 + 1e-9)] or [cand_lo, cand_hi]
+            else:
+                _, _, y_ticks, _ = _nice_ticks(cand_lo, cand_hi, max_ticks=6, baseline_zero=False)
+                y_ticks = [t for t in y_ticks if cand_lo - 1e-9 <= t <= cand_hi + 1e-9] or [cand_lo, cand_hi]
+            y_lo, y_hi = cand_lo, cand_hi
 
-    # Y2 data range
+    # Y2 data range (including error bars when present)
     y2_lo = y2_hi = 0.0
     y2_ticks = []
+    y2_col_hex = _y2_color(PALETTE, n_s) if y2 is not None else None
     if y2 is not None:
-        v2 = [v for v in y2["values"] if v is not None] or [0.0, 1.0]
+        v2 = []
+        for v, e in zip(y2["values"], y2.get("errors") or [None] * len(y2["values"])):
+            if v is not None:
+                v2.extend((v - (e or 0.0), v + (e or 0.0)))
+        if not v2:
+            v2 = [0.0, 1.0]
         y2_lo, y2_hi, y2_ticks, _ = _nice_ticks(min(v2), max(v2), max_ticks=5, baseline_zero=False)
 
-    # X range
+    # X range & optional xlim / xticks
+    xticks_spec = payload.get("xticks")
+    x_disp = list(x_raw)
     if x_num:
         xv_f = [v for v in x_vals if v is not None]
         for rl in ref_lines:
@@ -1302,45 +1717,88 @@ def _render_stdlib_svg(payload, fig_id, rel_data, sha256, rows_total):
             x_pad = (x_hi - x_lo) * 0.03
             x_lo -= x_pad
             x_hi += x_pad
+        if isinstance(xticks_spec, list) and xticks_spec:
+            num_xt = [float(t) for t in xticks_spec if isinstance(t, (int, float)) and (not log_x or t > 0)]
+            if num_xt:
+                x_ticks = num_xt
+                x_lo = min(x_lo, min(num_xt))
+                x_hi = max(x_hi, max(num_xt))
+        xlim_spec = payload.get("xlim")
+        if isinstance(xlim_spec, list) and len(xlim_spec) == 2:
+            xl0, xl1 = xlim_spec[0], xlim_spec[1]
+            c_lo = x_lo if xl0 is None else float(xl0)
+            c_hi = x_hi if xl1 is None else float(xl1)
+            if (not log_x or (c_lo > 0 and c_hi > 0)) and c_hi > c_lo:
+                if not (isinstance(xticks_spec, list) and xticks_spec):
+                    if log_x:
+                        _, _, x_ticks = _log_ticks(c_lo, c_hi)
+                    else:
+                        _, _, x_ticks, _ = _nice_ticks(c_lo, c_hi, max_ticks=6, baseline_zero=False)
+                x_ticks = [t for t in x_ticks if c_lo - 1e-9 <= t <= c_hi + 1e-9] or [c_lo, c_hi]
+                x_lo, x_hi = c_lo, c_hi
     else:
         x_lo, x_hi, x_ticks = -0.5, max(0.5, n_x - 0.5), list(range(n_x))
+        if isinstance(xticks_spec, list) and xticks_spec:
+            if len(xticks_spec) == n_x and not all(isinstance(t, int) for t in xticks_spec):
+                x_disp = [str(t) for t in xticks_spec]
+            elif all(isinstance(t, int) and 0 <= t < n_x for t in xticks_spec):
+                x_ticks = list(xticks_spec)
+            elif len(xticks_spec) == n_x:
+                x_disp = [str(t) for t in xticks_spec]
 
-    # Layout margins (generous so ink never touches page edge)
-    title_lines = _wrap_text(payload.get("title") or "", W - 28.0, fs_title)
+    # Tight, balanced journal margins (zero dead-space header, full wrap on title & note)
+    fs_title = 9.2 * PX_PER_PT
+    title_lines = payload.get("title_lines") or _wrap_text(payload.get("title") or "", max(60.0, W - 24.0), fs_title)
     leg_items = [(s["label"], PALETTE[i % len(PALETTE)], MARKERS[i % len(MARKERS)], DASHES[i % len(DASHES)], ctype in ("bar", "grouped_bar", "stacked_bar")) for i, s in enumerate(series)]
     if y2 is not None:
-        leg_items.append((y2["label"], PALETTE[n_s % len(PALETTE)], MARKERS[n_s % len(MARKERS)], "4 2.5", False))
+        leg_items.append((y2["label"], y2_col_hex, MARKERS[n_s % len(MARKERS)], "4 2.5", False))
     show_leg = len(leg_items) > 1
 
     # Wrap legend into centered rows
     leg_rows = []
     if show_leg:
-        cur_row, cur_w, max_leg_w = [], 0.0, W - 36.0
+        cur_row, cur_w, max_leg_w = [], 0.0, max(60.0, W - 28.0)
         for item in leg_items:
-            iw = 22.0 + _text_width_px(item[0], fs_tick) + 14.0
+            iw = 20.0 + _text_width_px(item[0], fs_tick) + 12.0
             if cur_row and cur_w + iw > max_leg_w:
-                leg_rows.append((cur_row, cur_w - 14.0))
+                leg_rows.append((cur_row, cur_w - 12.0))
                 cur_row, cur_w = [(item, iw)], iw
             else:
                 cur_row.append((item, iw))
                 cur_w += iw
         if cur_row:
-            leg_rows.append((cur_row, cur_w - 14.0))
+            leg_rows.append((cur_row, cur_w - 12.0))
 
     max_yt_w = max([_text_width_px(_fmt_tick(t), fs_tick) for t in y_ticks] or [20.0])
-    left_m = max(36.0, max_yt_w + (26.0 if payload.get("ylabel") else 14.0))
-    right_m = 16.0
+    left_m = max(36.0, max_yt_w + (25.0 if payload.get("ylabel") else 13.0))
+    right_m = 14.0
     if y2 is not None:
         max_y2_w = max([_text_width_px(_fmt_tick(t), fs_tick) for t in y2_ticks] or [20.0])
-        right_m = max(36.0, max_y2_w + 26.0)
-    top_m = 12.0 + len(title_lines) * (fs_title * 1.32) + (len(leg_rows) * (fs_tick * 1.65) + 6.0 if leg_rows else 4.0)
+        right_m = max(36.0, max_y2_w + 25.0)
+    title_block_h = (len(title_lines) * (fs_title * 1.24) + 3.0) if title_lines else 0.0
+    leg_block_h = (len(leg_rows) * (fs_tick * 1.46) + 5.0) if leg_rows else 3.0
+    top_m = 8.0 + title_block_h + leg_block_h
 
     est_pw = max(60.0, W - left_m - right_m)
-    rot_x = (not x_num) and sum(_text_width_px(lb, fs_tick) + 8.0 for lb in x_raw) > est_pw * 0.88
-    max_xl_w = max([_text_width_px(lb, fs_tick) for lb in x_raw] or [10.0]) if not x_num else 10.0
-    xt_h = (min(52.0, max_xl_w * 0.52 + 8.0) if rot_x else fs_tick + 8.0)
+    shown_xl = [x_disp[int(t)] for t in x_ticks] if (not x_num and x_ticks) else []
+    rot_x = (not x_num) and sum(_text_width_px(lb, fs_tick) + 8.0 for lb in shown_xl) > est_pw * 0.88
+    if rot_x and not x_num and n_x > 0:
+        cos28 = math.cos(math.radians(28.0))
+        need_left = left_m
+        for ti in x_ticks[:3]:
+            f_pos = (float(ti) - x_lo) / max(1e-12, x_hi - x_lo)
+            w_lb = _text_width_px(x_disp[int(ti)], fs_tick)
+            req = (8.0 + w_lb * cos28 - f_pos * (W - right_m)) / max(0.25, 1.0 - f_pos)
+            if req > need_left:
+                need_left = req
+        left_m = max(left_m, min(W * 0.42, need_left))
+    max_xl_w = max([_text_width_px(lb, fs_tick) for lb in shown_xl] or [10.0]) if not x_num else 10.0
+    xt_h = (min(84.0, H * 0.32, max_xl_w * math.sin(math.radians(28.0)) + fs_tick + 9.0) if rot_x else fs_tick + 8.0)
+    fs_note = 6.5 * PX_PER_PT
     note_text = payload.get("note_text") or ""
-    bot_m = 12.0 + xt_h + (fs_axis + 8.0 if payload.get("xlabel") else 4.0) + (fs_tick + 8.0 if note_text else 0.0)
+    note_lines = payload.get("note_lines") or _wrap_text(note_text, max(60.0, W - 22.0), fs_note)
+    note_block_h = (len(note_lines) * (fs_note * 1.24) + 5.0) if note_lines else 0.0
+    bot_m = 9.0 + xt_h + (fs_axis + 7.0 if payload.get("xlabel") else 3.0) + note_block_h
     px0, py0 = left_m, top_m
     pw, ph = max(40.0, W - left_m - right_m), max(40.0, H - top_m - bot_m)
     px1, py1 = px0 + pw, py0 + ph
@@ -1378,35 +1836,38 @@ def _render_stdlib_svg(payload, fig_id, rel_data, sha256, rows_total):
 
     # 2. Axes & grid
     begin_layer("axes")
+    y1_spine_c = PALETTE[0] if (y2 is not None and n_s == 1) else "#334155"
+    y1_lbl_c = PALETTE[0] if (y2 is not None and n_s == 1) else "#0f172a"
     for t in y_ticks:
         yy = sy(t)
         add('<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="#e2e8f0" stroke-width="0.7" stroke-dasharray="3 2.5"/>' % (
             _fmt(px0), _fmt(yy), _fmt(px1), _fmt(yy)))
-        add('<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="#334155" stroke-width="0.9"/>' % (
-            _fmt(px0 - 3.6), _fmt(yy), _fmt(px0), _fmt(yy)))
-        add('<text x="%s" y="%s" font-size="%s" text-anchor="end" fill="#0f172a">%s</text>' % (
-            _fmt(px0 - 6.0), _fmt(yy + fs_tick * 0.34), _fmt(fs_tick), escape(_fmt_tick(t))))
+        add('<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-width="0.9"/>' % (
+            _fmt(px0 - 3.6), _fmt(yy), _fmt(px0), _fmt(yy), y1_spine_c))
+        add('<text x="%s" y="%s" font-size="%s" text-anchor="end" fill="%s">%s</text>' % (
+            _fmt(px0 - 6.0), _fmt(yy + fs_tick * 0.34), _fmt(fs_tick), y1_lbl_c, escape(_fmt_tick(t))))
     for t in x_ticks:
         xx = sx(t)
         if xx < px0 - 0.5 or xx > px1 + 0.5:
             continue
         add('<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="#334155" stroke-width="0.9"/>' % (
             _fmt(xx), _fmt(py1), _fmt(xx), _fmt(py1 + 3.6)))
-        lbl = _fmt_tick(t) if x_num else x_raw[int(t)]
+        lbl = _fmt_tick(t) if x_num else x_disp[int(t)]
+        lbl_xml = escape(lbl) if x_num else _svg_rich_escape(lbl)
         if rot_x:
             ty = py1 + 7.5
             add('<text x="%s" y="%s" font-size="%s" text-anchor="end" fill="#0f172a" transform="rotate(-28 %s %s)">%s</text>' % (
-                _fmt(xx), _fmt(ty), _fmt(fs_tick), _fmt(xx), _fmt(ty), escape(lbl)))
+                _fmt(xx), _fmt(ty), _fmt(fs_tick), _fmt(xx), _fmt(ty), lbl_xml))
         else:
             add('<text x="%s" y="%s" font-size="%s" text-anchor="middle" fill="#0f172a">%s</text>' % (
-                _fmt(xx), _fmt(py1 + fs_tick + 5.5), _fmt(fs_tick), escape(lbl)))
-    add('<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="#334155" stroke-width="1.0"/>' % (_fmt(px0), _fmt(py0), _fmt(px0), _fmt(py1)))
+                _fmt(xx), _fmt(py1 + fs_tick + 5.5), _fmt(fs_tick), lbl_xml))
+    add('<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-width="1.0"/>' % (_fmt(px0), _fmt(py0), _fmt(px0), _fmt(py1), y1_spine_c))
     add('<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="#334155" stroke-width="1.0"/>' % (_fmt(px0), _fmt(py1), _fmt(px1), _fmt(py1)))
     if not log_y and y_lo < 0 < y_hi:
         y0p = sy(0.0)
         add('<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="#64748b" stroke-width="0.8"/>' % (_fmt(px0), _fmt(y0p), _fmt(px1), _fmt(y0p)))
     if y2 is not None:
-        c2 = PALETTE[n_s % len(PALETTE)]
+        c2 = y2_col_hex
         add('<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-width="1.0"/>' % (_fmt(px1), _fmt(py0), _fmt(px1), _fmt(py1), c2))
         for t in y2_ticks:
             yy = sy2(t)
@@ -1416,28 +1877,30 @@ def _render_stdlib_svg(payload, fig_id, rel_data, sha256, rows_total):
         y2l = payload.get("y2label") or y2["label"]
         lx, ly = W - 11.0, (py0 + py1) / 2.0
         add('<text x="%s" y="%s" font-size="%s" text-anchor="middle" fill="%s" transform="rotate(90 %s %s)">%s</text>' % (
-            _fmt(lx), _fmt(ly), _fmt(fs_axis), c2, _fmt(lx), _fmt(ly), escape(y2l)))
+            _fmt(lx), _fmt(ly), _fmt(fs_axis), c2, _fmt(lx), _fmt(ly), _svg_rich_escape(y2l)))
     if payload.get("xlabel"):
         add('<text x="%s" y="%s" font-size="%s" text-anchor="middle" fill="#0f172a">%s</text>' % (
-            _fmt((px0 + px1) / 2.0), _fmt(py1 + xt_h + fs_axis + 4.0), _fmt(fs_axis), escape(payload["xlabel"])))
+            _fmt((px0 + px1) / 2.0), _fmt(py1 + xt_h + fs_axis + 3.0), _fmt(fs_axis), _svg_rich_escape(payload["xlabel"])))
     if payload.get("ylabel"):
         ly = (py0 + py1) / 2.0
-        add('<text x="12" y="%s" font-size="%s" text-anchor="middle" fill="#0f172a" transform="rotate(-90 12 %s)">%s</text>' % (
-            _fmt(ly), _fmt(fs_axis), _fmt(ly), escape(payload["ylabel"])))
+        add('<text x="12" y="%s" font-size="%s" text-anchor="middle" fill="%s" transform="rotate(-90 12 %s)">%s</text>' % (
+            _fmt(ly), _fmt(fs_axis), y1_lbl_c, _fmt(ly), _svg_rich_escape(payload["ylabel"])))
     add("</g>")
 
     # 3. Data series
     begin_layer("data")
 
-    def draw_err(cx, yv, ev, color):
+    def draw_err(cx, yv, ev, color, map_y=sy, is_log=log_y, floor_v=y_lo):
         if ev is None or ev <= 0:
             return
         top_v = yv + ev
-        bot_v = max(y_lo, yv - ev) if log_y else (yv - ev)
-        yt, yb = sy(top_v), sy(bot_v)
+        clipped_low = is_log and ((yv - ev) <= 0.0 or (yv - ev) < floor_v * (1.0 - 1e-9))
+        bot_v = floor_v if clipped_low else (yv - ev)
+        yt, yb = map_y(top_v), map_y(bot_v)
         add('<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-width="0.95"/>' % (_fmt(cx), _fmt(yt), _fmt(cx), _fmt(yb), color))
         add('<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-width="0.95"/>' % (_fmt(cx - 2.8), _fmt(yt), _fmt(cx + 2.8), _fmt(yt), color))
-        add('<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-width="0.95"/>' % (_fmt(cx - 2.8), _fmt(yb), _fmt(cx + 2.8), _fmt(yb), color))
+        if not clipped_low:
+            add('<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-width="0.95"/>' % (_fmt(cx - 2.8), _fmt(yb), _fmt(cx + 2.8), _fmt(yb), color))
 
     if ctype == "line":
         for i, s in enumerate(series):
@@ -1498,7 +1961,7 @@ def _render_stdlib_svg(payload, fig_id, rel_data, sha256, rows_total):
                 cx = sx(j) + (i - (n_s - 1) / 2.0) * bw
                 yy = sy(yi)
                 ry, rh = min(yy, base_y), max(0.5, abs(base_y - yy))
-                add('<rect x="%s" y="%s" width="%s" height="%s" fill="%s" stroke="#ffffff" stroke-width="0.6"/>' % (
+                add('<rect x="%s" y="%s" width="%s" height="%s" fill="%s" stroke="none"/>' % (
                     _fmt(cx - bw * 0.46), _fmt(ry), _fmt(bw * 0.92), _fmt(rh), col))
                 draw_err(cx, yi, ei, "#0f172a")
                 if show_vals:
@@ -1522,7 +1985,7 @@ def _render_stdlib_svg(payload, fig_id, rel_data, sha256, rows_total):
                 else:
                     neg_b[j] = b1
                 y0p, y1p = sy(b0), sy(b1)
-                add('<rect x="%s" y="%s" width="%s" height="%s" fill="%s" stroke="#ffffff" stroke-width="0.6"/>' % (
+                add('<rect x="%s" y="%s" width="%s" height="%s" fill="%s" stroke="none"/>' % (
                     _fmt(sx(j) - bw / 2.0), _fmt(min(y0p, y1p)), _fmt(bw), _fmt(max(0.5, abs(y0p - y1p))), col))
             add("</g>")
         if show_vals:
@@ -1530,9 +1993,12 @@ def _render_stdlib_svg(payload, fig_id, rel_data, sha256, rows_total):
                 if pos_b[j] > 0:
                     add('<text x="%s" y="%s" font-size="%s" text-anchor="middle" fill="#1e293b">%s</text>' % (
                         _fmt(sx(j)), _fmt(sy(pos_b[j]) - 3.5), _fmt(fs_tick), escape(_fmt_data_value(pos_b[j]))))
+                if neg_b[j] < 0:
+                    add('<text x="%s" y="%s" font-size="%s" text-anchor="middle" fill="#1e293b">%s</text>' % (
+                        _fmt(sx(j)), _fmt(sy(neg_b[j]) + fs_tick + 1.5), _fmt(fs_tick), escape(_fmt_data_value(neg_b[j]))))
 
     if y2 is not None:
-        c2, mk2 = PALETTE[n_s % len(PALETTE)], MARKERS[n_s % len(MARKERS)]
+        c2, mk2 = y2_col_hex, MARKERS[n_s % len(MARKERS)]
         add('<g id="series-y2" data-series=%s><desc>%s</desc>' % (quoteattr(y2["label"]), escape(", ".join(y2["refs"][:20]))))
         segs, cur = [], []
         for xi, yi in zip(x_vals, y2["values"]):
@@ -1547,9 +2013,12 @@ def _render_stdlib_svg(payload, fig_id, rel_data, sha256, rows_total):
             if len(seg) >= 2:
                 d = "M " + " L ".join("%s,%s" % (_fmt(px), _fmt(py)) for px, py in seg)
                 add('<path d="%s" fill="none" stroke="%s" stroke-width="1.45" stroke-dasharray="4 2.5"/>' % (d, c2))
-        for xi, yi in zip(x_vals, y2["values"]):
+        y2_errs = y2.get("errors") or [None] * len(y2["values"])
+        for xi, yi, ei in zip(x_vals, y2["values"], y2_errs):
             if xi is not None and yi is not None:
-                add(_marker_svg(mk2, sx(xi), sy2(yi), 3.0, c2))
+                cx2 = sx(xi)
+                draw_err(cx2, yi, ei, c2, map_y=sy2, is_log=False, floor_v=y2_lo)
+                add(_marker_svg(mk2, cx2, sy2(yi), 3.0, c2))
         add("</g>")
     add("</g>")
 
@@ -1564,7 +2033,7 @@ def _render_stdlib_svg(payload, fig_id, rel_data, sha256, rows_total):
                 _fmt(px0), _fmt(yy), _fmt(px1), _fmt(yy)))
             if rl.get("label"):
                 add('<text x="%s" y="%s" font-size="%s" text-anchor="end" fill="#475569">%s</text>' % (
-                    _fmt(px1 - 3.0), _fmt(yy - 3.0), _fmt(fs_tick), escape(str(rl["label"]))))
+                    _fmt(px1 - 3.0), _fmt(yy - 3.0), _fmt(fs_tick), _svg_rich_escape(str(rl["label"]))))
             add("</g>")
         if rl.get("x") is not None and x_num:
             xx = sx(float(rl["x"]))
@@ -1573,29 +2042,31 @@ def _render_stdlib_svg(payload, fig_id, rel_data, sha256, rows_total):
                 _fmt(xx), _fmt(py0), _fmt(xx), _fmt(py1)))
             if rl.get("label"):
                 add('<text x="%s" y="%s" font-size="%s" text-anchor="start" fill="#475569">%s</text>' % (
-                    _fmt(xx + 3.0), _fmt(py0 + fs_tick + 1.0), _fmt(fs_tick), escape(str(rl["label"]))))
+                    _fmt(xx + 3.0), _fmt(py0 + fs_tick + 1.0), _fmt(fs_tick), _svg_rich_escape(str(rl["label"]))))
             add("</g>")
-    if note_text:
-        add('<text x="12" y="%s" font-size="%s" text-anchor="start" fill="#475569">%s</text>' % (
-            _fmt(H - 6.0), _fmt(fs_tick), escape(note_text)))
+    if note_lines:
+        ny0 = H - 5.0 - (len(note_lines) - 1) * (fs_note * 1.24)
+        for ni, nline in enumerate(note_lines):
+            add('<text x="11" y="%s" font-size="%s" text-anchor="start" fill="#475569">%s</text>' % (
+                _fmt(ny0 + ni * (fs_note * 1.24)), _fmt(fs_note), _svg_rich_escape(nline)))
     add("</g>")
 
     # 5. Legend
     begin_layer("legend")
-    leg_y0 = 12.0 + len(title_lines) * (fs_title * 1.32) + fs_tick * 0.9
+    leg_y0 = 8.0 + title_block_h + fs_tick * 0.88
     for r_idx, (row_items, row_w) in enumerate(leg_rows):
-        cx = max(14.0, (W - row_w) / 2.0)
-        cy = leg_y0 + r_idx * (fs_tick * 1.65)
+        cx = max(12.0, (W - row_w) / 2.0)
+        cy = leg_y0 + r_idx * (fs_tick * 1.46)
         for (lbl, col, mk, dash, is_swatch), iw in row_items:
             if is_swatch:
                 add('<rect x="%s" y="%s" width="11" height="7" fill="%s"/>' % (_fmt(cx), _fmt(cy - 5.8), col))
             else:
                 da = (' stroke-dasharray="%s"' % dash) if dash else ""
                 add('<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-width="1.5"%s/>' % (
-                    _fmt(cx), _fmt(cy - 2.4), _fmt(cx + 16.0), _fmt(cy - 2.4), col, da))
-                add(_marker_svg(mk, cx + 8.0, cy - 2.4, 2.7, col))
+                    _fmt(cx), _fmt(cy - 2.4), _fmt(cx + 15.0), _fmt(cy - 2.4), col, da))
+                add(_marker_svg(mk, cx + 7.5, cy - 2.4, 2.7, col))
             add('<text x="%s" y="%s" font-size="%s" text-anchor="start" fill="#0f172a">%s</text>' % (
-                _fmt(cx + (15.0 if is_swatch else 20.0)), _fmt(cy + 0.5), _fmt(fs_tick), escape(lbl)))
+                _fmt(cx + (14.5 if is_swatch else 18.5)), _fmt(cy + 0.5), _fmt(fs_tick), _svg_rich_escape(lbl)))
             cx += iw
     add("</g>")
 
@@ -1603,7 +2074,7 @@ def _render_stdlib_svg(payload, fig_id, rel_data, sha256, rows_total):
     begin_layer("title")
     for ti, tline in enumerate(title_lines):
         add('<text x="%s" y="%s" font-size="%s" font-weight="bold" text-anchor="middle" fill="#0f172a">%s</text>' % (
-            _fmt(W / 2.0), _fmt(10.0 + fs_title * (1.0 + ti * 1.32)), _fmt(fs_title), escape(tline)))
+            _fmt(W / 2.0), _fmt(7.5 + fs_title * (0.95 + ti * 1.24)), _fmt(fs_title), _svg_rich_escape(tline)))
     add("</g>")
     add("</svg>")
     return "\n".join(out) + "\n"
@@ -1652,18 +2123,66 @@ def render_chart(fig, input_dir, work_dir, tools=None, timeout=15):
         if "y" in item or "x" in item:
             ref_lines.append(item)
 
-    all_text = " ".join([title, xlabel, ylabel, y2label, note_text]
-                        + prep["x_raw"] + [s["label"] for s in prep["series"]]
-                        + ([prep["y2"]["label"]] if prep["y2"] else [])
-                        + [r["label"] for r in ref_lines])
+    def _parse_lim(key):
+        raw_l = fig.get(key)
+        if raw_l is None:
+            return None
+        if isinstance(raw_l, (list, tuple)) and len(raw_l) == 2:
+            lo_v = None if raw_l[0] is None else parse_float(raw_l[0])
+            hi_v = None if raw_l[1] is None else parse_float(raw_l[1])
+            if lo_v is not None and hi_v is not None and hi_v <= lo_v:
+                warnings.append("ignored invalid %s=%r (hi <= lo)" % (key, raw_l))
+                return None
+            if lo_v is None and hi_v is None:
+                return None
+            return [lo_v, hi_v]
+        warnings.append("ignored invalid %s=%r (expected 2-element list)" % (key, raw_l))
+        return None
+
+    xlim_val = _parse_lim("xlim")
+    ylim_val = _parse_lim("ylim")
+    raw_xt = fig.get("xticks")
+    xticks_val = None
+    if isinstance(raw_xt, (list, tuple)) and raw_xt:
+        if prep["x_is_numeric"]:
+            parsed_xt = [parse_float(v) for v in raw_xt]
+            if all(v is not None for v in parsed_xt):
+                xticks_val = parsed_xt
+            else:
+                warnings.append("ignored non-numeric xticks on numeric x-axis: %r" % (raw_xt,))
+        else:
+            xticks_val = [
+                v if (isinstance(v, int) and not isinstance(v, bool)) else _format_rich_unicode(str(v))
+                for v in raw_xt
+            ]
+
+    title_disp = _format_rich_unicode(title)
+    xlabel_disp = _format_rich_unicode(xlabel)
+    ylabel_disp = _format_rich_unicode(ylabel)
+    y2label_disp = _format_rich_unicode(y2label)
+    note_disp = _format_rich_unicode(note_text)
+    x_raw_disp = list(prep["x_raw"]) if prep["x_is_numeric"] else [_format_rich_unicode(x) for x in prep["x_raw"]]
+    disp_series = [dict(s, label=_format_rich_unicode(s["label"])) for s in prep["series"]]
+    disp_y2 = dict(prep["y2"], label=_format_rich_unicode(prep["y2"]["label"])) if prep["y2"] else None
+    disp_refs = [dict(r, label=_format_rich_unicode(r["label"])) for r in ref_lines]
+    W_px = page_mm[0] * PX_PER_MM
+    title_lines = _wrap_text(title_disp, max(60.0, W_px - 24.0), 9.2 * PX_PER_PT)
+    note_lines = _wrap_text(note_disp, max(60.0, W_px - 22.0), 6.5 * PX_PER_PT)
+
+    all_text = " ".join([title_disp, xlabel_disp, ylabel_disp, y2label_disp, note_disp]
+                        + x_raw_disp + [s["label"] for s in disp_series]
+                        + ([disp_y2["label"]] if disp_y2 else [])
+                        + [r["label"] for r in disp_refs])
     payload = {
         "page_mm": page_mm, "eff_type": prep["eff_type"],
-        "x_raw": prep["x_raw"], "x_vals": prep["x_vals"], "x_is_numeric": prep["x_is_numeric"],
-        "series": prep["series"], "y2": prep["y2"],
+        "x_raw": x_raw_disp, "x_vals": prep["x_vals"], "x_is_numeric": prep["x_is_numeric"],
+        "series": disp_series, "y2": disp_y2,
         "log_x": prep["log_x"], "log_y": prep["log_y"], "baseline_zero": prep["baseline_zero"],
-        "title": title, "xlabel": xlabel, "ylabel": ylabel, "y2label": y2label,
+        "title": title_disp, "title_lines": title_lines,
+        "xlabel": xlabel_disp, "ylabel": ylabel_disp, "y2label": y2label_disp,
         "show_values": bool(fig.get("show_values", False)),
-        "ref_lines": ref_lines, "note_text": note_text,
+        "ref_lines": disp_refs, "note_text": note_disp, "note_lines": note_lines,
+        "xlim": xlim_val, "ylim": ylim_val, "xticks": xticks_val,
         "palette": PALETTE, "markers": MARKERS, "cjk_fonts": CJK_FONTS,
         "has_cjk": _has_cjk(all_text),
     }
@@ -1678,7 +2197,7 @@ def render_chart(fig, input_dir, work_dir, tools=None, timeout=15):
     if allow_mpl:
         mpl_svg, mpl_warn = _render_matplotlib(payload, work_dir, timeout)
         if mpl_svg:
-            svg_text = _postprocess_mpl_svg(mpl_svg, page_mm, fig_id, title, rel_path, table["sha256"], table["raw_count"])
+            svg_text = _postprocess_mpl_svg(mpl_svg, page_mm, fig_id, title_disp, rel_path, table["sha256"], table["raw_count"])
             renderer = "matplotlib"
         elif mpl_warn:
             warnings.append(mpl_warn)
@@ -1693,12 +2212,12 @@ def render_chart(fig, input_dir, work_dir, tools=None, timeout=15):
     pts_ok = sum(1 for s in all_s for v in s["values"] if v is not None)
     pts_miss = sum(1 for s in all_s for v in s["values"] if v is None)
 
-    expected = [t for t in (title, xlabel, ylabel) if t]
+    expected = [_norm_pm(t) for t in (title, xlabel, ylabel) if t]
     if prep["y2"] and y2label:
-        expected.append(y2label)
+        expected.append(_norm_pm(y2label))
     if len(all_s) > 1:
-        expected.extend(s["label"] for s in all_s if s["label"])
-    expected.extend(r["label"] for r in ref_lines if r["label"])
+        expected.extend(_norm_pm(s["label"]) for s in all_s if s["label"])
+    expected.extend(_norm_pm(r["label"]) for r in ref_lines if r["label"])
 
     meta = {
         "fig": fig_id, "name": str(fig.get("name") or fig_id),
@@ -1744,7 +2263,7 @@ def _is_nice_tick_for(val, ranges):
                 return True
             if math.log10(hi) - math.log10(lo) <= 2.0:
                 base = 10.0 ** math.floor(lv)
-                if any(math.isclose(val / base, m, rel_tol=1e-6) for m in (2.0, 5.0)):
+                if any(math.isclose(val / base, m, rel_tol=1e-6) for m in (1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0)):
                     return True
     return False
 
@@ -1754,14 +2273,14 @@ def verify_adopted_chart(svg_text, data_path, corpus_nums=None, sheet=None, json
     table = load_table(data_path, sheet=sheet, json_path=json_path)
     warnings = list(table["warnings"])
     source_nums, col_vals = [], {h: [] for h in table["headers"]}
-    row_pos_sums = []
+    row_pos_sums, row_neg_sums = [], []
     for h in table["headers"]:
         for m in _TOKEN_NUM_RE.finditer(_SUP_POW10_RE.sub(lambda x: "10^" + x.group(1).translate(_SUP_MAP), h)):
             fv = _parse_single_float(m.group(0))
             if fv is not None:
                 source_nums.append(fv)
     for row in table["rows"]:
-        rsum = 0.0
+        rsum, rneg = 0.0, 0.0
         for h in table["headers"]:
             cell = row.get(h)
             if cell is None:
@@ -1772,6 +2291,8 @@ def verify_adopted_chart(svg_text, data_path, corpus_nums=None, sheet=None, json
                 col_vals[h].append(v)
                 if v > 0:
                     rsum += v
+                elif v < 0:
+                    rneg += v
                 if e is not None:
                     source_nums.append(e)
                     col_vals[h].extend((v - e, v + e))
@@ -1783,6 +2304,8 @@ def verify_adopted_chart(svg_text, data_path, corpus_nums=None, sheet=None, json
                         source_nums.append(fv)
         if rsum > 0:
             row_pos_sums.append(rsum)
+        if rneg < 0:
+            row_neg_sums.append(rneg)
 
     ranges = []
     for vals in col_vals.values():
@@ -1795,6 +2318,8 @@ def verify_adopted_chart(svg_text, data_path, corpus_nums=None, sheet=None, json
                 ranges.append((lo, 0.0))
     if row_pos_sums:
         ranges.append((0.0, max(row_pos_sums)))
+    if row_neg_sums:
+        ranges.append((min(row_neg_sums), 0.0))
 
     corp_abs = []
     for item in (corpus_nums or ()):

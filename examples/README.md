@@ -1,6 +1,6 @@
 # TraceFig Public Synthetic Examples & Minimal Walkthrough
 
-Version 0.1.2. Label: `public-synthetic-example-only`.
+Version 0.1.3. Label: `public-synthetic-example-only`.
 
 All examples and test fixtures in this folder use `SYN-` case IDs and synthetic text written solely to demonstrate and
 verify TraceFig offline. No platform test case, hidden benchmark, or formal challenge output is included.
@@ -179,7 +179,7 @@ schema; `export_artifact`, `compliance_checks.gating`, and `compliance_checks.in
 | Top-Level Key | Type | Purpose |
 | --- | --- | --- |
 | `kind` | string | Must be `"public-synthetic-example-only"` (verified by `preflight`) |
-| `version` | string | Package schema version (`"0.1.2"`) |
+| `version` | string | Package schema version (`"0.1.3"`) |
 | `cases[]` | array | 20 end-to-end synthetic cases (`SYN-001`–`SYN-020`, optional `base` inheritance, `files` materialized under `/input`, `spec` JSONL records, optional hand-drawn `draw` SVG, `commands` sequence, and `expect` assertions on status, `K1`–`K6`, output files, layout metrics, and SVG/file substrings) |
 | `mutations[]` | array | Single-defect planted mutations (`name`, target `case`, injected `records` override/drop, and `expect` matching exact rule `B02`–`B32` or `K5`, severity `CONFLICT`/`ERROR`/`WARN`, target `id`, or documented `known_limit_for`) |
 

@@ -7,6 +7,7 @@ CSS cascade v2 & color normalization, transform-/tangent-/arrowhead-aware geomet
 
 Standard library only. Python 3.8 syntax.
 """
+import colorsys
 import html
 import html.entities
 import math
@@ -21,10 +22,10 @@ import tf_out
 CSS_PRESENTATION_PROPS = (
     "stroke", "fill", "stroke-width", "stroke-dasharray", "stroke-dashoffset",
     "stroke-opacity", "fill-opacity", "opacity", "font-size", "font-weight",
-    "font-family", "marker-start", "marker-mid", "marker-end",
+    "font-family", "marker", "marker-start", "marker-mid", "marker-end",
 )
-_MARKER_PROPS = ("marker-start", "marker-mid", "marker-end")
-_TEXT_EDIT_TAGS = frozenset(("text", "tspan", "textPath", "title", "desc"))
+_MARKER_PROPS = ("marker-start", "marker-mid", "marker-end", "marker")
+_TEXT_EDIT_TAGS = frozenset(("text", "tspan", "textPath", "title", "desc", "flowPara", "flowSpan"))
 _ADD_ELEM_TAGS = frozenset((
     "g", "text", "tspan", "rect", "circle", "ellipse",
     "line", "polyline", "polygon", "path", "use", "title", "desc",
@@ -48,7 +49,7 @@ _URL_ID_RE = re.compile(r"url\(\s*['\"]?#([^'\"\)\s]+)['\"]?\s*\)", re.I)
 _URL_NORM_RE = re.compile(r"url\(\s*['\"]?([^'\"\)\s]+)['\"]?\s*\)", re.I)
 _IMPORTANT_RE = re.compile(r"^(.*?)\s*!\s*important\s*$", re.I | re.S)
 _NUMBER_RE = re.compile(r"[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?")
-_SKIP_CONTAINERS = set(("defs", "marker", "clipPath", "mask", "pattern", "symbol"))
+_SKIP_CONTAINERS = set(("defs", "marker", "clipPath", "mask", "pattern", "symbol", "metadata"))
 _LINE_GEOM_ATTRS = frozenset(("d", "points", "x1", "y1", "x2", "y2", "transform"))
 
 _CSS_NAMED_COLORS = {
@@ -300,9 +301,72 @@ def _parse_alpha(token):
     return max(0.0, min(1.0, val))
 
 
+def _parse_angle_deg(token):
+    tok = str(token or "").strip().lower()
+    m = re.match(r"^([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)(deg|rad|grad|turn)?$", tok)
+    if not m:
+        return None
+    try:
+        val = float(m.group(1))
+    except ValueError:
+        return None
+    if not math.isfinite(val):
+        return None
+    unit = m.group(2) or "deg"
+    if unit == "rad":
+        return math.degrees(val)
+    if unit == "grad":
+        return val * 0.9
+    if unit == "turn":
+        return val * 360.0
+    return val
+
+
+def _parse_hsl_pct(token):
+    tok = str(token or "").strip()
+    m = re.match(r"^([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)%?$", tok)
+    if not m:
+        return None
+    try:
+        val = float(m.group(1)) / 100.0
+    except ValueError:
+        return None
+    if not math.isfinite(val):
+        return None
+    return max(0.0, min(1.0, val))
+
+
+def _fmt_css_rgba(r, g, b, alpha):
+    a_byte = max(0, min(255, int(math.floor(alpha * 255.0 + 0.5))))
+    if a_byte == 255:
+        return "#%02x%02x%02x" % (r, g, b)
+    return "#%02x%02x%02x%02x" % (r, g, b, a_byte)
+
+
+def _split_func_color_args(inner):
+    alpha = 1.0
+    if "/" in inner:
+        color_part, a_part = inner.split("/", 1)
+        alpha = _parse_alpha(a_part)
+        if alpha is None:
+            return None, None
+        parts = [p for p in re.split(r"[\s,]+", color_part.strip()) if p]
+    else:
+        parts = [p for p in re.split(r"[\s,]+", inner) if p]
+        if len(parts) == 4:
+            alpha = _parse_alpha(parts[3])
+            if alpha is None:
+                return None, None
+            parts = parts[:3]
+    if len(parts) != 3:
+        return None, None
+    return parts, alpha
+
+
 def normalize_css_color(val):
-    """Normalize CSS colors (#RGB, #RRGGBB, #RGBA/#RRGGBBAA opaque, rgb(), rgb(%), rgba(...,1),
-    and common CSS named colors) to canonical lowercase #rrggbb (or url(...) preserving #id case)."""
+    """Normalize CSS colors (#RGB, #RGBA, #RRGGBB, #RRGGBBAA, rgb()/rgba(), hsl()/hsla(),
+    and common CSS named colors) to canonical lowercase #rrggbb (or #rrggbbaa when alpha < 1;
+    url(...) preserves #id case)."""
     clean, _ = _split_important(val)
     if not clean:
         return ""
@@ -318,34 +382,32 @@ def normalize_css_color(val):
             return "#%s%s%s%s%s%s" % (hx[0], hx[0], hx[1], hx[1], hx[2], hx[2])
         if len(hx) == 6:
             return "#" + hx
-        if len(hx) == 4 and hx[3] == "f":
-            return "#%s%s%s%s%s%s" % (hx[0], hx[0], hx[1], hx[1], hx[2], hx[2])
-        if len(hx) == 8 and hx[6:8] == "ff":
-            return "#" + hx[:6]
-        return "#" + hx
+        if len(hx) == 4:
+            exp = "".join(c + c for c in hx)
+            return "#" + (exp[:6] if exp[6:8] == "ff" else exp)
+        return "#" + (hx[:6] if hx[6:8] == "ff" else hx)
     m_rgb = re.match(r"^rgba?\(\s*([^)]+)\s*\)$", low)
     if m_rgb:
-        inner = m_rgb.group(1).strip()
-        alpha = 1.0
-        if "/" in inner:
-            rgb_part, a_part = inner.split("/", 1)
-            alpha = _parse_alpha(a_part)
-            if alpha is None:
-                return low
-            parts = [p for p in re.split(r"[\s,]+", rgb_part.strip()) if p]
-        else:
-            parts = [p for p in re.split(r"[\s,]+", inner) if p]
-            if len(parts) == 4:
-                alpha = _parse_alpha(parts[3])
-                if alpha is None:
-                    return low
-                parts = parts[:3]
-        if len(parts) == 3:
+        parts, alpha = _split_func_color_args(m_rgb.group(1).strip())
+        if parts is not None:
             chs = [_parse_rgb_channel(p) for p in parts]
             if None not in chs:
-                if abs(alpha - 1.0) < 1e-4:
-                    return "#%02x%02x%02x" % (chs[0], chs[1], chs[2])
-                return "rgba(%d,%d,%d,%s)" % (chs[0], chs[1], chs[2], _fmt_num(alpha))
+                return _fmt_css_rgba(chs[0], chs[1], chs[2], alpha)
+    m_hsl = re.match(r"^hsla?\(\s*([^)]+)\s*\)$", low)
+    if m_hsl:
+        parts, alpha = _split_func_color_args(m_hsl.group(1).strip())
+        if parts is not None:
+            hue_deg = _parse_angle_deg(parts[0])
+            sat = _parse_hsl_pct(parts[1])
+            lit = _parse_hsl_pct(parts[2])
+            if hue_deg is not None and sat is not None and lit is not None:
+                rf, gf, bf = colorsys.hls_to_rgb((hue_deg % 360.0) / 360.0, lit, sat)
+                return _fmt_css_rgba(
+                    max(0, min(255, int(math.floor(rf * 255.0 + 0.5)))),
+                    max(0, min(255, int(math.floor(gf * 255.0 + 0.5)))),
+                    max(0, min(255, int(math.floor(bf * 255.0 + 0.5)))),
+                    alpha,
+                )
     if low in _CSS_NAMED_COLORS:
         return _CSS_NAMED_COLORS[low]
     return low
@@ -359,7 +421,7 @@ def normalize_css_value(prop, val):
         if "url(" in clean.lower():
             return _URL_NORM_RE.sub(r"url(\1)", clean)
         return normalize_css_color(clean)
-    if pl in ("marker-start", "marker-mid", "marker-end", "clip-path", "mask", "filter"):
+    if pl in ("marker", "marker-start", "marker-mid", "marker-end", "clip-path", "mask", "filter"):
         if clean.lower() == "none":
             return "none"
         return _URL_NORM_RE.sub(r"url(\1)", clean)
@@ -385,25 +447,45 @@ def normalize_css_value(prop, val):
 
 
 def parse_style(style_text):
-    """Parse inline CSS declarations into an ordered list of (prop_lower, value_str) pairs."""
+    """Parse inline CSS declarations into an ordered list of (prop_lower, value_str) pairs,
+    stripping inline /* ... */ comments outside quoted strings."""
     pairs = []
     if not style_text:
         return pairs
+    text = str(style_text)
     cur, depth, quote = [], 0, None
-    for ch in str(style_text):
+    i, n = 0, len(text)
+    while i < n:
+        ch = text[i]
         if quote:
             cur.append(ch)
             if ch == quote:
-                quote = None
+                bs = 0
+                j = i - 1
+                while j >= 0 and text[j] == "\\":
+                    bs += 1
+                    j -= 1
+                if bs % 2 == 0:
+                    quote = None
+            i += 1
+        elif ch == "/" and i + 1 < n and text[i + 1] == "*":
+            end_c = text.find("*/", i + 2)
+            if end_c < 0:
+                break
+            cur.append(" ")
+            i = end_c + 2
         elif ch in ('"', "'"):
             quote = ch
             cur.append(ch)
+            i += 1
         elif ch == "(":
             depth += 1
             cur.append(ch)
+            i += 1
         elif ch == ")":
             depth = max(0, depth - 1)
             cur.append(ch)
+            i += 1
         elif ch == ";" and depth == 0:
             part = "".join(cur).strip()
             cur = []
@@ -412,8 +494,10 @@ def parse_style(style_text):
                 k = k.strip().lower()
                 if k:
                     pairs.append((k, v.strip()))
+            i += 1
         else:
             cur.append(ch)
+            i += 1
     part = "".join(cur).strip()
     if ":" in part:
         k, v = part.split(":", 1)
@@ -723,6 +807,12 @@ def parse_svg_css(elements):
                 if prev is None or is_imp or not prev[1]:
                     decls[prop] = (clean_v, is_imp)
                     plain_decls[prop] = clean_v
+                if prop == "marker":
+                    for mp in ("marker-start", "marker-mid", "marker-end"):
+                        prev_m = decls.get(mp)
+                        if prev_m is None or is_imp or not prev_m[1]:
+                            decls[mp] = (clean_v, is_imp)
+                            plain_decls[mp] = clean_v
             if not decls:
                 continue
             for sel in _split_top_level(selectors_raw, ","):
@@ -871,13 +961,44 @@ def _effective_css_prop(element, prop, inline_map=None, css_meta=None):
     return element["attrs"].get(prop) if prop in element["attrs"] else element["attrs"].get(pl)
 
 
+def _effective_marker_val(element, prop, inline_pairs=None, css_meta=None):
+    """Resolve effective marker-start/marker-mid/marker-end honoring CSS `marker:` shorthand."""
+    pl = prop.lower()
+    if inline_pairs is None:
+        inline_pairs = parse_style(element["attrs"].get("style"))
+    in_val, in_imp = None, False
+    for k, v in inline_pairs:
+        if k == pl or k == "marker":
+            cv, ci = _split_important(v)
+            if ci or not in_imp:
+                in_val, in_imp = cv, ci
+    st_entry = css_meta.get(pl) if css_meta else None
+    st_val, st_imp = st_entry if st_entry is not None else (None, False)
+    if st_val is None and css_meta and "marker" in css_meta:
+        st_val, st_imp = css_meta["marker"]
+    if in_val is not None and in_imp:
+        return in_val
+    if st_val is not None and st_imp:
+        return st_val
+    if in_val is not None:
+        return in_val
+    if st_val is not None:
+        return st_val
+    attrs = element["attrs"]
+    for key in (prop, pl, "marker"):
+        if key in attrs:
+            return attrs[key]
+    return None
+
+
 def effective_markers(element, css_rules=None, elements=None):
-    """Active marker properties ('marker-start', 'marker-end') whose effective value uses url(...)."""
-    inline = style_dict(element["attrs"].get("style"))
+    """Active marker properties ('marker-start', 'marker-end') whose effective value uses url(...),
+    honoring the CSS/SVG `marker` shorthand alongside longhands."""
+    inline_pairs = parse_style(element["attrs"].get("style"))
     css_meta = css_meta_for(element, css_rules, elements) if css_rules else {}
     active = []
     for prop in ("marker-start", "marker-end"):
-        val = _effective_css_prop(element, prop, inline, css_meta) or ""
+        val = _effective_marker_val(element, prop, inline_pairs, css_meta) or ""
         if "url(" in str(val).lower():
             active.append(prop)
     return active
@@ -927,14 +1048,18 @@ def defs_summary(elements):
                         if cf:
                             fill = cf
                             break
-            markers.append({
+            mk_entry = {
                 "id": eid,
                 "index": e["index"],
                 "orient": e["attrs"].get("orient") or "0",
                 "fill": fill,
                 "refX": e["attrs"].get("refX"),
                 "refY": e["attrs"].get("refY"),
-            })
+            }
+            for mk_attr in ("markerUnits", "markerWidth", "markerHeight"):
+                if e["attrs"].get(mk_attr) is not None:
+                    mk_entry[mk_attr] = e["attrs"].get(mk_attr)
+            markers.append(mk_entry)
         elif tag == "symbol":
             symbols.append({"id": eid, "tag": "symbol", "refs": use_counts.get(eid, 0) if eid else 0})
             if eid:
@@ -1731,11 +1856,6 @@ def _line_polygon_head_matches(points, poly_heads, element=None, matrix=None, ta
     return matched
 
 
-def _line_polygon_heads(points, poly_heads, element=None, matrix=None, tangents=None):
-    """Backward-compatible wrapper returning [(kind, head_id_or_None), ...]."""
-    return [(kind, ph["id"]) for kind, ph in _line_polygon_head_matches(points, poly_heads, element, matrix, tangents)]
-
-
 def _union_bboxes(bboxes):
     valid = [b for b in bboxes if b is not None]
     if not valid:
@@ -1804,18 +1924,21 @@ def _box_bbox(element, mat, arrow_poly_indices, elements=None, by_id=None, _dept
         if w <= 0 or h <= 0:
             return None
         pts = [(x, y), (x + w, y), (x + w, y + h), (x, y + h)]
-    elif tag == "circle":
+    elif tag in ("circle", "ellipse"):
         cx, cy = _first_number(attrs.get("cx"), 0.0), _first_number(attrs.get("cy"), 0.0)
-        r = _first_number(attrs.get("r"), 0.0)
-        if r <= 0:
-            return None
-        pts = [(cx - r, cy), (cx + r, cy), (cx, cy - r), (cx, cy + r)]
-    elif tag == "ellipse":
-        cx, cy = _first_number(attrs.get("cx"), 0.0), _first_number(attrs.get("cy"), 0.0)
-        rx, ry = _first_number(attrs.get("rx"), 0.0), _first_number(attrs.get("ry"), 0.0)
+        if tag == "circle":
+            rx = ry = _first_number(attrs.get("r"), 0.0)
+        else:
+            rx, ry = _first_number(attrs.get("rx"), 0.0), _first_number(attrs.get("ry"), 0.0)
         if rx <= 0 or ry <= 0:
             return None
-        pts = [(cx - rx, cy), (cx + rx, cy), (cx, cy - ry), (cx, cy + ry)]
+        a, b, c, d, _, _ = mat
+        gcx, gcy = _apply_matrix(mat, (cx, cy))
+        hx = math.hypot(a * rx, c * ry)
+        hy = math.hypot(b * rx, d * ry)
+        if hx <= 0 or hy <= 0:
+            return None
+        return (gcx - hx, gcy - hy, 2.0 * hx, 2.0 * hy)
     elif tag == "polygon":
         if element["index"] in arrow_poly_indices:
             return None
@@ -2399,11 +2522,25 @@ def _format_text_ambiguity(elements, wanted, candidates):
 
 
 def _select_text_candidates(elements, wanted, leaf_only=False):
+    in_meta = set()
+    for e in elements:
+        p = e["parent"]
+        if e["tag"] == "metadata" or (p is not None and p in in_meta):
+            in_meta.add(e["index"])
+    in_skip = _in_defs_set(elements)
     hits = [
         e for e in elements
-        if e["text"] == wanted and e["tag"] in _TEXT_EDIT_TAGS
+        if e["index"] not in in_skip
+        and e["text"] == wanted and e["tag"] in _TEXT_EDIT_TAGS
         and (not leaf_only or not e["children"])
     ]
+    if not hits:
+        hits = [
+            e for e in elements
+            if e["index"] not in in_meta
+            and e["text"] == wanted and e["tag"] in _TEXT_EDIT_TAGS
+            and (not leaf_only or not e["children"])
+        ]
     if not hits:
         return []
     leaf_hits = [e for e in hits if not e["children"]]
@@ -2686,7 +2823,7 @@ def inserted_visible_text(op):
         parent_hidden = stack[-1][1] if stack else False
         hidden = parent_hidden or (tag in _SKIP_CONTAINERS) or (disp == "none") or (vis in ("hidden", "collapse"))
         if not hidden:
-            if tag == "text":
+            if tag in ("text", "flowPara"):
                 chunks.append(" ")
             elif tag == "tspan" and ("x" in amap or "y" in amap or "dy" in amap):
                 chunks.append(" ")
@@ -2694,13 +2831,13 @@ def inserted_visible_text(op):
 
     def end(name):
         tag, hidden = stack.pop()
-        if not hidden and tag == "text":
+        if not hidden and tag in ("text", "flowPara"):
             chunks.append(" ")
 
     def cdata(chunk):
         if stack:
             tag, hidden = stack[-1]
-            if not hidden and tag in ("text", "tspan", "textPath"):
+            if not hidden and tag in ("text", "tspan", "textPath", "flowPara", "flowSpan"):
                 chunks.append(chunk)
 
     parser.StartElementHandler = start
@@ -2720,25 +2857,171 @@ def _marker_id_from_val(val):
     return m.group(1) if m else None
 
 
-def _marker_points_backward(marker_el, elements):
-    """Return True only when a <marker>'s triangle/stealth graphic clearly points toward -x."""
+def _parse_marker_orient_deg(orient_raw):
+    """Classify a <marker orient='...'> value as ('auto', None), ('auto-start-reverse', None),
+    ('angle', deg_float) (including SVG default '' -> 0.0), or ('unknown', None)."""
+    s = str(orient_raw or "").strip().lower()
+    if s in ("auto", "auto-start-reverse"):
+        return s, None
+    if s == "":
+        return "angle", 0.0
+    deg = _parse_angle_deg(s)
+    if deg is not None:
+        return "angle", deg
+    return "unknown", None
+
+
+def _marker_shape_pts(ch):
+    """Extract (pts, is_open_chevron) for a marker child polygon/polyline/path."""
+    tag = ch["tag"]
+    if tag == "polygon":
+        pts = line_points(ch)
+        if len(pts) >= 2 and math.hypot(pts[0][0] - pts[-1][0], pts[0][1] - pts[-1][1]) < 1e-6:
+            pts = pts[:-1]
+        return pts, False
+    if tag == "polyline":
+        pts = line_points(ch)
+        return (pts, True) if len(pts) == 3 else ([], False)
+    if tag == "path":
+        pts = _closed_linear_path_pts(ch)
+        if pts is not None:
+            return pts, False
+        segs = normalize_path_segments(ch["attrs"].get("d", ""))
+        if not segs or segs[0][0] != "M" or sum(1 for s in segs if s[0] == "M") != 1:
+            return [], False
+        draw = [s for s in segs[1:] if s[0] != "Z"]
+        has_z = any(s[0] == "Z" for s in segs[1:])
+        # Open 3-vertex chevron: M p0 L p1 L p2
+        if not has_z and len(draw) == 2 and draw[0][0] == "L" and draw[1][0] == "L":
+            return [segs[0][1], draw[0][2], draw[1][2]], True
+        # Inkscape Arrow2* curved-base dart: M p0 L p1 L p2 C/Q(...->p0) Z
+        if has_z and len(draw) == 3 and draw[0][0] == "L" and draw[1][0] == "L" and draw[2][0] in ("C", "Q"):
+            p0, p1, p2 = segs[0][1], draw[0][2], draw[1][2]
+            if math.hypot(draw[2][-1][0] - p0[0], draw[2][-1][1] - p0[1]) <= 1e-3:
+                return [p0, p1, p2], True
+    return [], False
+
+
+def _marker_local_dir(marker_el, elements):
+    """Return unit (dx, dy) pointing direction of a <marker>'s graphic in marker local coords, or None."""
     if marker_el is None:
-        return False
-    for cid in marker_el["children"]:
+        return None
+    ident = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
+    stack = [(cid, ident) for cid in reversed(marker_el["children"])]
+    while stack:
+        cid, parent_mat = stack.pop()
         ch = elements[cid]
-        if ch["tag"] == "polygon":
-            pts = line_points(ch)
-            if len(pts) >= 2 and math.hypot(pts[0][0] - pts[-1][0], pts[0][1] - pts[-1][1]) < 1e-6:
-                pts = pts[:-1]
-        elif ch["tag"] == "path":
-            pts = _closed_linear_path_pts(ch) or []
-        else:
+        ch_mat = _mat_mul(parent_mat, parse_transform(ch["attrs"].get("transform")))
+        if ch["tag"] == "g":
+            for gcid in reversed(ch["children"]):
+                stack.append((gcid, ch_mat))
             continue
-        if len(pts) in (3, 4):
-            tip, base_mid, _ = _detect_arrowhead_tip(pts)
+        pts, is_chevron = _marker_shape_pts(ch)
+        if not pts:
+            continue
+        tpts = [_apply_matrix(ch_mat, p) for p in pts]
+        if is_chevron and len(tpts) == 3:
+            d01 = math.hypot(tpts[1][0] - tpts[0][0], tpts[1][1] - tpts[0][1])
+            d12 = math.hypot(tpts[1][0] - tpts[2][0], tpts[1][1] - tpts[2][1])
+            mx = max(d01, d12)
+            if mx > 1e-6 and abs(d01 - d12) <= 0.25 * mx:
+                bm = (0.5 * (tpts[0][0] + tpts[2][0]), 0.5 * (tpts[0][1] + tpts[2][1]))
+                u = _unit_vec(tpts[1][0] - bm[0], tpts[1][1] - bm[1])
+                if u is not None:
+                    return u
+            continue
+        if len(tpts) in (3, 4):
+            xs = [p[0] for p in tpts]
+            ys = [p[1] for p in tpts]
+            span = max(max(xs) - min(xs), max(ys) - min(ys))
+            if span <= 1e-9:
+                continue
+            scale = (10.0 / span) if span < 2.0 else 1.0
+            spts = [(p[0] * scale, p[1] * scale) for p in tpts]
+            tip, base_mid, _ = _detect_arrowhead_tip(spts)
             if tip is not None and base_mid is not None:
-                return (tip[0] - base_mid[0]) < -1e-3
-    return False
+                u = _unit_vec(tip[0] - base_mid[0], tip[1] - base_mid[1])
+                if u is not None:
+                    return u
+            if len(tpts) == 3:
+                # Exact equilateral triangle aligned to x-axis (e.g. Inkscape TriangleIn/Out)
+                eps = 1e-3 * span
+                for ti, b1, b2 in ((0, 1, 2), (1, 0, 2), (2, 0, 1)):
+                    if abs(tpts[b1][0] - tpts[b2][0]) <= eps and abs(tpts[ti][0] - tpts[b1][0]) > eps:
+                        bm = (0.5 * (tpts[b1][0] + tpts[b2][0]), 0.5 * (tpts[b1][1] + tpts[b2][1]))
+                        u = _unit_vec(tpts[ti][0] - bm[0], tpts[ti][1] - bm[1])
+                        if u is not None:
+                            return u
+    return None
+
+
+def _marker_points_backward(marker_el, elements):
+    """Return True only when a <marker>'s triangle/stealth graphic clearly points toward -x
+    (honoring child transforms such as Inkscape Arrow1Lstart vs Arrow1Lend)."""
+    mdir = _marker_local_dir(marker_el, elements)
+    return mdir is not None and mdir[0] < -0.25
+
+
+def _alloc_unique_id(base, existing_ids, batch_ids):
+    stem = base if _NCNAME_RE.match(base) else "marker-rev"
+    cand = stem
+    n = 2
+    while cand in existing_ids or cand in batch_ids:
+        cand = "%s%d" % (stem, n)
+        n += 1
+    batch_ids.add(cand)
+    return cand
+
+
+def _clone_marker_with_orient(work_data, elements, m_el, clone_id, new_orient_str, existing_ids, batch_ids):
+    """Clone <marker> raw bytes with a fresh id, updated orient attribute, and deduplicated descendant ids."""
+    base_off = m_el["start"]
+    m_bytes = work_data[base_off:m_el["end"]]
+    local_patches = []
+    close_rel = (m_el["start_end"] - base_off) - (2 if work_data[m_el["start_end"] - 2:m_el["start_end"]] == b"/>" else 1)
+    id_span = attr_range(work_data, m_el, "id")
+    if id_span:
+        local_patches.append((id_span[0] - base_off, id_span[1] - base_off, xml_attr(clone_id).encode("utf-8")))
+    else:
+        local_patches.append((close_rel, close_rel, (' id="%s"' % xml_attr(clone_id)).encode("utf-8")))
+    or_span = attr_range(work_data, m_el, "orient")
+    if or_span:
+        local_patches.append((or_span[0] - base_off, or_span[1] - base_off, xml_attr(new_orient_str).encode("utf-8")))
+    else:
+        local_patches.append((close_rel, close_rel, (' orient="%s"' % xml_attr(new_orient_str)).encode("utf-8")))
+    for didx in sorted(_descendant_indices(elements, m_el["index"])):
+        if didx == m_el["index"]:
+            continue
+        del_el = elements[didx]
+        sub_id = del_el["attrs"].get("id")
+        if sub_id:
+            sub_span = attr_range(work_data, del_el, "id")
+            if sub_span:
+                new_sub = _alloc_unique_id(sub_id + "-rev", existing_ids, batch_ids)
+                local_patches.append((sub_span[0] - base_off, sub_span[1] - base_off, xml_attr(new_sub).encode("utf-8")))
+    local_patches.sort(key=lambda p: (p[0], p[1]))
+    out = bytearray()
+    pos = 0
+    for b, e, repl in local_patches:
+        out += m_bytes[pos:b]
+        out += repl
+        pos = e
+    out += m_bytes[pos:]
+    return bytes(out)
+
+
+def _encloses_endpoints(bb, p0, p1, tol=2.0):
+    """True when box (bx, by, bw, bh) encloses both endpoints (within tol) with interior midpoint."""
+    if p0 is None or p1 is None:
+        return False
+    bx, by, bw, bh = bb
+    if bw <= 7.0 or bh <= 7.0:
+        return False
+    if not (bx - tol <= p0[0] <= bx + bw + tol and by - tol <= p0[1] <= by + bh + tol
+            and bx - tol <= p1[0] <= bx + bw + tol and by - tol <= p1[1] <= by + bh + tol):
+        return False
+    mx, my = 0.5 * (p0[0] + p1[0]), 0.5 * (p0[1] + p1[1])
+    return bx + 1.0 <= mx <= bx + bw - 1.0 and by + 1.0 <= my <= by + bh - 1.0
 
 
 def _head_tip_and_base(head_info, fallback_dir=None):
@@ -2816,7 +3099,9 @@ def _infer_element_symbol(elem):
     for sym in sorted(tf_core.SYMBOL_PORTS):
         if sym in hay:
             return sym
-    for sym, words in getattr(tf_core, "SYMBOL_WORDS", {}).items():
+    sym_words = getattr(tf_core, "SYMBOL_WORDS", None) or ()
+    word_items = sym_words.items() if isinstance(sym_words, dict) else sym_words
+    for sym, words in word_items:
         if sym in tf_core.SYMBOL_PORTS:
             for w in words:
                 if w and str(w).lower() in hay:
@@ -3050,8 +3335,9 @@ def _terminal_seg_len_global(target, line_mat, at_end):
     return math.hypot(pts[1][0] - pts[0][0], pts[1][1] - pts[0][1])
 
 
-def _replace_straight_endpoints_local(target, new_p0_l, new_p1_l):
-    """Adjust only the start/end vertices of a straight-ended line/polyline/path in local coords."""
+def _replace_straight_endpoints_local(target, new_p0_l, new_p1_l, allow_curved=False):
+    """Adjust start/end vertices of a line/polyline/path in local coords.
+    When allow_curved=True, also extends/shifts C/Q/A terminal anchors while preserving end tangents."""
     tag = target["tag"]
     if tag == "line":
         out = {}
@@ -3076,16 +3362,55 @@ def _replace_straight_endpoints_local(target, new_p0_l, new_p1_l):
         draw_idx = [i for i, s in enumerate(segs) if s[0] in ("L", "C", "Q", "A")]
         if not draw_idx:
             return {}
+        changed = False
         if new_p0_l is not None:
             fi = draw_idx[0]
-            if segs[fi][0] == "L":
-                segs[fi][1] = new_p0_l
+            s0 = segs[fi]
+            c0 = False
+            if s0[0] == "L":
+                s0[1] = new_p0_l
+                c0 = True
+            elif allow_curved:
+                dx0, dy0 = new_p0_l[0] - s0[1][0], new_p0_l[1] - s0[1][1]
+                if s0[0] == "C":
+                    s0[1] = new_p0_l
+                    s0[2] = (s0[2][0] + dx0, s0[2][1] + dy0)
+                    c0 = True
+                elif s0[0] == "Q":
+                    s0[1] = new_p0_l
+                    if len(draw_idx) >= 2:
+                        s0[2] = (s0[2][0] + dx0, s0[2][1] + dy0)
+                    c0 = True
+                elif s0[0] == "A":
+                    s0[1] = new_p0_l
+                    c0 = True
+            if c0:
+                changed = True
                 if fi > 0 and segs[fi - 1][0] == "M":
                     segs[fi - 1][1] = new_p0_l
         if new_p1_l is not None:
             li = draw_idx[-1]
-            if segs[li][0] == "L":
-                segs[li][2] = new_p1_l
+            sn = segs[li]
+            if sn[0] == "L":
+                sn[2] = new_p1_l
+                changed = True
+            elif allow_curved:
+                if sn[0] == "C":
+                    dx1, dy1 = new_p1_l[0] - sn[4][0], new_p1_l[1] - sn[4][1]
+                    sn[3] = (sn[3][0] + dx1, sn[3][1] + dy1)
+                    sn[4] = new_p1_l
+                    changed = True
+                elif sn[0] == "Q":
+                    dx1, dy1 = new_p1_l[0] - sn[3][0], new_p1_l[1] - sn[3][1]
+                    if len(draw_idx) >= 2:
+                        sn[2] = (sn[2][0] + dx1, sn[2][1] + dy1)
+                    sn[3] = new_p1_l
+                    changed = True
+                elif sn[0] == "A":
+                    sn[7] = new_p1_l
+                    changed = True
+        if not changed:
+            return {}
         return {"d": _serialize_segments([tuple(s) for s in segs])}
     return {}
 
@@ -3181,6 +3506,9 @@ def patch_svg(data, ops, file_key=None):
     marker_touched = set()      # orig elem["index"]
     marker_ops = {}             # orig elem["index"] -> list of (op_id, force_marker, is_reverse_op)
     poly_touched = {}           # orig head elem["index"] -> op_id
+    poly_force = set()          # orig head elem["index"] with force_head:true
+    poly_reversed = set()       # orig head elem["index"] reversed via do:"reverse_arrow"
+    cloned_markers = {}         # (orig_mid, new_orient_str) -> cloned_mid
     line_geom_touched = {}      # orig line elem["index"] -> op_id
     rewire_checks = []          # post-patch endpoint proof & intrusion checks
     style_edits = {}            # elem index -> {"element": e, "base_pairs": [...], "updates": [(k,v)], "explicit_raw": str|None, "explicit_count": int}
@@ -3295,12 +3623,12 @@ def patch_svg(data, ops, file_key=None):
         if do == "set_text":
             if target["tag"] not in _TEXT_EDIT_TAGS:
                 problems.append(
-                    "%s: set_text cannot edit <%s> element %r (only text, tspan, textPath, title, desc are allowed)"
+                    "%s: set_text cannot edit <%s> element %r (only text, tspan, textPath, title, desc, flowPara, flowSpan are allowed)"
                     % (op_id, target["tag"], label)
                 )
                 continue
             if target["children"]:
-                inner = [elements[i] for i in target["children"] if elements[i]["tag"] == "tspan"]
+                inner = [elements[i] for i in target["children"] if elements[i]["tag"] in ("tspan", "flowSpan")]
                 direct_non_ws = bool((target.get("direct_text") or "").strip())
                 if len(target["children"]) == 1 and len(inner) == 1 and not inner[0]["children"] and not direct_non_ws:
                     target = inner[0]
@@ -3388,7 +3716,7 @@ def patch_svg(data, ops, file_key=None):
                     st["base_pairs"] = new_base
                     st["updates"] = prior_kept
                     st["explicit_raw"] = None if prior_kept else val_str
-                    if effective_markers(target, css_rules, elements) or ("marker-" in val_str.lower()):
+                    if effective_markers(target, css_rules, elements) or re.search(r"\bmarker(?:-(?:start|mid|end))?\s*:", val_str, re.I):
                         _record_marker_touch(target["index"], op_id, force_marker=force_marker)
                     _record_change({
                         "element": target["attrs"].get("id") or label,
@@ -3403,17 +3731,20 @@ def patch_svg(data, ops, file_key=None):
                 is_css_prop = name_low in CSS_PRESENTATION_PROPS
                 inline_val = inline_map.get(name_low) if is_css_prop else None
                 css_val = css_meta[name_low][0] if (is_css_prop and name_low in css_meta) else None
-                effective_val = _effective_css_prop(target, name_str, inline_map, css_meta) if is_css_prop else xml_val
+                if name_low in ("marker-start", "marker-mid", "marker-end"):
+                    effective_val = _effective_marker_val(target, name_str, css_meta=css_meta)
+                else:
+                    effective_val = _effective_css_prop(target, name_str, inline_map, css_meta) if is_css_prop else xml_val
 
                 if old is not None and len(settings) == 1:
                     if is_css_prop:
                         old_s = str(old).strip()
                         old_norm = normalize_css_value(name_low, old_s)
-                        cands = [v for v in (inline_val, css_val, xml_val) if v is not None]
+                        cands = [v for v in (inline_val, css_val, xml_val, effective_val) if v is not None]
                         old_matches = any(
                             old_s == str(c).strip() or old_norm == normalize_css_value(name_low, c)
                             for c in cands
-                        ) or (xml_val is None and inline_val is None and css_val is None and old_s == "")
+                        ) or (xml_val is None and inline_val is None and css_val is None and effective_val is None and old_s == "")
                         if not old_matches and xml_val is None and inline_val is None and old_s == "":
                             old_matches = True
                     else:
@@ -3425,12 +3756,14 @@ def patch_svg(data, ops, file_key=None):
                         )
                         continue
 
-                if name_low in ("marker-start", "marker-end"):
+                if name_low in ("marker", "marker-start", "marker-end"):
                     _record_marker_touch(target["index"], op_id, force_marker=force_marker)
                 if (name_low == "points" and target["tag"] == "polygon") or (
                     name_low in ("d", "transform") and target["index"] in orig_poly_indices
                 ) or (name_low == "transform" and target["tag"] == "polygon"):
                     poly_touched[target["index"]] = op_id
+                    if op.get("force_head"):
+                        poly_force.add(target["index"])
                 if target["tag"] in ("path", "line", "polyline") and target["index"] not in orig_poly_indices and name_low in _LINE_GEOM_ATTRS:
                     line_geom_touched[target["index"]] = op_id
 
@@ -3465,6 +3798,8 @@ def patch_svg(data, ops, file_key=None):
                 continue
             if target["tag"] == "polygon" or target["index"] in orig_poly_indices:
                 poly_touched[target["index"]] = op_id
+                if op.get("force_head"):
+                    poly_force.add(target["index"])
             if target["tag"] in ("path", "line", "polyline") and target["index"] not in orig_poly_indices:
                 line_geom_touched[target["index"]] = op_id
             _record_change({
@@ -3594,11 +3929,15 @@ def patch_svg(data, ops, file_key=None):
             if explicit_head is None and len(marks) == 1:
                 active_prop = marks[0]
                 other_prop = "marker-end" if active_prop == "marker-start" else "marker-start"
-                active_val = _effective_css_prop(target, active_prop, inline_map, css_meta) or ""
+                active_val = _effective_marker_val(target, active_prop, css_meta=css_meta) or ""
                 clean_url = normalize_css_value(active_prop, active_val)
                 mid = _marker_id_from_val(active_val)
                 m_el = _find_marker_el(mid)
-                orient = (m_el["attrs"].get("orient") or "").strip().lower() if m_el is not None else ""
+                orient_raw = (m_el["attrs"].get("orient") or "").strip().lower() if m_el is not None else ""
+                orient_kind, orient_deg = _parse_marker_orient_deg(orient_raw) if m_el is not None else ("unknown", None)
+                mdir = _marker_local_dir(m_el, elements) if m_el is not None else None
+                is_backward = (mdir is not None and mdir[0] < -0.25)
+                force_marker = bool(op.get("force_marker"))
 
                 if old is not None:
                     old_s = str(old).strip()
@@ -3611,85 +3950,101 @@ def patch_svg(data, ops, file_key=None):
                         )
                         continue
 
-                use_swap = (orient == "auto-start-reverse" and mode != "geometry") or (mode == "marker")
-                if mode == "marker" and other_prop == "marker-start" and orient == "auto" and not op.get("force_marker"):
+                if orient_kind == "auto-start-reverse" and is_backward and not force_marker:
                     problems.append(
-                        "%s: marker #%s has orient=\"auto\" (not \"auto-start-reverse\"); mode='marker' would point inward "
-                        "(use mode='auto' or mode='geometry', or pass force_marker:true)" % (op_id, mid)
+                        "%s: marker #%s natively points backward (-x) with orient=\"auto-start-reverse\"; "
+                        "reversing would leave it pointing inward (use a forward marker, orient=\"auto\", "
+                        "or pass force_marker:true)" % (op_id, mid)
                     )
                     continue
 
-                if use_swap:
-                    ok1, imp1 = _queue_css_or_xml_attr(
-                        target, active_prop, "none", op_id, label, inline_map, css_meta, orig_has_inline_marker
-                    )
-                    ok2, imp2 = _queue_css_or_xml_attr(
-                        target, other_prop, clean_url, op_id, label, inline_map, css_meta, orig_has_inline_marker
-                    )
-                    if not (ok1 and ok2):
+                if mode == "marker" and orient_kind == "auto" and not force_marker:
+                    if other_prop == "marker-start" and not is_backward:
+                        problems.append(
+                            "%s: marker #%s has orient=\"auto\" (not \"auto-start-reverse\"); mode='marker' would point inward "
+                            "(use mode='auto' or mode='geometry', or pass force_marker:true)" % (op_id, mid)
+                        )
                         continue
-                    _record_marker_touch(target["index"], op_id, force_marker=bool(op.get("force_marker")), is_reverse=True)
-                    chg = {
-                        "element": target["attrs"].get("id") or label,
-                        "change": "reversed arrow (marker swap)",
-                        "before": "%s=%s" % (active_prop, active_val),
-                        "after": "%s=%s" % (other_prop, clean_url),
-                        "reason": op.get("why"),
-                    }
-                    if imp1 or imp2:
-                        _append_note(chg, "auto-appended !important to override stylesheet rule")
-                    _record_change(chg, target)
-                    continue
+                    if other_prop == "marker-end" and is_backward:
+                        problems.append(
+                            "%s: marker #%s natively points backward (-x) with orient=\"auto\"; mode='marker' moving "
+                            "marker-start to marker-end would point inward (use mode='auto' or mode='geometry', "
+                            "or pass force_marker:true)" % (op_id, mid)
+                        )
+                        continue
 
-                # Geometry mode / non-auto-start-reverse marker (including orient="auto"):
-                # - If head was on marker-start, moving to marker-end WITHOUT reversing d moves the head to the
-                #   opposite physical endpoint AND points it outward!
-                # - If head was on marker-end, reversing d/points/x1..y2 and keeping marker-end moves the head
-                #   to the opposite physical endpoint AND points it outward!
-                if active_prop == "marker-start":
-                    ok1, imp1 = _queue_css_or_xml_attr(
-                        target, "marker-start", "none", op_id, label, inline_map, css_meta, orig_has_inline_marker
-                    )
-                    ok2, imp2 = _queue_css_or_xml_attr(
-                        target, "marker-end", clean_url, op_id, label, inline_map, css_meta, orig_has_inline_marker
-                    )
-                    if not (ok1 and ok2):
-                        continue
-                    _record_marker_touch(target["index"], op_id, is_reverse=True)
-                    chg = {
-                        "element": target["attrs"].get("id") or label,
-                        "change": "reversed arrow (moved marker-start to marker-end)",
-                        "before": "marker-start=%s" % active_val,
-                        "after": "marker-end=%s" % clean_url,
-                        "reason": op.get("why"),
-                    }
-                    _append_note(chg, "kept geometry so marker-end points outward at opposite endpoint")
-                    if imp1 or imp2:
-                        _append_note(chg, "auto-appended !important to override stylesheet rule")
-                    _record_change(chg, target)
-                    continue
+                # Fixed numeric orient (including missing/default orient="0"): check whether marker points inward
+                # at the reversed endpoint and prepare a cloned rotated <marker> so shared markers stay untouched.
+                clone_orient_needed = None
+                if orient_kind == "angle" and mdir is not None and not force_marker:
+                    _, u_start_g, _, u_end_g = t_tangents
+                    new_u_g = u_start_g if active_prop == "marker-end" else u_end_g
+                    rad = math.radians(orient_deg)
+                    cs_o, sn_o = math.cos(rad), math.sin(rad)
+                    w_local = (mdir[0] * cs_o - mdir[1] * sn_o, mdir[0] * sn_o + mdir[1] * cs_o)
+                    w_gl = _apply_linear(line_mat, w_local)
+                    w_g = _unit_vec(w_gl[0], w_gl[1])
+                    if new_u_g is not None and w_g is not None:
+                        if (w_g[0] * new_u_g[0] + w_g[1] * new_u_g[1]) < 0.25:
+                            inv_line = _mat_inv(line_mat)
+                            new_u_l = None
+                            if inv_line is not None:
+                                ul_raw = _apply_linear(inv_line, new_u_g)
+                                new_u_l = _unit_vec(ul_raw[0], ul_raw[1])
+                            if (new_u_l is None or m_el is None or m_el["parent"] is None
+                                    or m_el["index"] in deleted_elem_indices):
+                                problems.append(
+                                    "%s: marker #%s has fixed orient=%r which would point inward after reversal; "
+                                    "add a flipped <marker> or set orient=\"auto\" (or pass force_marker:true)"
+                                    % (op_id, mid, orient_raw or "0")
+                                )
+                                continue
+                            tgt_deg = (
+                                math.degrees(math.atan2(new_u_l[1], new_u_l[0]))
+                                - math.degrees(math.atan2(mdir[1], mdir[0]))
+                            ) % 360.0
+                            if abs(tgt_deg - round(tgt_deg)) < 1e-4:
+                                tgt_deg = float(int(round(tgt_deg)) % 360)
+                            clone_orient_needed = _fmt_num(tgt_deg)
 
-                # active_prop == "marker-end": reverse geometry, keep marker-end active, clear marker-start if present
-                allow_multi = bool(op.get("allow_multi"))
-                if target["tag"] == "path":
-                    orig_d = target["attrs"].get("d", "")
-                    new_d, rerr = reverse_path_d(orig_d, allow_multi=allow_multi)
-                    if rerr:
-                        problems.append("%s: cannot reverse path %r: %s" % (op_id, label, rerr))
-                        continue
-                    if not _queue_xml_attr(target, "d", new_d, op_id, label):
-                        continue
-                    before_g, after_g = orig_d, new_d
-                elif target["tag"] == "polyline":
-                    orig_pts = target["attrs"].get("points", "")
-                    new_pts, rerr = reverse_polyline_points(orig_pts)
-                    if rerr:
-                        problems.append("%s: cannot reverse polyline %r: %s" % (op_id, label, rerr))
-                        continue
-                    if not _queue_xml_attr(target, "points", new_pts, op_id, label):
-                        continue
-                    before_g, after_g = orig_pts, new_pts
-                else:
+                def _ensure_cloned_marker_url():
+                    if clone_orient_needed is None:
+                        return clean_url, None
+                    ckey = (mid, clone_orient_needed)
+                    cid = cloned_markers.get(ckey)
+                    if cid is None:
+                        cid = _alloc_unique_id("%s-rev" % mid, remaining_ids, batch_inserted_ids)
+                        cbytes = _clone_marker_with_orient(
+                            work_data, elements, m_el, cid, clone_orient_needed, remaining_ids, batch_inserted_ids
+                        )
+                        patches.append((m_el["end"], m_el["end"], cbytes))
+                        cloned_markers[ckey] = cid
+                    note_s = (
+                        "cloned marker #%s -> #%s with orient=%r so fixed-orient arrowhead points outward"
+                        % (mid, cid, clone_orient_needed)
+                    )
+                    return "url(#%s)" % cid, note_s
+
+                def _queue_reverse_geom():
+                    allow_multi = bool(op.get("allow_multi"))
+                    if target["tag"] == "path":
+                        orig_d = target["attrs"].get("d", "")
+                        new_d, rerr = reverse_path_d(orig_d, allow_multi=allow_multi)
+                        if rerr:
+                            problems.append("%s: cannot reverse path %r: %s" % (op_id, label, rerr))
+                            return None, None
+                        if not _queue_xml_attr(target, "d", new_d, op_id, label):
+                            return None, None
+                        return orig_d, new_d
+                    if target["tag"] == "polyline":
+                        orig_pts = target["attrs"].get("points", "")
+                        new_pts, rerr = reverse_polyline_points(orig_pts)
+                        if rerr:
+                            problems.append("%s: cannot reverse polyline %r: %s" % (op_id, label, rerr))
+                            return None, None
+                        if not _queue_xml_attr(target, "points", new_pts, op_id, label):
+                            return None, None
+                        return orig_pts, new_pts
                     x1 = _first_number(target["attrs"].get("x1"), 0.0)
                     y1 = _first_number(target["attrs"].get("y1"), 0.0)
                     x2 = _first_number(target["attrs"].get("x2"), 0.0)
@@ -3700,28 +4055,114 @@ def patch_svg(data, ops, file_key=None):
                         and _queue_xml_attr(target, "x2", _fmt_num(x1), op_id, label)
                         and _queue_xml_attr(target, "y2", _fmt_num(y1), op_id, label)
                     ):
-                        continue
-                    before_g = "%s,%s -> %s,%s" % (_fmt_num(x1), _fmt_num(y1), _fmt_num(x2), _fmt_num(y2))
-                    after_g = "%s,%s -> %s,%s" % (_fmt_num(x2), _fmt_num(y2), _fmt_num(x1), _fmt_num(y1))
+                        return None, None
+                    return (
+                        "%s,%s -> %s,%s" % (_fmt_num(x1), _fmt_num(y1), _fmt_num(x2), _fmt_num(y2)),
+                        "%s,%s -> %s,%s" % (_fmt_num(x2), _fmt_num(y2), _fmt_num(x1), _fmt_num(y1)),
+                    )
 
-                # Clear marker-start explicitly if any declaration was present
-                if "marker-start" in inline_map or "marker-start" in css_meta or "marker-start" in target["attrs"]:
-                    ms_eff = (_effective_css_prop(target, "marker-start", inline_map, css_meta) or "").strip().lower()
-                    if ms_eff and ms_eff != "none":
-                        ok_ms, _ = _queue_css_or_xml_attr(
-                            target, "marker-start", "none", op_id, label, inline_map, css_meta, orig_has_inline_marker
+                use_swap = (orient_kind == "auto-start-reverse" and mode != "geometry") or (mode == "marker")
+                if use_swap:
+                    out_url, clone_note = _ensure_cloned_marker_url()
+                    ok1, imp1 = _queue_css_or_xml_attr(
+                        target, active_prop, "none", op_id, label, inline_map, css_meta, orig_has_inline_marker
+                    )
+                    ok2, imp2 = _queue_css_or_xml_attr(
+                        target, other_prop, out_url, op_id, label, inline_map, css_meta, orig_has_inline_marker
+                    )
+                    if not (ok1 and ok2):
+                        continue
+                    _record_marker_touch(target["index"], op_id, force_marker=force_marker, is_reverse=True)
+                    chg = {
+                        "element": target["attrs"].get("id") or label,
+                        "change": "reversed arrow (marker swap)",
+                        "before": "%s=%s" % (active_prop, active_val),
+                        "after": "%s=%s" % (other_prop, out_url),
+                        "reason": op.get("why"),
+                    }
+                    if clone_note:
+                        _append_note(chg, clone_note)
+                    if imp1 or imp2:
+                        _append_note(chg, "auto-appended !important to override stylesheet rule")
+                    _record_change(chg, target)
+                    continue
+
+                # Geometry mode / non-auto-start-reverse marker:
+                # - Forward (or fixed-orient) marker-start: move to marker-end without reversing geometry.
+                # - Backward (-x) orient="auto" marker-end: move to marker-start without reversing geometry.
+                # - Backward (-x) orient="auto" marker-start (e.g. Inkscape Arrow1Lstart): reverse geometry & keep marker-start!
+                # - Forward (or fixed-orient) marker-end: reverse geometry & keep marker-end!
+                swap_to_other = (
+                    (active_prop == "marker-start" and not (orient_kind == "auto" and is_backward))
+                    or (active_prop == "marker-end" and orient_kind == "auto" and is_backward)
+                )
+                if swap_to_other:
+                    out_url, clone_note = _ensure_cloned_marker_url()
+                    ok1, imp1 = _queue_css_or_xml_attr(
+                        target, active_prop, "none", op_id, label, inline_map, css_meta, orig_has_inline_marker
+                    )
+                    ok2, imp2 = _queue_css_or_xml_attr(
+                        target, other_prop, out_url, op_id, label, inline_map, css_meta, orig_has_inline_marker
+                    )
+                    if not (ok1 and ok2):
+                        continue
+                    _record_marker_touch(target["index"], op_id, force_marker=force_marker, is_reverse=True)
+                    chg = {
+                        "element": target["attrs"].get("id") or label,
+                        "change": "reversed arrow (moved %s to %s)" % (active_prop, other_prop),
+                        "before": "%s=%s" % (active_prop, active_val),
+                        "after": "%s=%s" % (other_prop, out_url),
+                        "reason": op.get("why"),
+                    }
+                    if clone_note:
+                        _append_note(chg, clone_note)
+                    elif orient_kind == "auto" and is_backward:
+                        _append_note(chg, "kept geometry so backward %s points outward at opposite endpoint" % other_prop)
+                    else:
+                        _append_note(chg, "kept geometry so %s points outward at opposite endpoint" % other_prop)
+                    if imp1 or imp2:
+                        _append_note(chg, "auto-appended !important to override stylesheet rule")
+                    _record_change(chg, target)
+                    continue
+
+                # Reverse geometry and keep active_prop active (forward/fixed marker-end or backward marker-start)
+                before_g, after_g = _queue_reverse_geom()
+                if before_g is None:
+                    continue
+                clone_note = None
+                imp_act = False
+                if clone_orient_needed is not None:
+                    out_url, clone_note = _ensure_cloned_marker_url()
+                    ok_act, imp_act = _queue_css_or_xml_attr(
+                        target, active_prop, out_url, op_id, label, inline_map, css_meta, orig_has_inline_marker
+                    )
+                    if not ok_act:
+                        continue
+                # Clear opposite marker explicitly if any non-none declaration was present
+                if other_prop in inline_map or other_prop in css_meta or other_prop in target["attrs"]:
+                    om_eff = (_effective_marker_val(target, other_prop, css_meta=css_meta) or "").strip().lower()
+                    if om_eff and om_eff != "none":
+                        ok_om, _ = _queue_css_or_xml_attr(
+                            target, other_prop, "none", op_id, label, inline_map, css_meta, orig_has_inline_marker
                         )
-                        if not ok_ms:
+                        if not ok_om:
                             continue
-                _record_marker_touch(target["index"], op_id, is_reverse=True)
+                _record_marker_touch(target["index"], op_id, force_marker=force_marker, is_reverse=True)
                 line_geom_touched[target["index"]] = op_id
-                _record_change({
+                chg = {
                     "element": target["attrs"].get("id") or label,
                     "change": "reversed arrow (geometry)",
                     "before": before_g,
                     "after": after_g,
                     "reason": op.get("why"),
-                }, target)
+                }
+                if clone_note:
+                    _append_note(chg, clone_note)
+                elif active_prop == "marker-start" and is_backward:
+                    _append_note(chg, "reversed geometry and kept backward marker-start so arrowhead points outward at opposite endpoint")
+                if imp_act:
+                    _append_note(chg, "auto-appended !important to override stylesheet rule")
+                _record_change(chg, target)
                 continue
 
             # Manual polygon / <path Z> arrowhead reversal
@@ -3774,10 +4215,46 @@ def patch_svg(data, ops, file_key=None):
             head_len = math.hypot(old_tip[0] - retract_anchor[0], old_tip[1] - retract_anchor[1])
             d_end_tip = math.hypot(old_end_g[0] - old_tip[0], old_end_g[1] - old_tip[1])
             d_end_base = math.hypot(old_end_g[0] - retract_anchor[0], old_end_g[1] - retract_anchor[1])
-            stopped_at_base = (d_end_tip > 2.5 and d_end_base < d_end_tip)
+            tip_ahead = (old_tip[0] - old_end_g[0]) * old_u_g[0] + (old_tip[1] - old_end_g[1]) * old_u_g[1]
+            stopped_at_base = (
+                d_end_tip > 2.5
+                and (d_end_base < d_end_tip or (tip_ahead > 0.0 and d_end_tip > 4.0 and d_end_base <= head_len + 2.0))
+            )
+
+            shaft_updates = {}
+            new_u_for_head = new_u_g
+            after_p0_g, after_p1_g = p_start, p_end
+            if stopped_at_base:
+                inv_line = _mat_inv(line_mat)
+                if inv_line is None:
+                    problems.append("%s: cannot invert singular transform on %r" % (op_id, label))
+                    continue
+                new_is_straight = _is_straight_end(target, at_start)
+                ext_old_g = old_tip
+                ext_old_l = _apply_matrix(inv_line, ext_old_g)
+                ret_new_g = new_end_g
+                ret_new_l = None
+                if new_is_straight:
+                    retract = max(0.0, head_len - 2.0)
+                    term_len = _terminal_seg_len_global(target, line_mat, at_start)
+                    if term_len <= retract + 2.0:
+                        retract = 0.0
+                    ret_new_g = (new_end_g[0] - retract * new_u_g[0], new_end_g[1] - retract * new_u_g[1])
+                    ret_new_l = _apply_matrix(inv_line, ret_new_g)
+                new_p0_l = ext_old_l if at_start else ret_new_l
+                new_p1_l = ret_new_l if at_start else ext_old_l
+                shaft_updates = _replace_straight_endpoints_local(target, new_p0_l, new_p1_l, allow_curved=True)
+                if shaft_updates:
+                    after_p0_g = ext_old_g if at_start else ret_new_g
+                    after_p1_g = ret_new_g if at_start else ext_old_g
+                    if "d" in shaft_updates and not new_is_straight:
+                        tmp_t = path_end_tangents({"tag": "path", "attrs": {"d": shaft_updates["d"]}}, line_mat)
+                        cand_u = tmp_t[3] if at_start else tmp_t[1]
+                        if cand_u is not None:
+                            new_u_for_head = cand_u
 
             h_attr, h_val, herr = _transform_head_to(
-                h_el, ph, new_end_g, new_u_g, orig_mats[h_el["index"]], fallback_old_dir=old_u_g
+                h_el, ph, new_end_g, new_u_for_head, orig_mats[h_el["index"]], fallback_old_dir=old_u_g
             )
             if herr:
                 problems.append("%s: %s" % (op_id, herr))
@@ -3786,21 +4263,11 @@ def patch_svg(data, ops, file_key=None):
             if not _queue_xml_attr(h_el, h_attr, h_val, op_id, _elem_label(h_el)):
                 continue
             poly_touched[h_el["index"]] = op_id
+            poly_reversed.add(h_el["index"])
+            if op.get("force_head"):
+                poly_force.add(h_el["index"])
 
-            if stopped_at_base and _is_straight_end(target, not at_start) and _is_straight_end(target, at_start):
-                inv_line = _mat_inv(line_mat)
-                if inv_line is None:
-                    problems.append("%s: cannot invert singular transform on %r" % (op_id, label))
-                    continue
-                retract = max(0.0, head_len - 2.0)
-                term_len = _terminal_seg_len_global(target, line_mat, not at_start)
-                if term_len <= retract + 2.0:
-                    retract = 0.0
-                ext_old_g = old_tip
-                ret_new_g = (new_end_g[0] - retract * new_u_g[0], new_end_g[1] - retract * new_u_g[1])
-                new_p0_l = _apply_matrix(inv_line, ext_old_g if at_start else ret_new_g)
-                new_p1_l = _apply_matrix(inv_line, ret_new_g if at_start else ext_old_g)
-                shaft_updates = _replace_straight_endpoints_local(target, new_p0_l, new_p1_l)
+            if shaft_updates:
                 shaft_ok = True
                 for ak, av in shaft_updates.items():
                     if not _queue_xml_attr(target, ak, av, op_id, label):
@@ -3813,7 +4280,7 @@ def patch_svg(data, ops, file_key=None):
                     "element": target["attrs"].get("id") or label,
                     "change": "reversed arrow shaft",
                     "before": "%s -> %s" % (_fmt_pt(p_start), _fmt_pt(p_end)),
-                    "after": "%s -> %s" % (_fmt_pt(ext_old_g if at_start else ret_new_g), _fmt_pt(ret_new_g if at_start else ext_old_g)),
+                    "after": "%s -> %s" % (_fmt_pt(after_p0_g), _fmt_pt(after_p1_g)),
                     "reason": op.get("why"),
                 }, target)
 
@@ -4184,19 +4651,31 @@ def patch_svg(data, ops, file_key=None):
                 any_force = any(f for _, f, _ in ops_info)
                 any_rev = any(r for _, _, r in ops_info)
                 if not any_force and not any_rev:
-                    a_inline = style_dict(patched["attrs"].get("style"))
                     a_meta = css_meta_for(patched, after_css, after)
-                    ms_val = _effective_css_prop(patched, "marker-start", a_inline, a_meta) or ""
+                    ms_val = _effective_marker_val(patched, "marker-start", css_meta=a_meta) or ""
                     mid = _marker_id_from_val(ms_val)
-                    o_inline = style_dict(orig["attrs"].get("style"))
-                    o_meta = css_meta_for(orig, css_rules, elements)
-                    orig_mid = _marker_id_from_val(_effective_css_prop(orig, "marker-end", o_inline, o_meta) or "")
                     m_el = next((e for e in after if e["tag"] == "marker" and e["attrs"].get("id") == mid), None)
                     orient = (m_el["attrs"].get("orient") or "").strip().lower() if m_el is not None else ""
-                    if orient == "auto" and (mid == orig_mid or not _marker_points_backward(m_el, after)):
+                    if orient == "auto" and not _marker_points_backward(m_el, after):
                         return data, [], [
                             "%s: setting marker-start=\"url(#%s)\" while clearing marker-end on %r points inward "
                             "because <marker id=%r> has orient=\"auto\" (not \"auto-start-reverse\"); "
+                            "use do:\"reverse_arrow\" instead (or pass force_marker:true to override)"
+                            % (first_op_id, mid, el_label, mid)
+                        ]
+            elif orig_marks == ["marker-start"] and after_marks == ["marker-end"]:
+                any_force = any(f for _, f, _ in ops_info)
+                any_rev = any(r for _, _, r in ops_info)
+                if not any_force and not any_rev:
+                    a_meta = css_meta_for(patched, after_css, after)
+                    me_val = _effective_marker_val(patched, "marker-end", css_meta=a_meta) or ""
+                    mid = _marker_id_from_val(me_val)
+                    m_el = next((e for e in after if e["tag"] == "marker" and e["attrs"].get("id") == mid), None)
+                    orient = (m_el["attrs"].get("orient") or "").strip().lower() if m_el is not None else ""
+                    if orient == "auto" and _marker_points_backward(m_el, after):
+                        return data, [], [
+                            "%s: setting marker-end=\"url(#%s)\" while clearing marker-start on %r points inward "
+                            "because <marker id=%r> natively points backward (-x) with orient=\"auto\"; "
                             "use do:\"reverse_arrow\" instead (or pass force_marker:true to override)"
                             % (first_op_id, mid, el_label, mid)
                         ]
@@ -4270,8 +4749,12 @@ def patch_svg(data, ops, file_key=None):
                     near_lp = lp0 if use_start else lp1
                     near_gp = gp0 if use_start else gp1
                     near_u = u0 if use_start else u1
+                    op0, _, op1, _ = orig_tangs
                     on_box_border = False
-                    for _, bname, (bx, by, bw, bh) in after_boxes:
+                    for _, bname, bb in after_boxes:
+                        if _encloses_endpoints(bb, op0, op1) and _encloses_endpoints(bb, gp0, gp1):
+                            continue
+                        bx, by, bw, bh = bb
                         if bx + 3.5 <= tx <= bx + bw - 3.5 and by + 3.5 <= ty <= by + bh - 3.5:
                             # Skip checking protrusion if this head wasn't touched and already sat inside the box before
                             if h_orig["index"] not in poly_touched and h_orig.get("tip") is not None:
@@ -4311,13 +4794,17 @@ def patch_svg(data, ops, file_key=None):
                     orig_end = next((k for k, oph in orig_matches if oph["index"] == h_orig["index"]), None)
                     after_end = "polygon-start" if use_start else "polygon-end"
                     after_ends = set(k for k, _ in after_matches)
-                    if (h_orig["index"] in poly_touched and orig_end in ("polygon-start", "polygon-end")
+                    if (h_orig["index"] in poly_touched and h_orig["index"] not in poly_force
+                            and orig_end in ("polygon-start", "polygon-end")
                             and after_end != orig_end and orig_end not in after_ends and h_orig.get("tip") is not None):
                         otx, oty = h_orig["tip"]
                         vac_gp = gp0 if orig_end == "polygon-start" else gp1
                         gap = math.hypot(vac_gp[0] - otx, vac_gp[1] - oty)
                         if gap > 4.5:
-                            for _, bname, (bx, by, bw, bh) in after_boxes:
+                            for _, bname, bb in after_boxes:
+                                if _encloses_endpoints(bb, op0, op1) and _encloses_endpoints(bb, gp0, gp1):
+                                    continue
+                                bx, by, bw, bh = bb
                                 od = math.hypot(max(bx - otx, 0.0, otx - (bx + bw)), max(by - oty, 0.0, oty - (by + bh)))
                                 obd = od if od > 0.0 else min(otx - bx, bx + bw - otx, oty - by, by + bh - oty)
                                 vd = math.hypot(max(bx - vac_gp[0], 0.0, vac_gp[0] - (bx + bw)),
@@ -4326,13 +4813,23 @@ def patch_svg(data, ops, file_key=None):
                                                               vac_gp[1] - by, by + bh - vac_gp[1])
                                 if obd <= 4.0 and vbd > 4.5:
                                     end_name = "start" if orig_end == "polygon-start" else "end"
+                                    vac_phrase = "vacated start" if orig_end == "polygon-start" else "vacated end"
+                                    if h_orig["index"] in poly_reversed:
+                                        hint = (
+                                            "extend %r's %s endpoint to touch box %r, or pass force_head:true to override"
+                                            % (l_label, end_name, bname)
+                                        )
+                                    else:
+                                        hint = (
+                                            "use do:\"reverse_arrow\" on %r to reverse both shaft and head atomically, "
+                                            "or extend %r's %s endpoint to touch box %r"
+                                            % (l_label, l_label, end_name, bname)
+                                        )
                                     return data, [], [
                                         "%s: moving polygon %r to the opposite end of %r left a %.1f px floating gap at the "
-                                        "vacated %s end beside box %r (old tip (%g,%g), shaft stops at (%g,%g)); use "
-                                        "do:\"reverse_arrow\" on %r to reverse both shaft and head atomically, or extend "
-                                        "%r's %s endpoint to touch box %r"
-                                        % (h_op_id, hl, l_label, gap, end_name, bname, otx, oty,
-                                           vac_gp[0], vac_gp[1], l_label, l_label, end_name, bname)
+                                        "%s beside box %r (old tip (%g,%g), shaft stops at (%g,%g)); %s"
+                                        % (h_op_id, hl, l_label, gap, vac_phrase, bname, otx, oty,
+                                           vac_gp[0], vac_gp[1], hint)
                                     ]
 
         # 3. Rewire endpoint proof & unrelated box intrusion (> 3.5 px)

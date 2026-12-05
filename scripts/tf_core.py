@@ -11,7 +11,7 @@ import re
 import time
 import unicodedata
 
-VERSION = "0.1.2"
+VERSION = "0.1.3"
 MIN_TEXT_PT = 6.0          # smallest text a delivered figure may show (gating, K3)
 MAX_PAGE_HEIGHT_MM = 297.0
 
@@ -199,8 +199,8 @@ def _collapse_spaced_formulas_lower(text):
 
 
 def _term_match(term, text_norm, plural=False):
-    """Match a normalised term inside text_norm with ASCII letter boundaries only at ASCII-letter ends,
-    so CJK terms adjacent to ASCII tokens (e.g. 'UV分光光度计') still match cleanly."""
+    """Match a normalised term inside text_norm with ASCII letter/digit/Greek trailing boundary so CJK terms
+    adjacent to ASCII tokens (e.g. 'UV分光光度计') still match cleanly while gene codes like TRAP1/TEM1/PLCγ do not."""
     nw = norm(term)
     if not nw:
         return False
@@ -210,7 +210,7 @@ def _term_match(term, text_norm, plural=False):
             suffix = r"(?:es)?" if nw.endswith("s") else r"(?:e?s)?"
         else:
             suffix = ""
-        right = suffix + r"(?![a-z])"
+        right = suffix + u"(?![a-z0-9\u03b1-\u03c9])"
     else:
         right = ""
     return bool(re.search(left + re.escape(nw) + right, text_norm))
@@ -357,9 +357,22 @@ _BIO_BIND_PHASE = re.compile(r"(?<![a-z0-9])(g0|g1|g2|s|m|sub-?g1)[\s-]+phase(?!
 _BIO_BIND_TYPE = re.compile(
     r"(?<![a-z0-9])(type|class|complex|photosystem)[\s-]+(viii|vii|iii|vi|iv|ii|ix|v|i|[1-9][a-c]?)(?![a-z0-9])"
 )
+_BIO_BIND_PHOSPHO = re.compile(
+    u"(?<![a-z0-9\u03b1-\u03c9])p-([a-z\u03b1-\u03c9][a-z\u03b1-\u03c90-9]*(?:-(?:[\u03b1-\u03c9][a-z0-9]{0,3}|\\d+[a-z\u03b1-\u03c9]?))?)(?![a-z0-9\u03b1-\u03c9])"
+)
+_STRICT_WORD_RE = re.compile(u"[\\d\u03b1-\u03c9]")
+_AMBIG_LOWER_ACRONYMS = set(("if", "in", "is", "it", "on", "or", "of", "to", "at", "as", "by", "an", "be", "we", "he", "me", "so", "up"))
+_IF_ASSAY_CTX = re.compile(
+    r"(?:\bif\s+(?:staining|assay|microscop\w*|imag\w*|analys\w*|signal|antibod\w*|section\w*|slide\w*|"
+    r"label(?:l)?ing|intensity|protocol|data)\b|"
+    r"\b(?:immunofluorescence|ihc|wb|facs|elisa|fish|confocal|dapi)\s*(?:\(\s*if\s*\)|[/,&]\s*if\b|\band\s+if\b)|"
+    r"\(\s*if\s*\))"
+)
 
 
 def stem(word):
+    if _STRICT_WORD_RE.search(word):
+        return word
     for suffix in ("ations", "ation", "ings", "ing", "ies", "es", "ed", "s"):
         if len(word) > len(suffix) + 3 and word.endswith(suffix):
             return word[:-len(suffix)]
@@ -367,15 +380,19 @@ def stem(word):
 
 
 def key_words(text):
-    """Distinctive words, bound biological distinguishers (t_cell, b_cell, nk_cell, s_phase, g1_phase, type_i),
-    and short alphanumeric equipment/chemical codes (C-1, R1, N2, CO2, DO, pH, UV)."""
+    """Distinctive words, bound biological distinguishers (t_cell, b_cell, nk_cell, s_phase, g1_phase, type_i,
+    p_ampk), Greek-letter isoform tokens (il1β, tgfβ1, tnfα), and short alphanumeric codes (C-1, R1, N2, CO2, DO, pH, UV)."""
     s = _collapse_spaced_formulas_lower(norm(text))
     s = _BIO_BIND_CELL.sub(lambda m: m.group(1).replace("-", "") + "_cell", s)
     s = _BIO_BIND_PHASE.sub(lambda m: m.group(1).replace("-", "") + "_phase", s)
     s = _BIO_BIND_TYPE.sub(lambda m: m.group(1) + "_" + m.group(2), s)
+    s = _BIO_BIND_PHOSPHO.sub(lambda m: ("p_" + m.group(1).replace("-", "")) if len(m.group(1).replace("-", "")) >= 2 else m.group(0), s)
     out = []
     for match in re.finditer(
-        r"[a-z\u03b1-\u03c9\d]+_[a-z\u03b1-\u03c9\d]+|[a-z\u03b1-\u03c9]{1,3}-\d+[a-z]?|[a-z\u03b1-\u03c9][a-z\u03b1-\u03c9\d]+",
+        u"[a-z\u03b1-\u03c9\\d]+_[a-z\u03b1-\u03c9\\d]+|"
+        u"[a-z\u03b1-\u03c9]{1,5}-(?:\\d+[a-z\u03b1-\u03c9]?|[\u03b1-\u03c9][a-z0-9]{0,3})(?![a-z0-9\u03b1-\u03c9])|"
+        u"[\u03b1-\u03c9]-[a-z0-9]{2,}(?![a-z0-9\u03b1-\u03c9])|"
+        u"[a-z\u03b1-\u03c9][a-z\u03b1-\u03c9\\d]+",
         s,
     ):
         w = match.group(0)
@@ -383,7 +400,7 @@ def key_words(text):
             out.append(w)
         elif "-" in w:
             out.append(w.replace("-", ""))
-        elif w in SHORT_CODES or re.match(r"^[a-z]\d+[a-z]?$", w):
+        elif w in SHORT_CODES or re.match(u"^[a-z\u03b1-\u03c9]\\d+[a-z\u03b1-\u03c9]?$", w):
             out.append(w)
         elif w not in STOPWORDS and len(w) >= 3:
             out.append(stem(w))
@@ -397,14 +414,14 @@ def has_cjk(text):
 def word_present(word, sentence_words):
     """A word of a name occurs in a sentence: the same stem, or a common prefix of five letters or more
     (reinforced / reinforcement, degas / degassed, chromatograph / chromatography). Compound biological
-    tokens with '_' (t_cell, type_i) match strictly."""
+    tokens with '_' (t_cell, type_i, p_ampk) and tokens containing digits or Greek letters match strictly."""
     if word in sentence_words:
         return True
-    if "_" in word:
+    if "_" in word or _STRICT_WORD_RE.search(word):
         return False
     if len(word) >= 5:
         for other in sentence_words:
-            if "_" in other:
+            if "_" in other or _STRICT_WORD_RE.search(other):
                 continue
             if len(other) >= 5 and other[:5] == word[:5]:
                 common = len(os.path.commonprefix([word, other]))
@@ -413,12 +430,16 @@ def word_present(word, sentence_words):
     return False
 
 
-def mentions(names, sentence_norm, sentence_words=None):
+def mentions(names, sentence_norm, sentence_words=None, sentence_raw=None):
     """Whether a sentence names an element. names: label, alias, tag. A name counts when the whole name occurs,
     or when enough of its key words occur: all of a name of one or two words, three in five of a longer one,
     so 'fixed-bed reactors' names 'Fixed-bed reactor' and 'Finished reinforced part' is named by
-    'in the finished part, hardened resin provides structural reinforcement'."""
-    sent = _collapse_spaced_formulas_lower(str(sentence_norm or ""))
+    'in the finished part, hardened resin provides structural reinforcement'. Preserves Greek isoform suffixes
+    (IL-1β != IL-1α, TGF-β1 != TGF-β2), phospho prefix (p-AMPK != AMPK), and case for ambiguous acronyms (IF != if)."""
+    raw_s = str(sentence_norm or "")
+    raw_probe = str(sentence_raw) if sentence_raw is not None else raw_s
+    probe_has_upper = any("A" <= ch <= "Z" for ch in raw_probe)
+    sent = _collapse_spaced_formulas_lower(norm(raw_s) if any("A" <= ch <= "Z" or u"\u0391" <= ch <= u"\u03a9" for ch in raw_s) else raw_s)
     if sentence_words is None:
         sentence_words = set(key_words(sent))
     squeezed = None
@@ -429,7 +450,8 @@ def mentions(names, sentence_norm, sentence_words=None):
         if stripped and stripped != raw.strip() and len(key_words(stripped)) >= 2:
             expanded.append(stripped)
     for name in expanded:
-        name_norm = _collapse_spaced_formulas_lower(norm(name))
+        raw_name = str(name or "").strip()
+        name_norm = _collapse_spaced_formulas_lower(norm(raw_name))
         if not name_norm:
             continue
         if has_cjk(name_norm):
@@ -440,7 +462,17 @@ def mentions(names, sentence_norm, sentence_words=None):
             if squeeze(name_norm) in squeezed:
                 return True
             continue
-        if re.search(r"(?<![a-z0-9])%s(?![a-z0-9])" % re.escape(name_norm), sent):
+        if len(raw_name) <= 3 and raw_name.isupper() and name_norm in _AMBIG_LOWER_ACRONYMS:
+            if probe_has_upper:
+                if re.search(r"(?<![A-Za-z0-9])%s(?![A-Za-z0-9])" % re.escape(raw_name), raw_probe):
+                    return True
+            elif name_norm == "if" and _IF_ASSAY_CTX.search(sent):
+                return True
+            continue
+        pat = u"(?<![a-z0-9\u03b1-\u03c9])%s(?![a-z0-9\u03b1-\u03c9])" % re.escape(name_norm)
+        for m in re.finditer(pat, sent):
+            if not name_norm.startswith("p-") and re.search(u"(?<![a-z0-9\u03b1-\u03c9])p-$", sent[:m.start()]):
+                continue
             return True
         words = key_words(name_norm)
         if not words:
@@ -519,7 +551,7 @@ def _synonym_variants(names):
     return variants
 
 
-def mentions_relaxed(names, text_norm, unique_codes=None):
+def mentions_relaxed(names, text_norm, unique_codes=None, sentence_raw=None):
     """Relaxed mention check for B03 parent fallback, B09, B19, B21 (never used for B03 label_not_in_sources).
     Tries strict mentions(), curated exact synonym pairs, trailing head-noun phrase (for names with >=4 key_words
     and joined length >=7), and unique alphanumeric equipment/model codes."""
@@ -527,10 +559,10 @@ def mentions_relaxed(names, text_norm, unique_codes=None):
     if not sent:
         return False
     sent_words = set(key_words(sent))
-    if mentions(names, sent, sent_words):
+    if mentions(names, sent, sent_words, sentence_raw=sentence_raw):
         return True
     syn = _synonym_variants(names)
-    if syn and mentions(syn, sent, sent_words):
+    if syn and mentions(syn, sent, sent_words, sentence_raw=sentence_raw):
         return True
     if unique_codes:
         cand_codes = _extract_equip_codes(names) & set(str(c).lower().replace("-", "") for c in unique_codes)
@@ -982,6 +1014,94 @@ def match_wo_unit(uid, units):
     return None
 
 
+def _sort_pdf_blocks(text_blocks, page_width=0.0):
+    """Sort PyMuPDF text blocks (x0, y0, x1, y1, text, ...) in reading order.
+    For 2-column pages with a clear vertical gutter in [0.35*W, 0.65*W], emits spanning headers/banners,
+    then left column top-to-bottom, then right column top-to-bottom, then bottom spanning blocks;
+    otherwise falls back to (round(y0, 1), round(x0, 1))."""
+    items = [(float(b[0]), float(b[1]), float(b[2]), float(b[3]), b) for b in text_blocks]
+    if len(items) < 2:
+        return list(text_blocks)
+    pw = float(page_width or 0.0)
+    if pw <= 0.0:
+        pw = max(it[2] for it in items)
+    if pw <= 0.0:
+        return sorted(text_blocks, key=lambda b: (round(float(b[1]), 1), round(float(b[0]), 1)))
+    g_lo, g_hi = pw * 0.35, pw * 0.65
+    min_gap = max(4.0, pw * 0.012)
+    max_gap = pw * 0.25
+    cands = set(pw * (0.35 + 0.01 * i) for i in range(31))
+    xs_right = sorted(set(it[2] for it in items if it[2] <= g_hi))
+    xs_left = sorted(set(it[0] for it in items if it[0] >= g_lo))
+    for xr in xs_right:
+        for xl in xs_left:
+            if xl - xr >= min_gap:
+                mid = 0.5 * (xr + xl)
+                if g_lo <= mid <= g_hi:
+                    cands.add(mid)
+                break
+    best_score = None
+    best_parts = None
+    for g in sorted(cands):
+        left, right, span = [], [], []
+        for it in items:
+            if it[2] <= g:
+                left.append(it)
+            elif it[0] >= g:
+                right.append(it)
+            else:
+                span.append(it)
+        if not left or not right:
+            continue
+        gap = min(it[0] for it in right) - max(it[2] for it in left)
+        if gap < min_gap or gap > max_gap:
+            continue
+        l_lines = sum(len([ln for ln in str(it[4][4]).splitlines() if ln.strip()]) for it in left)
+        r_lines = sum(len([ln for ln in str(it[4][4]).splitlines() if ln.strip()]) for it in right)
+        if not ((len(left) >= 2 and len(right) >= 2) or (l_lines >= 3 and r_lines >= 3)):
+            continue
+        l_max_w = max(it[2] - it[0] for it in left)
+        r_max_w = max(it[2] - it[0] for it in right)
+        if l_max_w < pw * 0.18 or r_max_w < pw * 0.18:
+            continue
+        l_top, l_bot = min(it[1] for it in left), max(it[3] for it in left)
+        r_top, r_bot = min(it[1] for it in right), max(it[3] for it in right)
+        if min(l_bot, r_bot) <= max(l_top, r_top):
+            continue
+        col_top, col_bot = min(l_top, r_top), max(l_bot, r_bot)
+        mid_span = [it for it in span if col_top < 0.5 * (it[1] + it[3]) < col_bot]
+        if len(mid_span) > 0 and (len(left) + len(right)) < 2 * len(mid_span):
+            continue
+        score = (len(left) + len(right), -len(mid_span), round(gap, 2), -round(abs(g - 0.5 * pw), 2))
+        if best_score is None or score > best_score:
+            best_score = score
+            best_parts = (left, right, span)
+    if best_parts is None:
+        return sorted(text_blocks, key=lambda b: (round(float(b[1]), 1), round(float(b[0]), 1)))
+    key_yx = lambda it: (round(it[1], 1), round(it[0], 1))
+    left_s = sorted(best_parts[0], key=key_yx)
+    right_s = sorted(best_parts[1], key=key_yx)
+    span_s = sorted(best_parts[2], key=key_yx)
+    ordered = []
+    li, ri = 0, 0
+    for sp in span_s:
+        sp_mid = 0.5 * (sp[1] + sp[3])
+        while li < len(left_s) and 0.5 * (left_s[li][1] + left_s[li][3]) < sp_mid:
+            ordered.append(left_s[li][4])
+            li += 1
+        while ri < len(right_s) and 0.5 * (right_s[ri][1] + right_s[ri][3]) < sp_mid:
+            ordered.append(right_s[ri][4])
+            ri += 1
+        ordered.append(sp[4])
+    while li < len(left_s):
+        ordered.append(left_s[li][4])
+        li += 1
+    while ri < len(right_s):
+        ordered.append(right_s[ri][4])
+        ri += 1
+    return ordered
+
+
 def pdf_pages(path):
     try:
         import fitz  # PyMuPDF
@@ -995,7 +1115,8 @@ def pdf_pages(path):
                     if len(b) >= 5 and isinstance(b[4], str) and b[4].strip() and (len(b) < 7 or b[6] == 0)
                 ]
                 if text_blocks:
-                    text_blocks.sort(key=lambda b: (round(float(b[1]), 1), round(float(b[0]), 1)))
+                    pw = float(getattr(getattr(page, "rect", None), "width", 0.0) or 0.0)
+                    text_blocks = _sort_pdf_blocks(text_blocks, pw)
                     pages.append("\n\n".join(b[4].strip() for b in text_blocks))
                 else:
                     pages.append(page.get_text("text") or "")
@@ -1068,7 +1189,7 @@ _JSONL_ROW_CAP = 600
 def _sniff_csv_delimiter(raw_text):
     """Sniff ';' vs ',' (or tab) delimiter for .csv files, defaulting cleanly to ','."""
     import csv
-    lines = [ln for ln in raw_text.replace("\r\n", "\n").split("\n") if ln.strip()][:12]
+    lines = [ln for ln in raw_text.replace("\r\n", "\n").split("\n") if ln.strip() and not ln.lstrip().startswith("#")][:12]
     if not lines:
         return ","
     sample = "\n".join(lines)
@@ -1583,13 +1704,20 @@ def index_input(paths):
                 import csv
                 import io
                 raw_csv = read_text(full)
-                delim = "\t" if ext == ".tsv" else _sniff_csv_delimiter(raw_csv)
-                reader = csv.reader(io.StringIO(raw_csv), delimiter=delim)
+                csv_lines = raw_csv.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+                start_idx = 0
+                while start_idx < len(csv_lines) and (not csv_lines[start_idx].strip() or csv_lines[start_idx].lstrip().startswith("#")):
+                    start_idx += 1
+                trimmed_csv = "\n".join(csv_lines[start_idx:])
+                delim = "\t" if ext == ".tsv" else _sniff_csv_delimiter(trimmed_csv)
+                reader = csv.reader(io.StringIO(trimmed_csv), delimiter=delim)
                 header = None
                 data_rows = 0
                 truncated = 0
-                for row_no, row in enumerate(reader, 1):
+                for row_no, row in enumerate(reader, start_idx + 1):
                     if not any(str(c).strip() for c in row):
+                        continue
+                    if header is None and str(row[0]).lstrip().startswith("#"):
                         continue
                     if header is None:
                         header = [str(c).strip() for c in row]
@@ -1623,15 +1751,21 @@ def index_input(paths):
                     non_empty = [(rno, row) for rno, row in rows_data if any(str(c).strip() for c in row)]
                     if not non_empty:
                         continue
-                    # Detect leading single-cell title banner before a multi-cell header row
+                    # Detect leading single-cell (or full-width merged) title banner before a multi-cell text header row
                     header_idx = 0
-                    first_count = sum(1 for c in non_empty[0][1] if str(c).strip())
-                    if first_count <= 1 and len(non_empty) > 1:
-                        for look in range(1, min(4, len(non_empty))):
-                            if sum(1 for c in non_empty[look][1] if str(c).strip()) >= 2:
+                    first_distinct = len(set(str(c).strip() for c in non_empty[0][1] if str(c).strip()))
+                    if first_distinct <= 1 and len(non_empty) > 2:
+                        for look in range(1, min(4, len(non_empty) - 1)):
+                            cand_vals = [str(c).strip() for c in non_empty[look][1] if str(c).strip()]
+                            if len(set(cand_vals)) >= 2 and any(re.search(u"[A-Za-z\u3400-\u9fff]", v) for v in cand_vals):
                                 for b_i in range(look):
                                     b_rno, b_row = non_empty[b_i]
-                                    b_txt = " ".join(str(c).strip() for c in b_row if str(c).strip())
+                                    seen_b = []
+                                    for c in b_row:
+                                        cs = str(c).strip()
+                                        if cs and cs not in seen_b:
+                                            seen_b.append(cs)
+                                    b_txt = " ".join(seen_b)
                                     if b_txt:
                                         units.add("data:%s#%s!title%s" % (stem_name, tag, "" if b_i == 0 else str(b_i + 1)),
                                                   "data", rel, b_txt)
@@ -1703,10 +1837,76 @@ def _xlsx_text(node):
     return "".join(parts)
 
 
+_XLSX_DATE_IDS = set(range(14, 23)) | set((45, 46, 47))
+_XLSX_TIME_IDS = set((18, 19, 20, 21, 45, 46, 47))
+
+
+def _xlsx_fmt_kind(num_fmt_id, custom_fmts):
+    """Classify an Excel numFmtId as 'date', 'time', or None."""
+    if num_fmt_id in _XLSX_TIME_IDS:
+        return "time"
+    if num_fmt_id in _XLSX_DATE_IDS:
+        return "date"
+    code = custom_fmts.get(num_fmt_id)
+    if not code:
+        return None
+    raw = str(code).split(";")[0]
+    has_elapsed = bool(re.search(r"\[(?:h+|m+|s+)\]", raw, re.IGNORECASE))
+    cleaned = re.sub(r'"[^"]*"', "", raw)
+    cleaned = re.sub(r"\\.", "", cleaned)
+    cleaned = re.sub(r"_.", "", cleaned)
+    cleaned = re.sub(r"\[[^\]]*\]", "", cleaned).lower()
+    has_cjk_date = bool(re.search(u"[\u5e74\u6708\u65e5]", raw))
+    has_yd = bool(re.search(r"(?:yy|d)", cleaned)) or has_cjk_date
+    has_m_date = bool(re.search(r"(?:mmm|(?<![a-z])m{1,2}(?:[/.\-]|$)|[/.\-]m{1,2}(?![a-z]))", cleaned))
+    has_hms = has_elapsed or bool(re.search(r"(?:h+[:.]?m|m[:.]s|am/pm)", cleaned))
+    if has_yd or (has_m_date and ("y" in cleaned or "d" in cleaned)):
+        return "date"
+    if has_hms and not re.search(r"[#%]|e[+-]", cleaned):
+        return "time"
+    return None
+
+
+def _xlsx_format_serial(raw_val, kind, date1904=False):
+    """Convert an Excel numeric date/time serial to ISO YYYY-MM-DD (or HH:MM:SS) so serials don't pollute numbers."""
+    import datetime
+    try:
+        fval = float(raw_val)
+    except (TypeError, ValueError):
+        return raw_val
+    if not math.isfinite(fval):
+        return raw_val
+    if kind == "time" and 0.0 <= fval < 1.0:
+        secs = int(round(fval * 86400.0)) % 86400
+        hh, rem = divmod(secs, 3600)
+        mm, ss = divmod(rem, 60)
+        return "%02d:%02d:%02d" % (hh, mm, ss) if ss else "%02d:%02d" % (hh, mm)
+    if fval < 1.0 or fval > 2958465.0:
+        return raw_val
+    days = int(math.floor(fval))
+    frac = fval - days
+    if date1904:
+        base = datetime.date(1904, 1, 1) + datetime.timedelta(days=days)
+    elif days < 60:
+        base = datetime.date(1899, 12, 31) + datetime.timedelta(days=days)
+    else:
+        base = datetime.date(1899, 12, 30) + datetime.timedelta(days=days)
+    if frac > 1e-6:
+        secs = int(round(frac * 86400.0))
+        if secs >= 86400:
+            base = base + datetime.timedelta(days=1)
+            secs -= 86400
+        hh, rem = divmod(secs, 3600)
+        mm, ss = divmod(rem, 60)
+        return "%s %02d:%02d:%02d" % (base.isoformat(), hh, mm, ss)
+    return base.isoformat()
+
+
 def _xlsx_sheets_detailed(path, max_xml_bytes=_MAX_XML_BYTES):
     """Read an .xlsx workbook with stdlib only. Returns ([(sheet_name, [(excel_row_no, [cell, ...]), ...])], meta).
     Uses case-insensitive ZIP lookup, skips hidden/veryHidden sheets, guards XML size <= 30 MB, preserves real
-    Excel row numbers 'r', and counts uncached formula cells (<f> without <v>)."""
+    Excel row numbers 'r', propagates <mergeCells> top-left values, converts Excel date serials via xl/styles.xml
+    to ISO dates, and counts uncached formula cells (<f> without <v>)."""
     import xml.etree.ElementTree as ET
     import zipfile
     out = []
@@ -1728,6 +1928,39 @@ def _xlsx_sheets_detailed(path, max_xml_bytes=_MAX_XML_BYTES):
                     for si in root:
                         if si.tag.split("}")[-1] == "si":
                             shared.append(_xlsx_text(si))
+            xf_date_kinds = {}
+            st_member = resolve("xl/styles.xml")
+            if st_member:
+                st_raw = _zip_read_safe(archive, st_member, max_xml_bytes, meta["skipped_oversize"])
+                if st_raw is not None:
+                    try:
+                        st_root = ET.fromstring(st_raw)
+                        custom_fmts = {}
+                        for el in st_root.iter():
+                            if el.tag.split("}")[-1] == "numFmt":
+                                try:
+                                    custom_fmts[int(el.get("numFmtId", "-1"))] = el.get("formatCode") or ""
+                                except ValueError:
+                                    pass
+                        for el in st_root:
+                            if el.tag.split("}")[-1] == "cellXfs":
+                                xf_i = 0
+                                for xf in el:
+                                    if xf.tag.split("}")[-1] != "xf":
+                                        continue
+                                    try:
+                                        fid = int(xf.get("numFmtId", "0"))
+                                    except ValueError:
+                                        fid = 0
+                                    if xf.get("applyNumberFormat") != "0":
+                                        dk = _xlsx_fmt_kind(fid, custom_fmts)
+                                        if dk:
+                                            xf_date_kinds[xf_i] = dk
+                                    xf_i += 1
+                                break
+                    except Exception:
+                        pass
+            date1904 = False
             sheet_entries = []
             wb_member = resolve("xl/workbook.xml")
             rels_member = resolve("xl/_rels/workbook.xml.rels")
@@ -1740,7 +1973,11 @@ def _xlsx_sheets_detailed(path, max_xml_bytes=_MAX_XML_BYTES):
                         if rel.tag.split("}")[-1] == "Relationship":
                             rels[rel.get("Id")] = rel.get("Target", "")
                     for sh in ET.fromstring(wb_raw).iter():
-                        if sh.tag.split("}")[-1] == "sheet":
+                        stag = sh.tag.split("}")[-1]
+                        if stag == "workbookPr":
+                            d4 = str(sh.get("date1904") or "").strip().lower()
+                            date1904 = d4 in ("1", "true")
+                        elif stag == "sheet":
                             state = str(sh.get("state") or "").strip().lower()
                             sname = sh.get("name") or "Sheet"
                             if state in ("hidden", "veryhidden"):
@@ -1774,15 +2011,31 @@ def _xlsx_sheets_detailed(path, max_xml_bytes=_MAX_XML_BYTES):
                     idx = idx * 26 + (ord(ch) - ord("A") + 1)
                 return idx - 1
 
+            def cell_rc(ref):
+                m = re.match(r"^([A-Za-z]+)(\d+)$", (ref or "").strip())
+                if not m:
+                    return None, None
+                idx = 0
+                for ch in m.group(1).upper():
+                    idx = idx * 26 + (ord(ch) - ord("A") + 1)
+                return int(m.group(2)), idx - 1
+
             for sheet_name, member in sheet_entries:
                 sh_raw = _zip_read_safe(archive, member, max_xml_bytes, meta["skipped_oversize"])
                 if sh_raw is None:
                     continue
-                rows = []
+                row_map = {}
+                merges = []
                 last_r = 0
                 root = ET.fromstring(sh_raw)
                 for row_el in root.iter():
-                    if row_el.tag.split("}")[-1] != "row":
+                    rtag = row_el.tag.split("}")[-1]
+                    if rtag == "mergeCell":
+                        mref = row_el.get("ref") or ""
+                        if ":" in mref:
+                            merges.append(mref)
+                        continue
+                    if rtag != "row":
                         continue
                     r_attr = row_el.get("r")
                     try:
@@ -1798,6 +2051,7 @@ def _xlsx_sheets_detailed(path, max_xml_bytes=_MAX_XML_BYTES):
                             continue
                         idx = col_index(cell.get("r"))
                         ctype = cell.get("t", "")
+                        s_attr = cell.get("s")
                         val = ""
                         if ctype == "inlineStr":
                             val = _xlsx_text(cell)
@@ -1812,6 +2066,13 @@ def _xlsx_sheets_detailed(path, max_xml_bytes=_MAX_XML_BYTES):
                                         val = v_el.text
                                 else:
                                     val = v_el.text
+                                    if ctype in ("", "n") and s_attr is not None and xf_date_kinds:
+                                        try:
+                                            dk = xf_date_kinds.get(int(s_attr))
+                                        except ValueError:
+                                            dk = None
+                                        if dk:
+                                            val = _xlsx_format_serial(val, dk, date1904)
                             elif f_el is not None:
                                 meta["uncached_formulas"] += 1
                         if idx is not None:
@@ -1824,7 +2085,31 @@ def _xlsx_sheets_detailed(path, max_xml_bytes=_MAX_XML_BYTES):
                         else:
                             row_vals.append(val)
                     if any(str(v).strip() for v in row_vals):
-                        rows.append((excel_r, row_vals))
+                        row_map[excel_r] = row_vals
+                for mref in merges:
+                    parts = mref.split(":", 1)
+                    r1, c1 = cell_rc(parts[0])
+                    r2, c2 = cell_rc(parts[1])
+                    if r1 is None or r2 is None or r2 < r1 or c2 < c1:
+                        continue
+                    if (r2 - r1 + 1) * (c2 - c1 + 1) > 4096:
+                        continue
+                    src_row = row_map.get(r1)
+                    if not src_row or c1 >= len(src_row):
+                        continue
+                    tl = src_row[c1]
+                    if not str(tl).strip():
+                        continue
+                    for rr in range(r1, r2 + 1):
+                        dst = row_map.get(rr)
+                        if dst is None:
+                            continue
+                        if len(dst) <= c2:
+                            dst.extend([""] * (c2 + 1 - len(dst)))
+                        for cc in range(c1, c2 + 1):
+                            if not str(dst[cc]).strip():
+                                dst[cc] = tl
+                rows = [(r, row_map[r]) for r in sorted(row_map) if any(str(v).strip() for v in row_map[r])]
                 if rows:
                     out.append((sheet_name, rows))
     except Exception:
@@ -1853,10 +2138,15 @@ def svg_summary(path):
         tag = element.tag.split("}")[-1]
         if element.get("id"):
             out["ids"].append(element.get("id"))
-        if tag == "text":
+        if tag in ("text", "flowPara"):
             text = re.sub(r"\s+", " ", "".join(element.itertext())).strip()
             if text:
                 out["texts"].append(text)
+        elif tag == "flowRoot":
+            if not any(ch.tag.split("}")[-1] == "flowPara" for ch in element.iter()):
+                text = re.sub(r"\s+", " ", "".join(element.itertext())).strip()
+                if text:
+                    out["texts"].append(text)
         elif tag == "image":
             out["images"] += 1
         elif tag == "path":
@@ -2680,275 +2970,17 @@ NEGATION_CUE = re.compile(
     re.IGNORECASE,
 )
 
-# Built-in fallback synced 1:1 with resources/symbols.json (32 canonical symbols).
-# Ordering places specific multi-word, electrochemical, and sensor symbols before bio_cell and generic vessel/analyzer.
-_DEFAULT_SYMBOL_WORDS = (
-    ("bioreactor", ("bioreactor", "fermenter", "fermentor", "co2 incubator", "incubator", "shaker",
-                    u"\u751f\u7269\u53cd\u5e94\u5668", u"\u53d1\u9175\u7f50", u"\u4e8c\u6c27\u5316\u78b3\u57f9\u517b\u7bb1",
-                    u"\u57f9\u517b\u7bb1", u"\u6447\u5e8a")),
-    ("tube_reactor", ("tube reactor", "tubular reactor", "flow reactor", "quartz tube reactor", "fixed-bed reactor",
-                      "fixed bed reactor", "packed-bed reactor", "packed bed reactor", "plug-flow reactor",
-                      "microreactor", "pfr", "catalytic bed",
-                      u"\u7ba1\u5f0f\u53cd\u5e94\u5668", u"\u56fa\u5b9a\u5e8a\u53cd\u5e94\u5668", u"\u56fa\u5b9a\u5e8a",
-                      u"\u6d41\u52a8\u53cd\u5e94\u5668", u"\u586b\u5145\u5e8a\u53cd\u5e94\u5668", u"\u5fae\u53cd\u5e94\u5668",
-                      u"\u77f3\u82f1\u7ba1\u53cd\u5e94\u5668")),
-    ("echem", ("electrochemical cell", "photoelectrochemical cell", "pec cell", "electrolytic cell",
-               "electrolyzer", "electrolyser", "fuel cell", "flow cell", "coin cell", "pouch cell",
-               "h-cell", "three-electrode", "three electrode", "two-electrode", "battery cycler", "battery",
-               "working electrode", "counter electrode", "reference electrode", "electrode", "anode", "cathode",
-               "salt bridge", u"\u7535\u5316\u5b66\u6c60", u"\u5149\u7535\u5316\u5b66\u6c60", u"\u7535\u89e3\u6c60",
-               u"\u7535\u89e3\u69fd", u"\u71c3\u6599\u7535\u6c60", u"\u6d41\u52a8\u6c60", u"\u5de5\u4f5c\u7535\u6781",
-               u"\u5bf9\u7535\u6781", u"\u53c2\u6bd4\u7535\u6781", u"\u7535\u6781", u"\u7535\u6c60")),
-    ("microscope", ("confocal microscope", "fluorescence microscope", "optical microscope", "light microscope",
-                    "two-photon microscope", "inverted microscope", "microscope",
-                    u"\u5171\u805a\u7126\u663e\u5fae\u955c", u"\u8367\u5149\u663e\u5fae\u955c",
-                    u"\u5149\u5b66\u663e\u5fae\u955c", u"\u5012\u7f6e\u663e\u5fae\u955c", u"\u663e\u5fae\u955c")),
-    ("receptor", ("membrane receptor", "cell-surface receptor", "transmembrane receptor", "nuclear receptor",
-                  "toll-like receptor", "chimeric antigen receptor", "receptor", "gpcr", "rtk", "ion channel",
-                  "channel protein", "transporter", "integrin", "tlr", "tcr", "bcr",
-                  u"\u53d7\u4f53", u"\u819c\u53d7\u4f53", u"\u6838\u53d7\u4f53", u"\u79bb\u5b50\u901a\u9053",
-                  u"\u901a\u9053\u86cb\u767d", u"\u8f6c\u8fd0\u86cb\u767d")),
-    ("membrane", ("proton exchange membrane", "ion exchange membrane", "anion exchange membrane",
-                  "cation exchange membrane", "filtration membrane", "ultrafiltration membrane",
-                  "reverse osmosis membrane", "nafion membrane", "membrane", "dialysis", "ultrafiltration",
-                  "reverse osmosis", "nanofiltration",
-                  u"\u8d28\u5b50\u4ea4\u6362\u819c", u"\u79bb\u5b50\u4ea4\u6362\u819c", u"\u8fc7\u6ee4\u819c",
-                  u"\u8d85\u6ee4\u819c", u"\u53cd\u6e17\u900f\u819c", u"\u7eb3\u6ee4\u819c",
-                  u"\u819c\u7ec4\u4ef6", u"\u900f\u6790\u819c", u"\u900f\u6790")),
-    ("centrifuge", ("ultracentrifuge", "microcentrifuge", "centrifuge", u"\u8d85\u901f\u79bb\u5fc3\u673a", u"\u79bb\u5fc3\u673a")),
-    ("compressor", ("compressor", "blower", u"\u538b\u7f29\u673a", u"\u9f13\u98ce\u673a")),
-    ("light", ("laser", "xenon lamp", "uv lamp", "uv led", "light source", "solar simulator", "lamp", "led",
-               "bandpass filter", "optical filter", "beam splitter", "optical fiber", "lens", "mirror",
-               u"\u5149\u6e90", u"\u6fc0\u5149\u5668", u"\u6fc0\u5149", u"\u7d2b\u5916\u706f", u"\u6c19\u706f",
-               u"\u592a\u9633\u5149\u6a21\u62df\u5668", u"\u6ee4\u5149\u7247", u"\u900f\u955c",
-               u"\u53cd\u5c04\u955c", u"\u5206\u5149\u955c", u"\u5149\u7ea4")),
-    ("power", ("power supply", "high-voltage supply", "high voltage supply", "rf generator", "microwave generator",
-               "microwave source", "plasma", "potentiostat", "galvanostat", "electrochemical workstation",
-               u"\u7535\u6e90", u"\u9ad8\u538b\u7535\u6e90", u"\u6052\u7535\u4f4d\u4eea",
-               u"\u7535\u5316\u5b66\u5de5\u4f5c\u7ad9", u"\u7b49\u79bb\u5b50\u4f53")),
-    ("cylinder", ("gas cylinder", "gas bottle", "cylinder", u"\u6c14\u74f6", u"\u94a2\u74f6")),
-    ("pump", ("syringe pump", "peristaltic pump", "vacuum pump", "turbomolecular pump", "rotary pump",
-              "scroll pump", "diffusion pump", "ion pump", "metering pump", "pump",
-              u"\u5206\u5b50\u6cf5", u"\u673a\u68b0\u6cf5", u"\u8815\u52a8\u6cf5", u"\u6ce8\u5c04\u6cf5",
-              u"\u771f\u7a7a\u6cf5", u"\u67f1\u585e\u6cf5", u"\u8ba1\u91cf\u6cf5", u"\u6cf5")),
-    ("valve", ("back-pressure regulator", "three-way valve", "gate valve", "needle valve", "check valve",
-               "solenoid valve", "butterfly valve", "relief valve", "regulator", "valve",
-               u"\u80cc\u538b\u9600", u"\u4e09\u901a\u9600", u"\u7535\u78c1\u9600", u"\u6b62\u56de\u9600",
-               u"\u9488\u9600", u"\u7403\u9600", u"\u622a\u6b62\u9600", u"\u51cf\u538b\u9600", u"\u9600")),
-    ("exchanger", ("heat exchanger", "condenser", "cooler", "chiller", "reboiler", "rotary evaporator",
-                   "evaporator", "preheater", u"\u51b7\u51dd\u5668", u"\u51b7\u51dd", u"\u6362\u70ed\u5668",
-                   u"\u6362\u70ed", u"\u51b7\u5374\u5668", u"\u518d\u6cb8\u5668", u"\u84b8\u53d1\u5668",
-                   u"\u65cb\u84b8", u"\u9884\u70ed\u5668")),
-    ("furnace", ("tube furnace", "muffle furnace", "heating tape", "hot plate", "oil bath", "water bath", "furnace",
-                 "oven", "heater", "lyophilizer", "dryer", "sputter", "cvd", "ald",
-                 u"\u52a0\u70ed\u7089", u"\u7ba1\u5f0f\u7089", u"\u9a6c\u5f17\u7089", u"\u70d8\u7bb1",
-                 u"\u52a0\u70ed\u5e26", u"\u4f34\u70ed\u5e26", u"\u52a0\u70ed\u53f0", u"\u6cb9\u6d74",
-                 u"\u6c34\u6d74", u"\u51bb\u5e72\u673a")),
-    ("column", ("distillation column", "demethanizer", "deethanizer", "depropanizer", "distillation",
-                "fractionator", "column", "tower", u"\u7cbe\u998f\u5854", u"\u84b8\u998f\u5854",
-                u"\u5206\u79bb\u5854", u"\u8131\u7532\u70f7\u5854", u"\u8131\u4e59\u70f7\u5854",
-                u"\u5854", u"\u8272\u8c31\u67f1")),
-    ("microplate", ("microplate", "96-well plate", "384-well plate", "24-well plate", "12-well plate", "6-well plate",
-                    "multiwell plate", "multi-well plate", "well plate", "microtiter plate", "elisa plate",
-                    "culture plate", "petri dish", u"\u5fae\u5b54\u677f", u"\u9176\u6807\u677f", u"\u5b54\u677f",
-                    u"96\u5b54\u677f", u"384\u5b54\u677f", u"\u57f9\u517b\u76bf", u"\u57f9\u517b\u677f")),
-    ("detector", ("spectrophotometer", "spectrometer", "uv-vis", "ftir", "raman", "fluorometer",
-                  "monochromator", "cuvette", "camera", "photodiode", "pmt", "ccd", "sem", "tem", "afm",
-                  "xrd", "xps", "xrf", "detector", u"\u5149\u8c31\u4eea", u"\u5149\u8c31",
-                  u"\u5206\u5149\u5149\u5ea6\u8ba1", u"\u68c0\u6d4b\u5668",
-                  u"\u5355\u8272\u4eea", u"\u7535\u955c", u"\u884d\u5c04\u4eea", u"\u7ea2\u5916", u"\u62c9\u66fc")),
-    ("analyzer", ("chromatograph", "flow cytometer", "cell sorter", "facs", "plate reader", "microplate reader",
-                  "thermal cycler", "thermocycler", "sequencer", "nanodrop", "hplc", "uplc", "gc-ms", "lc-ms",
-                  "icp-ms", "icp-oes", "gc", "nmr", "bet", "tga", "dsc", "gpc", "dls", "qrt-pcr", "rt-pcr", "qpcr",
-                  "pcr", "elisa", "autosampler", "calorimeter", "viscometer", "rheometer", "analyzer", "analyser",
-                  u"\u6db2\u76f8\u8272\u8c31", u"\u8272\u8c31\u4eea", u"\u8272\u8c31", u"\u8d28\u8c31",
-                  u"\u6838\u78c1", u"\u70ed\u91cd", u"\u6d41\u5f0f\u7ec6\u80de\u4eea", u"\u9176\u6807\u4eea",
-                  u"\u6d4b\u5e8f\u4eea", u"pcr\u4eea", u"\u5206\u6790\u4eea")),
-    ("controller", ("mass flow controller", "flow controller", "mfc", "pid", "plc", "daq", "oscilloscope",
-                    "controller", "computer", "data acquisition",
-                    u"\u8d28\u91cf\u6d41\u91cf\u63a7\u5236\u5668", u"\u63a7\u5236\u5668", u"\u8ba1\u7b97\u673a")),
-    ("sensor", ("thermoelectric couple", "thermocouple", "thermometer", "vacuum gauge", "pirani", "flow meter",
-                "rotameter", "ph meter", "manometer", "transducer", "load cell", "sensor", "gauge", "probe",
-                u"\u70ed\u7535\u5076", u"\u6e29\u5ea6\u8ba1", u"\u6d41\u91cf\u8ba1", u"ph\u8ba1",
-                u"\u6db2\u4f4d\u8ba1", u"\u771f\u7a7a\u8ba1", u"\u538b\u529b\u8868", u"\u4f20\u611f\u5668", u"\u63a2\u5934")),
-    ("filter", ("syringe filter", "filter", u"\u8fc7\u6ee4\u5668")),
-    ("syringe", ("syringe", u"\u6ce8\u5c04\u5668")),
-    ("pipette", ("micropipette", "multichannel pipette", "pipette", "pipettor", "dropper",
-                 u"\u79fb\u6db2\u5668", u"\u79fb\u6db2\u67aa", u"\u5fae\u91cf\u79fb\u6db2\u5668",
-                 u"\u591a\u901a\u9053\u79fb\u6db2\u5668", u"\u6ef4\u7ba1")),
-    ("gel", ("sds-page", "agarose gel", "polyacrylamide gel", "page gel", "western blot", "immunoblot",
-             "northern blot", "southern blot", "gel electrophoresis", "electrophoresis", "gel",
-             u"\u743c\u8102\u7cd6\u51dd\u80f6", u"\u805a\u4e19\u70ef\u9170\u80fa\u51dd\u80f6",
-             u"\u7535\u6cf3\u80f6", u"\u7535\u6cf3\u4eea", u"\u7535\u6cf3",
-             u"\u86cb\u767d\u5370\u8ff9", u"\u514d\u75ab\u5370\u8ff9", u"\u51dd\u80f6")),
-    ("plasmid", ("plasmid", "plasmid vector", "expression vector", "cloning vector", "viral vector",
-                 "lentiviral vector", "lentivirus", "aav vector", "bacmid", "cosmid",
-                 u"\u8d28\u7c92", u"\u8868\u8fbe\u8f7d\u4f53", u"\u514b\u9686\u8f7d\u4f53",
-                 u"\u6162\u75c5\u6bd2\u8f7d\u4f53", u"\u6162\u75c5\u6bd2")),
-    ("dna", ("dna", "cdna", "mrna", "sirna", "mirna", "shrna", "sgrna", "grna", "rna", "crispr", "gene",
-             "chromosome", "chromatin", "genome", "double helix", "oligonucleotide", "primer", "amplicon",
-             u"\u57fa\u56e0", u"\u67d3\u8272\u4f53", u"\u67d3\u8272\u8d28", u"\u57fa\u56e0\u7ec4",
-             u"\u6838\u9178", u"\u5f15\u7269", u"\u8f6c\u5f55\u672c",
-             u"\u8131\u6c27\u6838\u7cd6\u6838\u9178", u"\u6838\u7cd6\u6838\u9178")),
-    ("protein", ("protein complex", "enzyme complex", "signaling complex", "protein", "enzyme", "kinase",
-                 "phosphatase", "protease", "antibody", "immunoglobulin", "igg", "cytokine", "ligand", "peptide",
-                 "polypeptide", "transcription factor", "cas9", "histone", "ubiquitin",
-                 u"\u86cb\u767d\u590d\u5408\u7269", u"\u9176\u590d\u5408\u7269", u"\u86cb\u767d\u8d28",
-                 u"\u86cb\u767d", u"\u9176", u"\u6fc0\u9176", u"\u78f7\u9178\u9176", u"\u86cb\u767d\u9176",
-                 u"\u6297\u4f53", u"\u4e00\u6297", u"\u4e8c\u6297", u"\u7ec6\u80de\u56e0\u5b50",
-                 u"\u914d\u4f53", u"\u591a\u80bd", u"\u8f6c\u5f55\u56e0\u5b50")),
-    ("bio_cell", ("t cell", "b cell", "nk cell", "t-cell", "b-cell", "nk-cell", "car-t cell", "hek293", "hek293t",
-                  "hela", "cho cell", "jurkat", "stem cell", "cancer cell", "tumor cell", "tumour cell",
-                  "host cell", "immune cell", "dendritic cell", "macrophage", "monocyte", "neutrophil",
-                  "fibroblast", "epithelial cell", "endothelial cell", "neuron", "hepatocyte", "cardiomyocyte",
-                  "bacterial cell", "yeast cell", "e. coli", "organoid", "spheroid", "cell line", "cell culture",
-                  "cell", u"t\u7ec6\u80de", u"b\u7ec6\u80de", u"nk\u7ec6\u80de", u"\u5e72\u7ec6\u80de",
-                  u"\u764c\u7ec6\u80de", u"\u80bf\u7624\u7ec6\u80de", u"\u5bbf\u4e3b\u7ec6\u80de",
-                  u"\u514d\u75ab\u7ec6\u80de", u"\u5de8\u566c\u7ec6\u80de", u"\u795e\u7ecf\u5143",
-                  u"\u7c7b\u5668\u5b98", u"\u7ec6\u80de", u"\u83cc\u4f53", u"\u5927\u80a0\u6746\u83cc", u"\u9175\u6bcd")),
-    ("mixer", ("mixing chamber", "vortex mixer", "mixer", "stirrer", "agitator", "sonicator", "homogenizer",
-               u"\u6405\u62cc\u5668", u"\u6df7\u5408\u5668", u"\u6df7\u5408\u5ba4",
-               u"\u6da1\u65cb\u4eea", u"\u5300\u6d46\u4eea")),
-    ("tank", ("cold trap", "cryostat", "dewar", "glovebox", "scrubber", "absorber", "adsorber", "cyclone",
-              "separator", "tank", "reservoir", "drum", "trap", u"\u51b7\u9631", u"\u4f4e\u6e29\u6052\u6e29\u5668",
-              u"\u675c\u74e6", u"\u624b\u5957\u7bb1", u"\u5206\u79bb\u5668", u"\u50a8\u7f50", u"\u7f50")),
-    ("vessel", ("photoreactor", "reactor", "vessel", "flask", "autoclave", "beaker", "chamber", "saturator",
-                u"\u53cd\u5e94\u5668", u"\u53cd\u5e94\u91dc", u"\u5149\u53cd\u5e94\u5668", u"\u70e7\u74f6",
-                u"\u9ad8\u538b\u91dc", u"\u6c34\u9971\u548c\u5668", u"\u9971\u548c\u5668", u"\u5bb9\u5668",
-                u"\u53cd\u5e94\u8154", u"\u771f\u7a7a\u8154")),
-)
+# Compact minimal fallback used ONLY when resources/symbols.json is missing (canonical table lives in resources/symbols.json).
+_DEFAULT_SYMBOL_WORDS = tuple((k, (k.replace("_", " "),)) for k in (
+    "bioreactor", "tube_reactor", "echem", "microscope", "receptor", "membrane", "centrifuge", "compressor",
+    "light", "power", "cylinder", "pump", "valve", "exchanger", "furnace", "column", "microplate", "detector",
+    "analyzer", "controller", "sensor", "filter", "syringe", "pipette", "gel", "plasmid", "dna", "protein",
+    "bio_cell", "mixer", "tank", "vessel",
+))
 _DEFAULT_GENERIC_PORTS = {"left": ("left", None), "right": ("right", None), "top": ("top", None), "bottom": ("bottom", None),
                           "in": (None, "in"), "inlet": (None, "in"), "out": (None, "out"), "outlet": (None, "out")}
-_DEFAULT_SYMBOL_PORTS = {
-    "bioreactor": {
-        "feed": ("top", "in", ("feed", "media", u"\u8fdb\u6599", u"\u57f9\u517b\u57fa")),
-        "air_in": ("bottom", "in", ("air", "sparger", "aeration", u"\u901a\u6c14", u"\u66dd\u6c14")),
-        "vent": ("top", "out", ("vent", "exhaust", "off-gas", "offgas", u"\u6392\u6c14", u"\u5c3e\u6c14")),
-        "sample": ("right", "out", ("sample", "sampling", u"\u53d6\u6837")),
-        "harvest": ("bottom", "out", ("harvest", "drain", "broth", u"\u653e\u6599", u"\u6392\u6db2", u"\u53d1\u9175\u6db2")),
-    },
-    "tube_reactor": {
-        "feed": ("left", "in", ("feed", "inlet", u"\u8fdb\u6599", u"\u5165\u53e3")),
-        "outlet": ("right", "out", ("outlet", "effluent", "product", u"\u51fa\u53e3", u"\u4ea7\u7269")),
-        "jacket_in": ("bottom", "in", ("jacket inlet", u"\u5939\u5957\u8fdb")),
-        "jacket_out": ("top", "out", ("jacket outlet", u"\u5939\u5957\u51fa")),
-    },
-    "echem": {
-        "anode": ("left", "both", ("anode", u"\u9633\u6781")),
-        "cathode": ("right", "both", ("cathode", u"\u9634\u6781")),
-        "electrolyte_in": ("bottom", "in", ("electrolyte inlet", u"\u7535\u89e3\u6db2\u8fdb")),
-        "gas_out": ("top", "out", ("gas outlet", "exhaust", u"\u6392\u6c14")),
-    },
-    "microscope": {
-        "sample_in": ("left", "in", ("sample", "slide", "stage", u"\u6837\u54c1", u"\u8f7d\u7269\u53f0")),
-        "beam_in": ("top", "in", ("excitation", "laser", "beam", u"\u6fc0\u53d1\u5149", u"\u5165\u5c04\u5149")),
-        "signal": ("right", "out", ("image", "emission", "signal", "data", u"\u6210\u50cf", u"\u4fe1\u53f7")),
-    },
-    "receptor": {
-        "ligand_in": ("top", "in", ("ligand", "binding", "agonist", u"\u914d\u4f53", u"\u7ed3\u5408")),
-        "signal_out": ("bottom", "out", ("signal", "downstream", u"\u4fe1\u53f7", u"\u4e0b\u6e38")),
-    },
-    "membrane": {
-        "feed": ("left", "in", ("feed", u"\u8fdb\u6599")),
-        "retentate": ("right", "out", ("retentate", "concentrate", u"\u622a\u7559\u6db2")),
-        "permeate": ("bottom", "out", ("permeate", "filtrate", u"\u6e17\u900f\u6db2", u"\u900f\u8fc7\u6db2")),
-    },
-    "compressor": {
-        "suction": ("left", "in", ("suction", u"\u5438\u5165")),
-        "discharge": ("right", "out", ("discharge", u"\u6392\u51fa")),
-    },
-    "light": {
-        "beam_out": ("right", "out", ("beam", "laser", "light", u"\u5149\u675f", u"\u51fa\u5149")),
-    },
-    "column": {
-        "feed": ("left", "in", ("feed", u"\u8fdb\u6599")),
-        "top": ("top", "both", ("top", "overhead", "distillate", "vapor", "vapour", u"\u5854\u9876", u"\u9876\u90e8", u"\u998f\u51fa")),
-        "bottom": ("bottom", "both", ("bottom", "bottoms", "residue", u"\u5854\u5e95", u"\u5e95\u90e8", u"\u91dc\u6db2")),
-        "reflux": ("top", "in", ("reflux", u"\u56de\u6d41")),
-    },
-    "microplate": {
-        "sample_in": ("top", "in", ("sample", "dispense", "seed", u"\u52a0\u6837", u"\u63a5\u79cd")),
-        "readout": ("right", "out", ("readout", "absorbance", "fluorescence", u"\u8bfb\u6570", u"\u68c0\u6d4b")),
-    },
-    "exchanger": {
-        "process_in": ("left", "in", ("process inlet", "vapor inlet", "vapour inlet", "hot inlet", u"\u7269\u6599\u8fdb\u53e3")),
-        "process_out": ("right", "out", ("process outlet", "condensate", "hot outlet", u"\u51b7\u51dd\u6db2", u"\u7269\u6599\u51fa\u53e3")),
-        "coolant_in": ("bottom", "in", ("coolant inlet", "cooling water inlet", "water inlet", "cold inlet", u"\u51b7\u5374\u6c34\u8fdb",
-                                        u"\u51b7\u5374\u6c34\u5165")),
-        "coolant_out": ("top", "out", ("coolant outlet", "cooling water outlet", "water outlet", "cold outlet", u"\u51b7\u5374\u6c34\u51fa")),
-    },
-    "mixer": {
-        "in": ("left", "in", ("inlet", "feed", u"\u8fdb\u6599", u"\u5165\u53e3")),
-        "out": ("right", "out", ("outlet", "mixture", u"\u51fa\u53e3", u"\u6df7\u5408\u6db2")),
-    },
-    "vessel": {
-        "feed": ("top", "in", ("feed", "charged", u"\u8fdb\u6599", u"\u52a0\u5165")),
-        "drain": ("bottom", "out", ("drain", "bottom outlet", "discharged", u"\u6392\u6db2", u"\u5e95\u90e8\u51fa\u53e3", u"\u653e\u6599")),
-        "vent": ("top", "out", ("vent", "gas outlet", "off-gas", "offgas", u"\u6392\u6c14", u"\u5c3e\u6c14")),
-        "jacket_in": ("bottom", "in", ("jacket inlet", u"\u5939\u5957\u8fdb")),
-        "jacket_out": ("top", "out", ("jacket outlet", u"\u5939\u5957\u51fa")),
-    },
-    "tank": {
-        "in": ("left", "in", ("inlet", "feed", u"\u8fdb\u6599", u"\u5165\u53e3")),
-        "gas_out": ("top", "out", ("gas outlet", "vapor outlet", "vapour outlet", "gas phase", "overhead", u"\u6c14\u76f8", u"\u9876\u90e8")),
-        "liquid_out": ("bottom", "out", ("liquid outlet", "liquid phase", "drain", u"\u6db2\u76f8", u"\u6392\u6db2")),
-    },
-    "pump": {
-        "suction": ("left", "in", ("suction", u"\u5438\u5165")),
-        "discharge": ("right", "out", ("discharge", u"\u6392\u51fa")),
-    },
-    "filter": {
-        "filtrate": ("bottom", "out", ("filtrate", u"\u6ee4\u6db2")),
-        "retentate": ("right", "out", ("retentate", "filter cake", "cake", u"\u6ee4\u997c", u"\u6ee4\u6e23")),
-    },
-    "pipette": {
-        "aspirate": ("bottom", "in", ("aspirate", "draw", u"\u5438\u6db2")),
-        "dispense": ("bottom", "out", ("dispense", "aliquot", u"\u52a0\u6837", u"\u79fb\u6db2")),
-    },
-    "gel": {
-        "load": ("top", "in", ("load", "lane", "well", u"\u4e0a\u6837")),
-        "band_out": ("bottom", "out", ("band", "blot", "transfer", u"\u6761\u5e26", u"\u8f6c\u819c")),
-    },
-    "plasmid": {
-        "insert": ("left", "in", ("insert", "clone", "ligation", u"\u63d2\u5165", u"\u8fde\u63a5")),
-        "expression": ("right", "out", ("express", "transfect", "transduce", u"\u8868\u8fbe", u"\u8f6c\u67d3")),
-    },
-    "dna": {
-        "promoter": ("left", "in", ("promoter", "enhancer", u"\u542f\u52a8\u5b50")),
-        "transcript": ("right", "out", ("transcript", "mrna", u"\u8f6c\u5f55")),
-    },
-    "protein": {
-        "binding": ("left", "both", ("binding site", "domain", u"\u7ed3\u5408\u4f4d\u70b9")),
-        "active_site": ("right", "both", ("active site", "catalytic site", u"\u6d3b\u6027\u4f4d\u70b9")),
-    },
-    "bio_cell": {
-        "uptake": ("left", "in", ("uptake", "endocytosis", "import", u"\u6444\u53d6", u"\u5185\u541e")),
-        "secretion": ("right", "out", ("secretion", "release", "export", u"\u5206\u6ccc", u"\u91ca\u653e")),
-        "surface": ("top", "both", ("surface", "membrane", u"\u8868\u9762")),
-    },
-    "detector": {
-        "sample_in": ("left", "in", ("sample inlet", "injection port", u"\u8fdb\u6837")),
-        "beam_in": ("left", "in", ("beam", "incident", u"\u5165\u5c04\u5149")),
-        "signal": ("right", "out", ("signal", "data", u"\u4fe1\u53f7")),
-    },
-    "analyzer": {
-        "sample_in": ("left", "in", ("sample inlet", "injection port", u"\u8fdb\u6837")),
-        "signal": ("right", "out", ("signal", "data", u"\u4fe1\u53f7")),
-    },
-    "sensor": {
-        "signal": ("right", "out", ("signal", u"\u4fe1\u53f7")),
-    },
-    "controller": {
-        "signal_in": ("left", "in", ("measured", "setpoint", u"\u8bbe\u5b9a")),
-        "signal_out": ("right", "out", ("output", u"\u8f93\u51fa")),
-    },
-}
-_DEFAULT_MULTI_PORTS = set((
-    ("controller", "signal_in"),
-    ("vessel", "feed"),
-    ("mixer", "in"),
-    ("tank", "in"),
-))
+_DEFAULT_SYMBOL_PORTS = {}
+_DEFAULT_MULTI_PORTS = set((("controller", "signal_in"), ("vessel", "feed"), ("mixer", "in"), ("tank", "in")))
 _DEFAULT_FLOWCHART_SHAPES = ("box", "decision", "milestone", "terminal", "start", "end")
 
 
@@ -3035,9 +3067,15 @@ _NON_ECHEM_FLOW_CELL = re.compile(
     r"cytomet\w*|optical|uv|uv-vis|fluorescence|spectrophotomet\w*|raman|ftir|spr|biacore)\b"
 )
 _BIO_MEMBRANE_RE = re.compile(
-    r"\b(?:cell|plasma|nuclear|mitochondrial|lysosomal|endosomal|lipid|bilayer|synaptic|"
-    r"erythrocyte|bacterial|outer|inner|basement|mucous)\s+membranes?\b"
+    r"\b(?:cell|plasma|nuclear|mitochondrial|lysosomal|lysosome|endosomal|endosome|lipid|bilayer|synaptic|"
+    r"erythrocyte|bacterial|outer|inner|basement|mucous|er|endoplasmic\s+reticulum|golgi|autophagosome|"
+    r"autophagosomal|autolysosom\w*|phagophore|vesicle|vesicular|vacuolar|organelle|peroxisom\w*|thylakoid|"
+    r"chloroplast|sarcoplasmic|apical|basolateral|cytoplasmic|intracellular|isolation|double|pvdf|"
+    r"nitrocellulose|blotting|transfer|tympanic|amniotic|biological)\s+membranes?\b|"
+    r"\bmembranes?\s+(?:of\s+(?:the\s+)?(?:er|golgi|autophagosome|lysosome|mitochondri\w*|nucleus|cell|thylakoid|vesicle|endosome)|"
+    r"potential|trafficking|fusion|fission|localization|remodeling|biogenesis|rafts?|depolarization|hyperpolarization)\b"
 )
+_FILT_MEMBRANE_CTX = re.compile(r"\b(?:filtration|ultrafiltration|microfiltration|nanofiltration|osmosis|permeate|retentate|desalination)\b")
 _BIO_REGULATOR_RE = re.compile(
     r"\b(?:transcription(?:al)?|gene|immune|master|key|global|negative|positive|epigenetic|"
     r"metabolic|cell[- ]cycle|pathway|response|autophagy|apoptosis|allosteric|feedback|"
@@ -3047,6 +3085,7 @@ _BIO_PUMP_RE = re.compile(
     r"\b(?:proton|calcium|ca2\+?|sodium|na\+?/k\+?|potassium|efflux|drug[- ]efflux|mdr|abc|"
     r"atpase|h\+?|serca|vacuolar|v-type|p-type|sarcoplasmic)\s+pumps?\b"
 )
+_ENG_PUMP_CTX = re.compile(r"\b(?:syringe|peristaltic|vacuum|metering|rotary|scroll|diffusion|hplc|flow|pressure|bar|mpa|ml/min|rpm|l/min|feed|water|coolant)\b")
 _UHV_ION_PUMP_CTX = re.compile(r"\b(?:vacuum|uhv|sputter|titanium|sublimation|torr|pa|chamber|gauge)\b")
 _BIO_VESSEL_RE = re.compile(
     r"\b(?:blood|lymphatic|coronary|cerebral|pulmonary|retinal|micro|capillary|tumor|tumour)\s+vessels?\b"
@@ -3072,16 +3111,43 @@ _BIO_PROBE_RE = re.compile(
 _NON_BIO_GEL_RE = re.compile(r"\b(?:silica|sol)[\s-]+gel\b")
 _BIO_PLASMA_RE = re.compile(
     r"\b(?:plasma\s+(?:membranes?|cells?|proteins?|levels?|concentrations?|samples?|lipids?|"
-    r"glucose|rna|dna|fraction|markers?|transfusions?|viscosity|clearance|half[- ]life|b[- ]cells?|blasts?)|"
-    r"(?:blood|human|mouse|rat|patient|serum|seminal|platelet[- ]rich|cell[- ]free|fresh[- ]frozen)\s+plasma|"
+    r"glucose|rna|dna|fraction|markers?|transfusions?|viscosity|clearance|half[- ]life|b[- ]cells?|blasts?|"
+    r"pool|exchange|therapy|infusion|antibod\w*|cytokine|titer|titre|harvest|collection|vesicle)|"
+    r"(?:blood|convalescent|donor|cord|umbilical|venous|arterial|heparinized|edta|citrated|pooled|"
+    r"immune|human|mouse|rat|patient|serum|seminal|platelet[- ]rich|cell[- ]free|fresh[- ]frozen|"
+    r"autologous|allogeneic)\s+plasma|"
     r"mycoplasma|cytoplasm\w*|nucleoplasm\w*|endoplasm\w*|sarcoplasm\w*|periplasm\w*|toxoplasm\w*)\b"
 )
+_BIO_TANK_RE = re.compile(
+    u"\\b(?:kinase|traf\\d*|tbk1|ikk\\w*|nf-?[k\u03ba]b|gene|protein|mrna|sirna|phosphorylat\\w*|"
+    u"interferon|irf\\d*|ubiquitin\\w*|activator|adapt[eo]r|subunit|tank-?binding|p-?tank)\\b"
+)
+_BIO_VALVE_RE = re.compile(
+    r"\b(?:aortic|heart|cardiac|mitral|tricuspid|pulmonary|pulmonic|bicuspid|atrioventricular|"
+    r"semilunar|venous|ileocecal|native|bioprosthetic|transcatheter)\s+valves?\b"
+)
+_BIO_LENS_RE = re.compile(
+    r"\b(?:crystallin\w*|ocular|eye|cornea\w*|retina\w*|cataract\w*|intraocular|vitreous|"
+    r"aqueous\s+humor|epithel\w*|phaco\w*|aphakia|zonul\w*|ciliary|placode|contact\s+lens|crystalline\s+lens)\b"
+)
+_OPT_LENS_CTX = re.compile(r"\b(?:convex|concave|collimat\w*|focusing|achromatic|objective|fresnel|aspheric|cylindrical|quartz|laser|beam|focal)\b")
+_BIO_SHAKER_RE = re.compile(r"\b(?:channel|k\+?|potassium|voltage[- ]?gated|kv\d|neuron\w*|axon|action\s+potential|drosophila|mutant|gene|protein|subunit|conductance)\b")
+_BIO_BET_RE = re.compile(r"\b(?:bromodomain|brd[234t]|jq1|extra-?terminal|epigenetic|chromatin|histone|inhibitor|protein|gene|acetylation|transcription)\b")
+_BIO_GC_RE = re.compile(r"\b(?:gc[- ]?(?:rich|box(?:es)?|content|bias|pair|base|skew|clamp|motif|percent)|germinal\s+center|glucocorticoid|goblet\s+cell|gastric\s+cancer|granulosa\s+cell|guanyl\w+\s+cyclase)\b")
+_BIO_CVD_RE = re.compile(r"\b(?:cardiovascular|heart|coronary|stroke|atherosclero\w*|hypertension|myocardial|cerebrovascular|patient|cohort|mortality|disease|clinical|diabet\w*)\b")
+_BIO_ALD_RE = re.compile(r"\b(?:liver|alcoholic|hepatic|hepatitis|cirrhosis|steatosis|adrenoleukodystrophy|abcd1|aldosterone|patient|cohort|disease|clinical|fibrosis)\b")
+_BIO_PLC_RE = re.compile(u"\\b(?:phospholipase|plc[- ]?(?:[\u03b1-\u03c9]|alpha|beta|gamma|delta|epsilon|zeta|eta|\\d)|pip2|ip3|dag|inositol|ca2\\+?|signall?ing|kinase|pathway|protein|enzyme|gene)\\b")
+_BIO_TRAP_RE = re.compile(r"\b(?:tartrate[- ]resistant|acid\s+phosphatase|trap\s+staining|trap[- ]positive|osteoclast|thrombin\s+receptor|translocon|extracellular\s+traps?|netosis|mediator\s+complex|telomeric\s+repeat)\b")
+_BIO_PC_RE = re.compile(r"\b(?:pc-?\d+|phosphatidylcholine|principal\s+component|pancreatic\s+cancer|prostate\s+cancer|plasma\s+cell|purkinje\s+cell|polycarbonate)\b")
+_ENG_EM_CTX = re.compile(r"\b(?:microscop\w*|electron|scanning|transmission|jeol|hitachi|zeiss|fei|tescan|talos|titan|tecnai|magnif\w*|morpholog\w*|eds|edx|hrtem)\b")
 
 
 def _alias_allowed(sym, alias, text_norm, raw_text, strict_led):
     al = alias.lower()
-    if sym == "light" and al == "led" and strict_led:
-        if not (re.search(r"(?<![A-Za-z])LEDs?(?![A-Za-z])", raw_text or "") or _LED_PAIRED_RE.search(text_norm)):
+    if sym == "light" and al == "led":
+        if re.search(r"\bled-?gf\b", text_norm):
+            return False
+        if strict_led and not (re.search(r"(?<![A-Za-z])LEDs?(?![A-Za-z0-9])", raw_text or "") or _LED_PAIRED_RE.search(text_norm)):
             return False
     elif sym == "light" and al == "lamp":
         if not re.search(r"(?<![a-z])lamps?(?![a-z0-9])", text_norm):
@@ -3089,19 +3155,71 @@ def _alias_allowed(sym, alias, text_norm, raw_text, strict_led):
         if (re.search(r"\blamp-?\d+[a-z]?\b", text_norm)
                 and not re.search(r"\b(?:xe|xenon|uv|mercury|hg|halogen|tungsten|arc|deuterium|d2|ir|led|solar|visible|blue|red|white|incandescent|fluorescent)\s+lamps?\b", text_norm)):
             return False
+    elif sym == "light" and al == "lens":
+        if _BIO_LENS_RE.search(text_norm) and not _OPT_LENS_CTX.search(text_norm):
+            return False
+    elif sym == "bioreactor" and al == "shaker":
+        if _BIO_SHAKER_RE.search(text_norm) and not re.search(r"\b(?:incubator|orbital|rpm|flask|shaking|culture|thermostatic)\b", text_norm):
+            return False
     elif sym == "echem" and al in ("flow cell", u"\u6d41\u52a8\u6c60"):
         if _NON_ECHEM_FLOW_CELL.search(text_norm):
             return False
     elif sym == "membrane" and al == "membrane":
-        if _BIO_MEMBRANE_RE.search(text_norm):
+        if _BIO_MEMBRANE_RE.search(text_norm) and not _FILT_MEMBRANE_CTX.search(text_norm):
             return False
     elif sym == "valve" and al == "regulator":
         if _BIO_REGULATOR_RE.search(text_norm):
             return False
+    elif sym == "valve" and al == "valve":
+        if _BIO_VALVE_RE.search(text_norm) and not re.search(r"\b(?:check|needle|gate|ball|solenoid|butterfly|relief|three-way|back-pressure|pneumatic|hydraulic|gas|vacuum)\b", text_norm):
+            return False
     elif sym == "pump" and al in ("pump", "ion pump"):
         if _BIO_PUMP_RE.search(text_norm):
             return False
+        if (re.search(r"(?<![A-Za-z])PUMP-\d+[A-Za-z]?(?![A-Za-z0-9])", raw_text or "")
+                and not _ENG_PUMP_CTX.search(text_norm)):
+            return False
+        if re.search(r"\bpump-\d+\b", text_norm) and re.search(r"\b(?:mmp\d*|matrilysin|metalloproteinase|protease|gene|protein|mrna)\b", text_norm):
+            return False
         if re.search(r"\bion\s+pumps?\b", text_norm) and not _UHV_ION_PUMP_CTX.search(text_norm):
+            return False
+    elif sym == "tank" and al == "tank":
+        if _BIO_TANK_RE.search(text_norm) and not re.search(r"\b(?:storage|feed|buffer|holding|water|gas|fuel|mixing|stirred|surge|steel|reactor|liter|gallon)\b", text_norm):
+            return False
+    elif sym == "tank" and al == "trap":
+        if ((re.search(r"\btrap-?\d+[a-z]?\b", text_norm) or _BIO_TRAP_RE.search(text_norm))
+                and not re.search(r"\b(?:cold|cryo|liquid\s+n2|vacuum|vapou?r|moisture|ice|condensate)\b", text_norm)):
+            return False
+    elif sym == "detector" and al in ("sem", "tem"):
+        if ((re.search(r"\b%s-?\d+[a-z]?\b" % al, text_norm)
+             or re.search(r"\b(?:standard\s+error|structural\s+equation|beta-?lactamase|effector\s+memory)\b", text_norm))
+                and not _ENG_EM_CTX.search(text_norm)):
+            return False
+    elif sym == "analyzer" and al == "bet":
+        if _BIO_BET_RE.search(text_norm) and not re.search(r"\b(?:surface\s+area|isotherm|porosit\w*|adsorption|desorption|brunauer|micromeritics|autosorb)\b", text_norm):
+            return False
+    elif sym == "analyzer" and al == "gc":
+        if _BIO_GC_RE.search(text_norm) and not re.search(r"\b(?:chromatograph|fid|tcd|carrier\s+gas|agilent|shimadzu|column|gc-?ms)\b", text_norm):
+            return False
+    elif sym == "furnace" and al == "cvd":
+        if _BIO_CVD_RE.search(text_norm) and not re.search(r"\b(?:deposition|furnace|quartz|tube|substrate|wafer|precursor|graphene|thin\s+film|chamber|sccm|reactor)\b", text_norm):
+            return False
+    elif sym == "furnace" and al == "ald":
+        if _BIO_ALD_RE.search(text_norm) and not re.search(r"\b(?:atomic\s+layer|deposition|furnace|substrate|wafer|precursor|thin\s+film|chamber|reactor)\b", text_norm):
+            return False
+    elif sym == "controller" and al == "plc":
+        if _BIO_PLC_RE.search(text_norm) and not re.search(r"\b(?:programmable|logic|controller|siemens|modbus|scada|automation|relay)\b", text_norm):
+            return False
+    elif sym == "controller" and al == "pid":
+        if re.search(r"\b(?:pelvic\s+inflammatory|primary\s+immunodeficiency)\b", text_norm):
+            return False
+    elif sym == "controller" and al == "pc":
+        if _BIO_PC_RE.search(text_norm):
+            return False
+        if strict_led and not re.search(r"(?<![A-Za-z])PCs?(?![A-Za-z0-9])", raw_text or ""):
+            return False
+    elif sym == "protein" and al == "complex":
+        if re.search(r"\bcomplex\s+(?:mixture|sample|matrix|geometry|shape|flow|fluid|network|system|model|problem|data|structure)\b", text_norm):
             return False
     elif sym == "vessel" and al == "vessel":
         if _BIO_VESSEL_RE.search(text_norm):
@@ -3127,12 +3245,14 @@ def _alias_allowed(sym, alias, text_norm, raw_text, strict_led):
     return True
 
 
-def _match_symbol_text(text_norm, raw_text="", strict_led=True):
+def _match_symbol_text(text_norm, raw_text="", strict_led=True, ctx_norm=None, ctx_raw=None):
     if not text_norm:
         return None
+    cn = text_norm if ctx_norm is None else ctx_norm
+    cr = raw_text if ctx_raw is None else ctx_raw
     for name, words in SYMBOL_WORDS:
         for w in words:
-            if _term_match(w, text_norm, plural=True) and _alias_allowed(name, w, text_norm, raw_text, strict_led):
+            if _term_match(w, text_norm, plural=True) and _alias_allowed(name, w, cn, cr, strict_led):
                 return name
     return None
 
@@ -3152,12 +3272,13 @@ def symbol_of(node, apparatus=True):
     if not apparatus or str(node.get("kind", "")).lower() in ("step", "milestone", "stage", "material"):
         return None
     raw_label = str(node.get("label", "") or "")
+    raw_full = " ".join([raw_label] + [str(a) for a in as_list(node.get("alias"))])
+    full_norm = norm(raw_full)
     outside = re.sub(u"[\uff08(][^\uff09)]*[\uff09)]", " ", raw_label)
-    matched = _match_symbol_text(norm(outside), raw_text=outside, strict_led=True)
+    matched = _match_symbol_text(norm(outside), raw_text=outside, strict_led=True, ctx_norm=full_norm, ctx_raw=raw_full)
     if matched:
         return matched
-    raw_full = " ".join([raw_label] + [str(a) for a in as_list(node.get("alias"))])
-    return _match_symbol_text(norm(raw_full), raw_text=raw_full, strict_led=True)
+    return _match_symbol_text(full_norm, raw_text=raw_full, strict_led=True)
 
 
 def port_key(name):
@@ -3239,26 +3360,48 @@ SCI_ACRONYMS = set((
     "atp", "pbs", "ypd", "pan", "dmf", "dmso", "thf", "ptfe", "pdms", "edta", "sccm", "slm", "rpm", "torr", "mtorr",
     "mbar", "atm", "gpa", "mpa", "kpa", "wt%", "vol%", "min", "hr", "hrs", "sec", "ml/min", "l/min", "ml/h", "mg/l",
     "mv/s", "mw/cm2", "ma/cm2", "mah/g", "s/cm", "f/g", "uv", "ir", "rf", "tpr", "h2-tpr",
-    "mrna", "sirna", "mirna", "shrna", "cdna", "sgrna", "grna", "crispr", "cas9", "mtor", "mtorc1", "ulk1", "ampk",
-    "qrt-pcr", "rt-pcr", "scrna-seq", "rna-seq", "chip-seq", "hela", "hek293", "hek293t", "igg", "e. coli", "kda",
-    "smad3", "sds-page", "gfp", "dapi", "facs", "wb", "ihc", "chip", "iptg", "dmem", "fbs", "hepes", "tris",
-    "nadh", "nadph", "fadh2", "ros", "cfu", "pfu", "moi", "wt", "ko", "sd", "anova", "rcf",
+    "mrna", "sirna", "mirna", "shrna", "cdna", "sgrna", "grna", "lncrna", "circrna", "rrna", "trna", "dsrna", "dsdna",
+    "crispr", "cas9", "cas12a", "cas13", "dcas9", "crispr/cas9", "mtor", "mtorc1", "mtorc2", "ulk1", "ampk", "sirt1",
+    "qrt-pcr", "rt-pcr", "rt-qpcr", "scrna-seq", "rna-seq", "chip-seq", "atac-seq", "hela", "hek293", "hek293t", "igg",
+    "e. coli", "kda", "smad3", "sds-page", "gfp", "egfp", "eyfp", "mcherry", "dapi", "facs", "wb", "ihc", "chip", "co-ip",
+    "iptg", "dmem", "fbs", "hepes", "tris", "pvdf", "tbst", "pbst", "cck-8", "log2fc", "m6a", "m5c", "lc3-i", "lc3-ii",
+    "pi3p", "pi3k", "pip2", "pip3", "nadh", "nadph", "fadh2", "ros", "cfu", "pfu", "moi", "wt", "ko", "sd", "anova", "rcf",
 ))
 
 
+def _is_sci_token(tok):
+    low = tok.lower()
+    if low in SCI_ACRONYMS or re.match(r"^od\d{3}$", low):
+        return True
+    if re.match(r"^[A-Z][A-Z0-9]{0,5}(?:-[A-Z0-9]{1,5})*$", tok):
+        return True
+    if re.match(r"^[A-Z][A-Za-z]{0,4}-\d+[A-Za-z0-9]*$", tok):
+        return True
+    if re.match(r"^(?:p|ac|ub|me[123]?)-(?:[A-Z][A-Za-z0-9]{1,7}|mTORC?[12]?)(?:-[A-Z0-9]{1,5})?$", tok):
+        return True
+    if re.match(r"^[a-z]{1,2}\d[A-Z][A-Za-z0-9]{0,3}$", tok):
+        return True
+    if re.match(r"^[a-z]{1,3}\d+[A-Z]{1,4}$", tok):
+        return True
+    if re.match(r"^[a-z]{1,4}[A-Z][A-Z0-9]{1,6}(?:-[A-Za-z0-9]{1,4})?$", tok):
+        return True
+    if re.match(r"^[A-Z][a-z]{1,5}\d+[A-Za-z0-9]{0,3}$", tok):
+        return True
+    return False
+
+
 def _is_latin_prose(text):
-    """True when a non-CJK label carries English prose words rather than only standard instrument/unit acronyms."""
+    """True when a non-CJK label carries English prose words rather than only standard instrument/unit/bio acronyms."""
     if not text or has_cjk(text):
         return False
     cleaned = re.sub(r"\b[Ee]\.\s*coli\b", " ", str(text))
     for tok in re.findall(r"[A-Za-z][A-Za-z0-9./%-]*[A-Za-z0-9%]|[A-Za-z]+", cleaned):
-        low = tok.lower()
-        if low in SCI_ACRONYMS or re.match(r"^od\d{3}$", low):
+        if _is_sci_token(tok):
             continue
-        if re.match(r"^[A-Z][A-Z0-9]{0,5}(?:-[A-Z0-9]{1,5})*$", tok):
-            continue
-        if re.match(r"^[A-Z][A-Za-z]{0,4}-\d+[A-Za-z0-9]*$", tok):
-            continue
+        if "/" in tok:
+            parts = [p for p in tok.split("/") if p]
+            if parts and all(_is_sci_token(p) or not re.search(r"[A-Za-z]{3,}", p) for p in parts):
+                continue
         if re.search(r"[A-Za-z]{3,}", tok):
             return True
     return False
@@ -3621,13 +3764,14 @@ def run_rules(ledger, units):
         # B03 label terms (strict mentions() kept for label_not_in_sources!)
         if record["t"] in ("node", "group") and not image_evidence:
             names = names_of(record)
-            cited_norm = norm(" ".join(u["text"] for u in cited))
+            cited_raw = " ".join(u["text"] for u in cited)
+            cited_norm = norm(cited_raw)
             ucodes = node_ucodes.get(record["id"])
             if record["t"] == "group":
                 # a heading the drawer chose to organise the figure: a layout aid, not a claim about the source
-                if not (cited and mentions(names, cited_norm)):
+                if not (cited and mentions(names, cited_norm, sentence_raw=cited_raw)):
                     record["_tier"] = "derived"
-            elif cited and mentions(names, cited_norm):
+            elif cited and mentions(names, cited_norm, sentence_raw=cited_raw):
                 grounded_nodes.add(record["id"])
             else:
                 # Check cited sentence's parent paragraph via mentions_relaxed / bilingual formula+noun,
@@ -3637,13 +3781,14 @@ def run_rules(ledger, units):
                     parent_texts = [units.get(u["parent"])["text"] for u in cited
                                     if u.get("parent") and units.get(u["parent"])]
                     if parent_texts:
-                        parent_norm = norm(" ".join(parent_texts))
-                        if mentions_relaxed(names, parent_norm, ucodes) or _bilingual_cjk_match(names, parent_norm):
+                        parent_raw = " ".join(parent_texts)
+                        parent_norm = norm(parent_raw)
+                        if mentions_relaxed(names, parent_norm, ucodes, sentence_raw=parent_raw) or _bilingual_cjk_match(names, parent_norm):
                             parent_ok = True
                     if not parent_ok:
                         if _bilingual_cjk_match(names, cited_norm):
                             parent_ok = True
-                        elif _synonym_variants(names) and mentions(_synonym_variants(names), cited_norm):
+                        elif _synonym_variants(names) and mentions(_synonym_variants(names), cited_norm, sentence_raw=cited_raw):
                             parent_ok = True
                         elif ucodes and any(_code_in_text(c, cited_norm) for c in ucodes):
                             parent_ok = True
@@ -3652,12 +3797,12 @@ def run_rules(ledger, units):
                     continue
                 if corpus_words is None:
                     corpus_words = set(key_words(corpus_norm))
-                if mentions(names, corpus_norm, corpus_words) or any(squeeze(n) in corpus_squeezed for n in names if has_cjk(n)):
+                if mentions(names, corpus_norm, corpus_words, sentence_raw=corpus_raw) or any(squeeze(n) in corpus_squeezed for n in names if has_cjk(n)):
                     if cited:
-                        if mentions_relaxed(names, cited_norm, ucodes):
+                        if mentions_relaxed(names, cited_norm, ucodes, sentence_raw=cited_raw):
                             grounded_nodes.add(record["id"])
                             continue
-                        better = next((u["id"] for u in sentences if mentions(names, norm(u["text"]))), None)
+                        better = next((u["id"] for u in sentences if mentions(names, norm(u["text"]), sentence_raw=u["text"])), None)
                         ledger.find("B03", "WARN", record["id"], "the cited unit does not use the words of %r%s; cite the unit that "
                                     "does, or put the source's own words in alias" % (record.get("label"), " (%s does)" % better if better else ""),
                                     hint=True)
@@ -3892,12 +4037,12 @@ def run_rules(ledger, units):
         conflict = None
         for unit in holding or cited:
             text = norm(unit["text"])
-            if mentions_relaxed(owner_names, text, owner_codes) or _bilingual_cjk_match(owner_names, text):
+            if mentions_relaxed(owner_names, text, owner_codes, sentence_raw=unit["text"]) or _bilingual_cjk_match(owner_names, text):
                 ok = True
                 break
             others = [n for n in nodes if n["id"] != owner["id"]
                       and ledger._effective_fig(n, first_fig_id) == owner_fig
-                      and mentions(names_of(n), text)]
+                      and mentions(names_of(n), text, sentence_raw=unit["text"])]
             if others and conflict is None:
                 conflict = (unit, others[0])
         if ok:
@@ -3980,24 +4125,45 @@ def run_rules(ledger, units):
                         "step_order_conflict: %s runs backward; renumber the steps, reverse the edge, "
                         "mark it recycle, or ack with a why" % span_msg)
 
-    # B27 directed cycle without a recycle edge (scoped per fig, skips self-loops and recycle/dependency/signal/inhibit)
-    cycle_skip_kinds = ("recycle", "dependency", "signal", "inhibit")
+    # B27 directed cycle without a recycle edge (scoped per fig; allows recycle/dependency/signal and
+    # biological feedback/binding/catalytic/metabolic cycles while still catching apparatus/route loops)
+    cycle_skip_kinds = ("recycle", "dependency", "signal", "inhibit", "activate", "bind", "catalyze")
+
+    def _in_bio_compartment(node):
+        if not node:
+            return False
+        gid, seen_g = node.get("group"), set()
+        while gid in all_groups and gid not in seen_g:
+            seen_g.add(gid)
+            grp = all_groups[gid]
+            if str(grp.get("kind", "")).lower() == "compartment":
+                return True
+            gid = grp.get("parent")
+        return False
+
     fig_scopes = []
     if figs_list:
         for fig in figs_list:
             fn = [n for n in ledger.members(fig["id"], "node") if not n.get("_skip")]
             fids = set(n["id"] for n in fn)
             fe = [e for e in ledger.members(fig["id"], "edge") if not e.get("_skip") and e["a"] in fids and e["b"] in fids]
-            fig_scopes.append((fn, fe))
+            fig_scopes.append((_norm_fig_kind(fig.get("kind")), fn, fe))
     else:
-        fig_scopes.append((nodes, edges))
-    for sc_nodes, sc_edges in fig_scopes:
+        fig_scopes.append((None, nodes, edges))
+    for sc_kind, sc_nodes, sc_edges in fig_scopes:
         forward = {}
         for edge in sc_edges:
             if edge["a"] == edge["b"]:
                 continue
-            if edge.get("kind") not in cycle_skip_kinds:
-                forward.setdefault(edge["a"], []).append(edge)
+            ek = edge.get("kind")
+            if ek in cycle_skip_kinds:
+                continue
+            if ek == "material" and (
+                sc_kind == "mechanism"
+                or (_in_bio_compartment(ledger.get(edge["a"])) and _in_bio_compartment(ledger.get(edge["b"])))
+            ):
+                continue
+            forward.setdefault(edge["a"], []).append(edge)
         state = {}
         for root in [n["id"] for n in sc_nodes]:
             if root in state:
@@ -4506,27 +4672,45 @@ def review_lines(ledger, units, limit=40):
 
 
 QUANTITY = re.compile(
-    (u"(?<![\\w.\\-])(?:10(?:\\^[-+]?\\d+|[{SUP}]+|\u2212\\d+)|"
+    (u"(?:(?<![a-z0-9_])p\\s*(?:<=|>=|[<>=]|\u2264|\u2265)\\s*(?:0?\\.\\d+|10\\s*\\^\\s*[-+]?\\d+|"
+     u"\\d+(?:\\.\\d+)?(?:e[-+]?\\d+|\\s*[x\u00d7*]\\s*10(?:\\^[-+]?\\d+|[{SUP}]+|[-\u2212+]\\d+)))|"
+     u"(?<![a-z0-9_])\\|?\\s*log2\\s*fc\\s*\\|?\\s*(?:<=|>=|[<>=:]|\u2264|\u2265)?\\s*[-+]?\\d+(?:\\.\\d+)?|"
+     u"(?<![a-z0-9_])n\\s*=\\s*\\d+(?:,\\d{3})*\\b|"
+     u"(?<![a-z0-9_])2\\s*\u03b8\\s*(?:=|of|at|:)?\\s*\\d+(?:\\.\\d+)?\u00b0?|"
+     u"(?<![\\w.:])1\\s*:\\s*(?:\\d{1,3}(?:,\\d{3})+|[1-9]\\d{1,5})(?![\\w.:])|"
+     u"(?<![\\w.\\-])(?:10(?:\\^[-+]?\\d+|[{SUP}]+|\u2212\\d+)|"
      u"\\d+(?:[.,]\\d+)?(?:\\s*[x\u00d7*]\\s*10(?:\\^[-+]?\\d+|[{SUP}]+|[-\u2212+]\\d+)|e[-+]?\\d+)?)\\s?"
-     u"(?:mw/cm(?:\\^?2|\u00b2)|ma/cm(?:\\^?2|\u00b2)|mv/s|ml/min/g|mg/l|g/l|mah/g|s/cm|f/g|"
-     u"cells?/(?:ml|[\u03bcu]l|l|well|dish|plate|flask|cm(?:\\^?2|\u00b2))|cfu/ml|pfu/ml|iu/ml|u/ml|ng/[\u03bcu]l|ng/ml|pg/ml|[\u03bcu]g/ml|mg/ml|mg/kg|"
-     u"[\u03bcu]mol/l|nmol/l|pmol/l|mmol/l|mol/l|"
-     u"cm(?:\\^?-1|\u207b\u00b9)|mm/mm/min|mm/min|ml/min|ml/h|l/min|"
-     u"wt\\s?%|vol\\s?%|\u00b0\\s?c|\u2103|%|"
+     u"(?:mw/cm(?:\\^?2|\u00b2)|ma/cm(?:\\^?2|\u00b2)|[\u03bcu]a/cm(?:\\^?2|\u00b2)|a/cm(?:\\^?2|\u00b2)|w/cm(?:\\^?2|\u00b2)|"
+     u"mv/dec(?:ade)?\\b|mv/s\\b|v/s\\b|ml/min/g\\b|[\u03bcu]l/min\\b|[\u03bcu]l/h\\b|[\u03bcu]l/s\\b|"
+     u"nl/min\\b|nl/s\\b|ml/min\\b|ml/h\\b|ml/s\\b|l/min\\b|l/h\\b|mm/mm/min\\b|mm/min\\b|mm/s\\b|cm/s\\b|m/s\\b|"
+     u"(?:\u00b0\\s?c|\u2103)/(?:min|h|s)\\b|k/(?:min|s)\\b|"
+     u"mah/g\\b|wh/kg\\b|wh/l\\b|w/kg\\b|a/g\\b|f/g\\b|m(?:\\^?2|\u00b2)/g\\b|cm(?:\\^?3|\u00b3)/g\\b|"
+     u"g/cm(?:\\^?3|\u00b3)|kg/m(?:\\^?3|\u00b3)|"
+     u"m[\u03c9\u03a9]\\s*[\u00b7\u22c5.]\\s*cm\\b|k[\u03c9\u03a9]\\s*[\u00b7\u22c5.]\\s*cm\\b|[\u03c9\u03a9]\\s*[\u00b7\u22c5.]\\s*cm\\b|"
+     u"[\u03bcu]s/cm\\b|ms/cm\\b|s/cm\\b|mosm/kg\\b|mosm/l\\b|"
+     u"cells?/(?:ml|[\u03bcu]l|l|well|dish|plate|flask|cm(?:\\^?2|\u00b2))|"
+     u"cfu/ml\\b|pfu/ml\\b|tu/ml\\b|vg/ml\\b|iu/ml\\b|u/[\u03bcu]l\\b|u/ml\\b|"
+     u"ng/[\u03bcu]l\\b|ng/ml\\b|pg/ml\\b|[\u03bcu]g/[\u03bcu]l\\b|[\u03bcu]g/ml\\b|mg/ml\\b|mg/kg\\b|[\u03bcu]g/kg\\b|mg/l\\b|g/l\\b|"
+     u"[\u03bcu]mol/l\\b|nmol/l\\b|pmol/l\\b|fmol/l\\b|mmol/l\\b|mol/l\\b|"
+     u"cm(?:\\^?-1|\u207b\u00b9)|wt\\s?%|vol\\s?%|\u00b0\\s?c|\u2103|%|"
      u"(?:\u00d7|x\\s*)g\\b|rcf\\b|moi\\b|kda\\b|da\\b|kbp\\b|mbp\\b|bp\\b|kb\\b|mb\\b|nt\\b|aa\\b|"
-     u"mtorr\\b|torr\\b|mbar\\b|atm\\b|gpa\\b|mpa\\b|kpa\\b|pa\\b|bar\\b|psi\\b|sccm\\b|slm\\b|rpm\\b|"
+     u"mm\\s?hg\\b|mtorr\\b|torr\\b|mbar\\b|atm\\b|gpa\\b|mpa\\b|kpa\\b|pa\\b|bar\\b|psi\\b|sccm\\b|slm\\b|rpm\\b|"
      u"kv\\b|mv\\b|v\\b|ma\\b|\u03bca\\b|a\\b|k[\u03c9\u03a9]|[\u03c9\u03a9]|"
      u"kw\\b|mw\\b|\u03bcw\\b|w\\b|mj\\b|kj\\b|j\\b|ev\\b|"
-     u"fs\\b|ps\\b|ns\\b|ms\\b|min\\b|h\\b|s\\b|k\\b|"
+     u"koe\\b|oe\\b|mt\\b|t\\b(?![\\s-]+cells?\\b)|"
+     u"kgy\\b|mgy\\b|gy\\b|msv\\b|[\u03bcu]sv\\b|sv\\b|gbq\\b|mbq\\b|kbq\\b|bq\\b|"
+     u"days?\\b|weeks?\\b|wks?\\b|months?\\b|years?\\b|yrs?\\b|fs\\b|ps\\b|ns\\b|ms\\b|min\\b|hrs?\\b|h\\b|s\\b|k\\b|"
      u"ghz\\b|mhz\\b|khz\\b|hz\\b|kn\\b|n\\b|"
-     u"ml\\b|[\u03bcu]l\\b|l\\b|[\u03bcu]m\\b|nm\\b|pm\\b|mm\\b|cm\\b|m\\b|mg\\b|[\u03bcu]g\\b|ng\\b|pg\\b|fg\\b|kg\\b|g\\b)").replace("{SUP}", _SUP_CHARS),
+     u"ml\\b|[\u03bcu]l\\b|nl\\b|l\\b|[\u03bcu]m\\b|nm\\b|pm\\b|fm\\b|mm\\b|cm\\b|m\\b|mg\\b|[\u03bcu]g\\b|ng\\b|pg\\b|fg\\b|kg\\b|g\\b))").replace("{SUP}", _SUP_CHARS),
     re.IGNORECASE,
 )
 DIMENSION = re.compile(u"(?<![\\w.\\-])\\d+(?:\\.\\d+)?\\s?[x\u00d7]\\s?\\d+(?:\\.\\d+)?(?:\\s?[x\u00d7]\\s?\\d+(?:\\.\\d+)?)?\\s?"
                        u"(?:mm|cm|m|\u03bcm|nm)\\b", re.IGNORECASE)
 METHOD_SECTION = re.compile(u"method|experiment|procedure|preparation|fabrication|test|technique|material|setup|set-up|apparatus|"
-                            u"process|protocol|synthesis|measurement|\u65b9\u6cd5|\u5b9e\u9a8c|\u5de5\u827a|\u6750\u6599|\u88c5\u7f6e|"
-                            u"\u6d41\u7a0b|\u6d4b\u8bd5|\u5236\u5907", re.IGNORECASE)
+                            u"process|protocol|synthesis|measurement|assay|determination|cultivation|construction|"
+                            u"characterization|quantification|\u65b9\u6cd5|\u5b9e\u9a8c|\u5de5\u827a|\u6750\u6599|\u88c5\u7f6e|"
+                            u"\u6d41\u7a0b|\u6d4b\u8bd5|\u5236\u5907|\u6d4b\u5b9a|\u8868\u5f81|\u57f9\u517b|\u6784\u5efa|\u5b9a\u91cf",
+                            re.IGNORECASE)
 BACKGROUND_SECTION = re.compile(u"abstract|introduction|background|discussion|conclusion|caption|reference|acknowledg|"
                                 u"\u6458\u8981|\u5f15\u8a00|\u80cc\u666f|\u8ba8\u8bba|\u7ed3\u8bba", re.IGNORECASE)
 
@@ -4552,13 +4736,17 @@ def quantities_in(text):
     return found
 
 
+_EQUIP_HEAD_NOUN_PAT = (
+    r"(?:[Tt]esting\s+(?:machine|system|apparatus|frame)|"
+    r"machine|tester|analyzer|analyser|chromatograph|spectrometer|spectrophotometer|printer|microscope|"
+    r"potentiostat|calorimeter|rheometer|viscometer|balance|furnace|oven|centrifuge|controller)"
+)
+_EQUIP_TAIL_RE = re.compile(r"^\s+(?:([A-Za-z0-9-]{2,14})\s+)?(" + _EQUIP_HEAD_NOUN_PAT + r")\b")
 STANDARD = re.compile(r"\b(?:ASTM|ISO|IEC|GB/T|GB|DIN|EN|JIS|BS|ANSI|ASME|IUPAC)[ -]?[A-Z]{0,2}[ -]?\d{2,6}(?:[.-]\d+)*\b")
 TRADE_NAME = re.compile(r"\b([A-Z][A-Za-z]{2,}(?:-[A-Z][A-Za-z]+)?(?: [A-Z][A-Za-z]+)?) (\d{2,5}[A-Za-z]{0,3}(?:-\d{2,5}[A-Za-z]{0,3})?)\b")
 MODEL_CODE = re.compile(r"\b[A-Z][A-Za-z]{1,8}-[A-Z]?\d{2,5}[A-Za-z]{0,3}\b")
 BRAND_EQUIP = re.compile(
-    r"(?<=[a-z]\s)([A-Z][A-Za-z0-9-]{2,16})\s+(?:[A-Za-z]{2,14}\s+)?(?:[Tt]esting\s+(?:machine|system|apparatus|frame)|"
-    r"machine|tester|analyzer|analyser|chromatograph|spectrometer|spectrophotometer|printer|microscope|"
-    r"potentiostat|calorimeter|rheometer|viscometer|balance|furnace|oven|centrifuge|controller)\b"
+    r"(?<=[a-z]\s)([A-Z][A-Za-z0-9-]{2,16})\s+(?:[A-Za-z0-9-]{2,14}\s+)?" + _EQUIP_HEAD_NOUN_PAT + r"\b"
 )
 BRAND_STOP = set(("fdm", "sla", "sls", "cnc", "pcr", "dna", "rna", "uv", "ir"))
 BALANCE_EXCLUDE = re.compile(r"\b(?:(?:mass|heat|energy|material|charge|water|carbon)\s+balance|balance\s+gas)\b")
@@ -4567,9 +4755,65 @@ NOT_A_NAME = set("in on at by for from to the a an fig figs figure figures table
                  "samples run runs group groups type types case cases test tests week weeks year years total all each "
                  "about approximately nearly only up".split())
 
+# Unambiguous Chinese instrument/entity translations for not_in_ledger() (excludes method words like 分光光度法/色谱法).
+_EN_EQUIP_ZH = dict(
+    (kv.split(":", 1)[0], tuple(kv.split(":", 1)[1].split("/")))
+    for kv in (
+        "spectrophotometer:分光光度计;spectrometer:光谱仪/质谱仪/能谱仪/波谱仪;"
+        "chromatograph:色谱仪;microscope:显微镜/电镜;confocal microscope:共聚焦显微镜;"
+        "fluorescence microscope:荧光显微镜;fluorometer:荧光计/荧光分光光度计/荧光光谱仪;"
+        "centrifuge:离心机;ultracentrifuge:超速离心机;incubator:培养箱;co2 incubator:二氧化碳培养箱/co2培养箱;"
+        "shaker:摇床;bioreactor:生物反应器/发酵罐;fermenter:发酵罐;autoclave:高压釜/高压灭菌锅/灭菌锅;"
+        "hydrothermal autoclave:水热釜/水热反应釜;reactor:反应器/反应釜;photoreactor:光反应器;"
+        "tube reactor:管式反应器;fixed-bed reactor:固定床反应器/固定床;furnace:加热炉/管式炉/马弗炉/电阻炉/炉;"
+        "oven:烘箱/干燥箱;heating tape:加热带/伴热带;hot plate:加热台/电热板;oil bath:油浴;water bath:水浴;"
+        "condenser:冷凝器;heat exchanger:换热器;reboiler:再沸器;preheater:预热器;"
+        "rotary evaporator:旋转蒸发仪/旋蒸仪/旋蒸;evaporator:蒸发器/蒸发仪;lyophilizer:冻干机/冷冻干燥机;"
+        "pump:泵;syringe pump:注射泵;peristaltic pump:蠕动泵;vacuum pump:真空泵;compressor:压缩机;blower:鼓风机;"
+        "valve:阀;mass flow controller:质量流量控制器;mfc:质量流量控制器;flow meter:流量计;gas cylinder:气瓶/钢瓶;"
+        "tank:储罐/罐;vessel:容器/反应釜;flask:烧瓶/锥形瓶/摇瓶;column:色谱柱/精馏塔/蒸馏塔/分离塔/离心柱;"
+        "filter:过滤器/滤器/滤膜;mixer:混合器/混匀仪;stirrer:搅拌器;sonicator:超声仪/超声波清洗器/超声破碎仪;"
+        "separator:分离器;cold trap:冷阱;cryostat:低温恒温器;dewar:杜瓦;glovebox:手套箱;detector:检测器;"
+        "analyzer:分析仪;analyser:分析仪;sensor:传感器;probe:探头;thermocouple:热电偶;thermometer:温度计;"
+        "ph meter:ph计/酸度计;manometer:压力计/压力表;pressure gauge:压力表/压力计;vacuum gauge:真空计;"
+        "controller:控制器;oscilloscope:示波器;power supply:电源;potentiostat:恒电位仪/电化学工作站;"
+        "electrochemical workstation:电化学工作站;electrolyzer:电解槽/电解池;electrode:电极;anode:阳极;cathode:阴极;"
+        "membrane:膜;laser:激光器/激光;lamp:灯;xenon lamp:氙灯;uv lamp:紫外灯;light source:光源;"
+        "solar simulator:太阳光模拟器;lens:透镜;mirror:反射镜;monochromator:单色仪;balance:天平;syringe:注射器;"
+        "pipette:移液器/移液枪;beaker:烧杯;crucible:坩埚;flow cytometer:流式细胞仪;cell sorter:细胞分选仪;"
+        "microplate reader:酶标仪;plate reader:酶标仪;microplate:微孔板/酶标板/孔板;96-well plate:96孔板;"
+        "petri dish:培养皿;thermal cycler:pcr仪/热循环仪;thermocycler:pcr仪/热循环仪;sequencer:测序仪;"
+        "biosafety cabinet:生物安全柜;vortex mixer:涡旋仪;homogenizer:匀浆仪/均质机;calorimeter:量热仪/热量计;"
+        "viscometer:粘度计/黏度计;rheometer:流变仪;testing machine:试验机/万能试验机;camera:相机/摄像机;"
+        "computer:计算机/电脑/工作站;printer:打印机;chamber:腔室/反应腔/真空腔;spin coater:旋涂仪/匀胶机;"
+        "ball mill:球磨机;lock-in amplifier:锁相放大器;polarizer:偏振片/起偏器;waveplate:波片;"
+        "dichroic:二向色镜;microfluidic chip:微流控芯片;hplc:液相色谱仪/液相色谱;gc-ms:气质联用;lc-ms:液质联用;"
+        "sem:扫描电镜/电镜;tem:透射电镜/电镜;xrd:衍射仪;ftir:红外光谱仪;raman:拉曼光谱仪;nmr:核磁共振/核磁仪;"
+        "tga:热重分析仪;dsc:差示扫描量热仪;pcr:pcr仪;qpcr:荧光定量pcr;plasmid:质粒;primer:引物;antibody:抗体;"
+        "mitochondria:线粒体;nucleus:细胞核;lysosome:溶酶体;autophagosome:自噬体;ribosome:核糖体;"
+        "endoplasmic reticulum:内质网;golgi apparatus:高尔基体;organoid:类器官;receptor:受体;kinase:激酶;"
+        "cell:细胞/电池/电解池;waste:废液/废气/废料;vent:排气/尾气;nozzle:喷嘴;reservoir:储液罐/储罐"
+    ).split(";")
+)
+
+
+def _equip_visibly_covered(term, visible):
+    """True when an English or CJK equipment term appears visibly in drawn labels/params,
+    or (for English terms) via an unambiguous Chinese instrument translation (never pure alias)."""
+    if re.search(r"[a-z]", term):
+        if _term_match(term, visible, plural=True):
+            return True
+        zh_opts = _EN_EQUIP_ZH.get(term)
+        if zh_opts and any(z in visible for z in zh_opts):
+            return True
+        return False
+    return term in visible
+
 
 def names_in(text):
-    """Standards, trade names, model codes and mid-sentence instrument brands in a source sentence."""
+    """Standards, trade names, model codes and mid-sentence instrument brands in a source sentence.
+    When a MODEL_CODE (e.g. UV-1900i) sits right beside an equipment head noun (e.g. spectrophotometer),
+    preserves the companion head noun ('UV-1900i spectrophotometer') rather than dropping it."""
     found = [m.group(0) for m in STANDARD.finditer(text)]
     for match in TRADE_NAME.finditer(text):
         words, number = match.group(1), match.group(2)
@@ -4579,14 +4823,36 @@ def names_in(text):
             continue
         found.append(match.group(0))
     for match in MODEL_CODE.finditer(text):
-        if not any(match.group(0) in f for f in found):
-            found.append(match.group(0))
+        code = match.group(0)
+        cand = code
+        tail = _EQUIP_TAIL_RE.match(text[match.end():])
+        if tail:
+            mod = tail.group(1)
+            if not mod or (mod.lower() not in NOT_A_NAME and mod.lower() not in STOPWORDS):
+                cand = code + tail.group(0)
+        if any(cand.lower() in f.lower() for f in found):
+            continue
+        found = [f for f in found if not (f.lower() in cand.lower() and len(cand) > len(f))]
+        found.append(cand)
     for match in BRAND_EQUIP.finditer(text):
         brand = match.group(1)
         if brand.lower() in NOT_A_NAME or brand.lower() in BRAND_STOP:
             continue
+        full_m = match.group(0)
+        low_m = full_m.lower()
+        if any(low_m in f.lower() for f in found):
+            continue
+        upgraded = False
+        for i, existing in enumerate(found):
+            low_e = existing.lower()
+            if low_e in low_m and len(full_m) > len(existing):
+                found[i] = full_m
+                upgraded = True
+                break
+        if upgraded:
+            continue
         if not any(brand.lower() in f.lower() for f in found):
-            found.append(match.group(0))
+            found.append(full_m)
     return found
 
 
@@ -4597,7 +4863,7 @@ def not_in_ledger(ledger, units, lexicon, limit=16):
     raw_visible = " ".join(str(r.get(k, "")) for r in drawn_recs for k in ("label", "tag", "v", "text", "k"))
     visible = norm(raw_visible)
     cjk_aliases = norm(" ".join(str(r.get("alias", "")) for r in drawn_recs if has_cjk(str(r.get("label", "")))))
-    used = (visible + " " + cjk_aliases).strip()
+    used_steps = (visible + " " + cjk_aliases).strip()
     used_numbers = numbers_in(raw_visible)
     named_items, equip_items, step_items, qty_dim, qty_pct = [], [], [], [], []
     seen_named, seen_brands, seen_equip, seen_step, seen_qty = set(), set(), set(), set(), set()
@@ -4612,20 +4878,31 @@ def not_in_ledger(ledger, units, lexicon, limit=16):
         text_no_bal = None
         for name in names_in(raw_text):
             key = squeeze(name)
-            first = norm(name.split()[0]) if name.split() else ""
+            toks = name.split()
+            first = norm(toks[0]) if toks else ""
             brand_key = first if (len(first) >= 4 and first not in ("astm", "ieee", "west", "smooth")) else ""
             brand_drawn = bool(brand_key and not re.search(r"\d", name) and
                                re.search(r"(?<![a-z])%s(?![a-z])" % re.escape(brand_key), visible))
-            if key and key not in used_squeezed and key not in seen_named and not brand_drawn and (not brand_key or brand_key not in seen_brands):
+            bilingual_drawn = False
+            if len(toks) >= 2 and has_cjk(visible):
+                head_low = norm(toks[-1])
+                zh_head = _EN_EQUIP_ZH.get(head_low)
+                if zh_head and any(z in visible for z in zh_head):
+                    prefix_sq = squeeze(" ".join(toks[:-1]))
+                    model_hit = next((squeeze(m.group(0)) for m in MODEL_CODE.finditer(name)), "")
+                    if (prefix_sq and prefix_sq in used_squeezed) or (model_hit and model_hit in used_squeezed):
+                        bilingual_drawn = True
+            if (key and key not in used_squeezed and key not in seen_named and not brand_drawn
+                    and not bilingual_drawn and (not brand_key or brand_key not in seen_brands)):
                 seen_named.add(key)
                 if brand_key:
                     seen_brands.add(brand_key)
                 named_items.append("%s in %s" % (name, unit["id"]))
         for raw_term, term in equip_specs:
-            if not term or term in seen_equip or term in used:
+            if not term or term in seen_equip or _equip_visibly_covered(term, visible):
                 continue
             if raw_term.isupper() and re.match(r"^[A-Z]{2,4}$", raw_term):
-                hit = bool(re.search(r"(?<![A-Za-z])%s(?:s)?(?![A-Za-z])" % re.escape(raw_term), raw_text))
+                hit = bool(re.search(r"(?<![A-Za-z])%s(?:s)?(?![A-Za-z0-9])" % re.escape(raw_term), raw_text))
             elif re.search(r"[a-z]", term):
                 hay = text
                 if term == "balance":
@@ -4633,7 +4910,7 @@ def not_in_ledger(ledger, units, lexicon, limit=16):
                         text_no_bal = BALANCE_EXCLUDE.sub(" ", text)
                     hay = text_no_bal
                 left = r"(?<![a-z])" if "a" <= term[0] <= "z" else ""
-                right = r"(?:e?s)?(?![a-z])" if "a" <= term[-1] <= "z" else ""
+                right = u"(?:e?s)?(?![a-z0-9\u03b1-\u03c9])" if "a" <= term[-1] <= "z" else ""
                 hit = bool(re.search(left + re.escape(term) + right, hay))
             else:
                 hit = bool(re.search(re.escape(term), text))
@@ -4641,7 +4918,7 @@ def not_in_ledger(ledger, units, lexicon, limit=16):
                 seen_equip.add(term)
                 equip_items.append((term, "%s in %s" % (term, unit["id"])))
         for term in step_terms:
-            if term and term not in seen_equip and term not in seen_step and term not in used and len(step_items) < limit:
+            if term and term not in seen_equip and term not in seen_step and term not in used_steps and len(step_items) < limit:
                 pat = r"(?<![a-z])%s(?![a-z])" % re.escape(term) if re.search(r"[a-z]", term) else re.escape(term)
                 if re.search(pat, text):
                     seen_step.add(term)
@@ -4657,17 +4934,18 @@ def not_in_ledger(ledger, units, lexicon, limit=16):
                 else:
                     qty_dim.append(entry)
     qty_items = qty_dim + qty_pct
-    # Drop generic equipment substrings already covered by a specific named item or longer equipment term (D47)
-    named_blob = norm(" ".join(named_items))
+    # Drop generic equipment substrings already covered by a surfaced named item or longer equipment term (D47)
+    named_cap = min(6, limit)
+    named_blob = norm(" ".join(named_items[:named_cap]))
     all_eq_terms = [t for t, _ in equip_items]
     filtered_equip = [s for t, s in equip_items
                       if t not in named_blob and not any(t != o and t in o for o in all_eq_terms)]
     # Surface named standards/models/brands, concrete equipment, and dimensional quantities FIRST (D41/D46/D47/D54)
-    out = named_items[:min(6, limit)]
+    out = named_items[:named_cap]
     out += filtered_equip[:max(0, min(6, limit - len(out)))]
     out += qty_items[:max(0, min(4, limit - len(out)))]
     if len(out) < limit:
-        for pool in (named_items[6:], filtered_equip[6:], qty_items[4:], step_items):
+        for pool in (named_items[named_cap:], filtered_equip[6:], qty_items[4:], step_items):
             for item in pool:
                 if item not in out and len(out) < limit:
                     out.append(item)

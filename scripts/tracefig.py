@@ -34,14 +34,14 @@ try:
 except ImportError:
     tf_chart = None
 
-SKILL_VERSION = "0.1.2"
+SKILL_VERSION = "0.1.3"
 MAX_LINES = 60
 MAX_CHARS = 7800
 COMMAND_SECONDS = float(os.environ.get("TRACEFIG_COMMAND_SECONDS") or 40.0)
 ANSWER_AFTER = 540
 REQUEST_LIMIT = 64         # model requests the platform allows for one case
-ANSWER_REQUESTS = 36       # estimated requests from which a complete build says "answer now"
-STOP_REQUESTS = 44         # estimated requests from which every build says to stop and answer
+ANSWER_REQUESTS = 46       # estimated requests from which a complete build says "answer now" (72% of cap)
+STOP_REQUESTS = 54         # estimated requests from which every build says to stop and answer (84% of cap)
 
 CHECKLISTS = {
     "apparatus": "parts and their counts; interfaces (inlet, outlet, ports); what connects to what; flow direction; "
@@ -233,16 +233,70 @@ def spec_digest(paths):
     return digest.hexdigest()[:16]
 
 
+def _spec_file_signature(full_path):
+    """Return (sha16, mtime_ns) for one spec file, or (None, None) if unreadable."""
+    try:
+        st = os.stat(full_path)
+        with open(full_path, "rb") as handle:
+            sha = hashlib.sha256(handle.read()).hexdigest()[:16]
+        mtime_ns = getattr(st, "st_mtime_ns", int(st.st_mtime * 1000000000))
+        return sha, mtime_ns
+    except OSError:
+        return None, None
+
+
+def spec_write_revisions(paths, state):
+    """Count distinct write revisions across spec files (tracks both new files and in-place overwrites)."""
+    names = spec_names(paths)
+    if not isinstance(state, dict):
+        return len(names)
+    revs = state.get("spec_revisions")
+    if not isinstance(revs, dict):
+        revs = {}
+        state["spec_revisions"] = revs
+    for name in names:
+        sha, mtime_ns = _spec_file_signature(os.path.join(paths.spec, name))
+        if sha is None:
+            continue
+        prev = revs.get(name)
+        if not isinstance(prev, dict):
+            revs[name] = {"sha": sha, "mtime_ns": mtime_ns, "writes": 1}
+        elif prev.get("sha") != sha or prev.get("mtime_ns") != mtime_ns:
+            revs[name] = {
+                "sha": sha,
+                "mtime_ns": mtime_ns,
+                "writes": int(prev.get("writes", 1)) + 1,
+            }
+    total_writes = sum(int(v.get("writes", 1)) for v in revs.values() if isinstance(v, dict))
+    return max(total_writes, len(names))
+
+
+def _sync_spec_revisions_after_undo(paths, state):
+    """Refresh stored sha/mtime_ns after cmd_undo restores files so undo does not double-count writes."""
+    if not isinstance(state, dict):
+        return
+    revs = state.get("spec_revisions")
+    if not isinstance(revs, dict):
+        revs = {}
+        state["spec_revisions"] = revs
+    for name in spec_names(paths):
+        sha, mtime_ns = _spec_file_signature(os.path.join(paths.spec, name))
+        if sha is None:
+            continue
+        prev = revs.get(name)
+        writes = int(prev.get("writes", 1)) if isinstance(prev, dict) else 1
+        revs[name] = {"sha": sha, "mtime_ns": mtime_ns, "writes": writes}
+
+
 def count_call(paths, started):
-    """Count this command as one model request, unless it began within 2 s of the end of the previous command: that
-    is what several commands in one shell line look like."""
+    """Count every distinct CLI invocation as one model request and snapshot spec write revisions."""
     state = tf_core.load_state(paths)
     if not state:
         return
-    if started - state.get("last_call_end", 0) > 2.0:
-        state["calls"] = state.get("calls", 0) + 1
-        requests_used(paths, state)
-        tf_core.save_state(paths, state)
+    state["calls"] = state.get("calls", 0) + 1
+    state["last_call_start"] = started
+    requests_used(paths, state)
+    tf_core.save_state(paths, state)
 
 
 def end_call(paths):
@@ -253,15 +307,38 @@ def end_call(paths):
 
 
 def requests_used(paths, state):
-    """Monotonic estimate of the model requests spent so far, from what a script can see: the commands it was run with,
-    one write per spec file, one look at the picture per earlier build, and two for loading the Skill and reading the
-    task. Clamped by max_requests_seen in state so undo removing extra spec files never lowers the estimate."""
-    raw = state.get("calls", 0) + len(spec_names(paths)) + max(0, state.get("builds", 0) - 1) + 2
+    """Monotonic estimate of the model requests spent so far: distinct CLI invocations, distinct spec file write
+    revisions (including overwrites), review turns after earlier builds, failed early-exit svgop attempts, and two
+    for loading the Skill and reading the task. Clamped by max_requests_seen so undo never lowers the estimate."""
+    writes = spec_write_revisions(paths, state)
+    failed_svgop = int(state.get("failed_svgop_builds", 0) or 0) if isinstance(state, dict) else 0
+    raw = state.get("calls", 0) + writes + max(0, state.get("builds", 0) - 1) + failed_svgop + 2
     prev = state.get("max_requests_seen") or 0
     est = max(raw, prev)
     if isinstance(state, dict) and est > prev:
         state["max_requests_seen"] = est
     return est
+
+
+def _record_failed_svgop_build(paths, state, ledger):
+    """Record a failed early-exit svgop build without incrementing complete_builds or published builds."""
+    fail_n = int(state.get("failed_svgop_builds", 0) or 0) + 1
+    state["failed_svgop_builds"] = fail_n
+    state.setdefault("build_history", []).append({
+        "build": state.get("builds", 0),
+        "attempt": state.get("builds", 0) + fail_n,
+        "seconds_since_start": tf_core.elapsed(state),
+        "status": "svgop_failed",
+        "failed_checks": [],
+        "review_flags": len([f for f in ledger.findings if f["level"] == "WARN" and not f.get("hint")]),
+        "conflicts": len(tf_core.conflicts_open(ledger)),
+        "errors": len([f for f in ledger.findings if f["level"] == "ERROR"]),
+        "records": len(ledger.records),
+        "generation": state.get("generation"),
+    })
+    est_now = requests_used(paths, state)
+    tf_core.save_state(paths, state)
+    return fail_n, est_now
 
 
 def undo_target(paths, state, number=None):
@@ -294,10 +371,10 @@ def figure_kinds(units):
 
 # ----------------------------------------------------------------------------------------------- start
 
-def _summarize_data_files(input_dir, max_files=4):
-    """Build a concise 1-line summary of .csv/.tsv/.xlsx data files in input_dir, or None if none exist."""
+def _list_data_files(input_dir):
+    """Return sorted [(rel_posix, ext_lower, full_path), ...] of .csv/.tsv/.xlsx files under input_dir."""
     if not input_dir or not os.path.isdir(input_dir):
-        return None
+        return []
     found = []
     visited = set()
     for root, dirs, files in os.walk(input_dir, followlinks=True):
@@ -319,26 +396,80 @@ def _summarize_data_files(input_dir, max_files=4):
                 full = os.path.join(root, fname)
                 rel = os.path.relpath(full, input_dir).replace("\\", "/")
                 found.append((rel, ext, full))
+    return found
+
+
+def _read_data_text_sample(full, max_bytes=2 * 1024 * 1024):
+    """Decode delimited text via tf_core.read_text (capped to max_bytes for very large files)."""
+    fsize = os.path.getsize(full)
+    if fsize <= max_bytes:
+        return tf_core.read_text(full), False
+    with open(full, "rb") as handle:
+        raw = handle.read(max_bytes)
+    if raw[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        if len(raw) % 2 == 1:
+            raw = raw[:-1]
+        text = raw.decode("utf-16", "replace")
+    else:
+        text = None
+        for enc in ("utf-8-sig", "gb18030"):
+            for trim in (0, 1, 2, 3):
+                chunk = raw[:-trim] if trim else raw
+                try:
+                    text = chunk.decode(enc)
+                    break
+                except UnicodeError:
+                    continue
+            if text is not None:
+                break
+        if text is None:
+            text = raw.decode("latin-1", "replace")
+    nl = text.rfind("\n")
+    if nl > 0:
+        text = text[:nl]
+    return text, True
+
+
+def _sniff_delimiter(text, ext):
+    """Sniff CSV/TSV delimiter among comma, semicolon, and tab."""
+    sample_lines = [ln for ln in text.splitlines()[:20] if ln.strip()]
+    sample = "\n".join(sample_lines)[:8192]
+    default = "\t" if ext == ".tsv" else ","
+    if not sample:
+        return default
+    if ext == ".tsv" and "\t" in sample:
+        return "\t"
+    try:
+        dialect = csv.Sniffer().sniff(sample, delimiters=",;\t")
+        if dialect.delimiter in (",", ";", "\t"):
+            return dialect.delimiter
+    except csv.Error:
+        pass
+    best_delim, best_score = default, (0, 0)
+    for cand in (",", ";", "\t"):
+        counts = [ln.count(cand) for ln in sample_lines[:10]]
+        nz = [c for c in counts if c > 0]
+        if not nz:
+            continue
+        consistent = sum(1 for c in counts if c == nz[0])
+        score = (consistent, sum(nz))
+        if score > best_score:
+            best_delim, best_score = cand, score
+    return best_delim
+
+
+def _summarize_data_files(input_dir, max_files=4, found=None):
+    """Build a concise 1-line summary of .csv/.tsv/.xlsx data files in input_dir, or None if none exist."""
+    if found is None:
+        found = _list_data_files(input_dir)
     if not found:
         return None
     parts = []
     for rel, ext, full in found[:max_files]:
         if ext in (".csv", ".tsv"):
             try:
-                fsize = os.path.getsize(full)
-                truncated = fsize > 2 * 1024 * 1024
-                with open(full, "rb") as handle:
-                    raw = handle.read(2 * 1024 * 1024)
-                text = None
-                for enc in ("utf-8-sig", "gb18030", "latin-1"):
-                    try:
-                        text = raw.decode(enc)
-                        break
-                    except UnicodeError:
-                        continue
-                if text is None:
-                    text = raw.decode("utf-8", "replace")
-                delim = "\t" if ext == ".tsv" else ","
+                text, truncated = _read_data_text_sample(full)
+                delim = _sniff_delimiter(text, ext)
                 rows = [r for r in csv.reader(io.StringIO(text), delimiter=delim) if any(c.strip() for c in r)]
                 data_rows = max(0, len(rows) - 1) if len(rows) >= 2 else len(rows)
                 cols = max((len(r) for r in rows[:50]), default=0)
@@ -371,6 +502,121 @@ def _summarize_data_files(input_dir, max_files=4):
                 parts.append("%s (unreadable xlsx)" % rel)
     extra = (" +%d more" % (len(found) - max_files)) if len(found) > max_files else ""
     return "DATA: %s%s — plot with fig kind:\"chart\" or adopt --data FILE" % (", ".join(parts), extra)
+
+
+_EDIT_SVG_RE = re.compile(
+    r"\b(?:edit|edits|editing|modify|modified|modifying|update|updates|updated|updating|"
+    r"revise|revision|patch|fix|correct|adjust|change|rename|recolor|replace|swap|"
+    r"reverse|delete|remove|relocate|shift|move|rewire|translate|adapt|"
+    r"existing\s+svg|starting\s+svg|provided\s+svg|supplied\s+svg)\b",
+    re.IGNORECASE,
+)
+_EDIT_SVG_CJK = (
+    u"\u4fee\u6539", u"\u7f16\u8f91", u"\u66f4\u65b0", u"\u4fee\u6b63", u"\u4fee\u8ba2",
+    u"\u66ff\u6362", u"\u8c03\u6574", u"\u5220\u53bb", u"\u5220\u9664", u"\u6539\u4e3a",
+    u"\u539f\u56fe", u"\u73b0\u6709", u"\u6539\u52a8", u"\u53cd\u8f6c", u"\u91cd\u547d\u540d",
+)
+_NEW_FROM_SCRATCH_RE = re.compile(
+    r"\b(?:from\s+scratch|brand[- ]new|do\s+not\s+edit|reference\s+only|style\s+reference)\b",
+    re.IGNORECASE,
+)
+_NEW_FROM_SCRATCH_CJK = (u"\u4ece\u96f6", u"\u91cd\u65b0\u7ed8\u5236", u"\u4ec5\u4f5c\u53c2\u8003", u"\u4ec5\u53c2\u8003")
+_CHART_REQ_RE = re.compile(
+    r"\b(?:chart|charts|plot|plots|plotting|bar\s+(?:chart|plot|graph)|grouped\s+bar|stacked\s+bar|"
+    r"line\s+(?:chart|plot|graph)|scatter(?:\s+plot)?|histogram|box\s*plot|violin\s*plot|heatmap|"
+    r"timecourse|time[- ]course|kinetics|calibration\s+curve|dose[- ]response|error\s+bars?|"
+    r"quantitative\s+(?:chart|plot|figure|graph))\b",
+    re.IGNORECASE,
+)
+_CHART_REQ_CJK = (
+    u"\u56fe\u8868", u"\u67f1\u72b6\u56fe", u"\u6298\u7ebf\u56fe", u"\u6563\u70b9\u56fe",
+    u"\u66f2\u7ebf\u56fe", u"\u7edf\u8ba1\u56fe", u"\u8bef\u5dee\u68d2", u"\u5b9a\u91cf\u56fe",
+    u"\u65f6\u7a0b\u66f2\u7ebf", u"\u52a8\u529b\u5b66\u66f2\u7ebf", u"\u6807\u51c6\u66f2\u7ebf",
+    u"\u70ed\u56fe", u"\u7bb1\u7ebf\u56fe",
+)
+_DIAGRAM_REQ_RE = re.compile(
+    r"\b(?:apparatus|schematic|diagram|p&id|flowchart|process\s+flow|material\s+flow|"
+    r"technical\s+route|roadmap|workflow|swimlane|mechanism|pathway|setup|set-up|"
+    r"reactor\s+train|block\s+diagram|architecture)\b",
+    re.IGNORECASE,
+)
+_DIAGRAM_REQ_CJK = (
+    u"\u88c5\u7f6e\u56fe", u"\u88c5\u7f6e\u793a\u610f\u56fe", u"\u793a\u610f\u56fe",
+    u"\u5de5\u827a\u6d41\u7a0b", u"\u6d41\u7a0b\u56fe", u"\u7269\u6599\u6d41\u5411",
+    u"\u6280\u672f\u8def\u7ebf", u"\u8def\u7ebf\u56fe", u"\u673a\u5236\u56fe",
+    u"\u673a\u7406\u56fe", u"\u901a\u8def\u56fe", u"\u6cf3\u9053\u56fe", u"\u6846\u67b6\u56fe",
+)
+_DRAW_CO_DESIGN_RE = re.compile(
+    r"\b(?:cutaway|cross[- ]section(?:al)?|3d|isometric|microscop(?:y|ic)|tem\s+style|sem\s+style|"
+    r"fluorescence\s+image|organic\s+(?:shape|illustration|morphology)|anatomical|histolog(?:y|ical)|"
+    r"photorealistic|exploded\s+view|perspective\s+view|crystal\s+lattice|cellular\s+ultrastructure|"
+    r"freehand\s+illustration)\b",
+    re.IGNORECASE,
+)
+_DRAW_CO_DESIGN_CJK = (
+    u"\u5256\u9762\u56fe", u"\u5256\u89c6\u56fe", u"\u622a\u9762\u56fe", u"\u4e09\u7ef4",
+    u"\u7acb\u4f53\u56fe", u"\u7b49\u8f74\u6d4b", u"\u663e\u5fae", u"\u7535\u955c",
+    u"\u6709\u673a\u5f62\u6001", u"\u89e3\u5256", u"\u7206\u70b8\u56fe", u"\u900f\u89c6\u56fe",
+    u"\u7ec6\u80de\u8d85\u5fae", u"\u624b\u7ed8\u98ce", u"\u7ed3\u6784\u63d2\u753b",
+)
+
+
+def _suggest_mode(info, wo_task, data_files):
+    """Choose the MODE: routing line from supplied inputs and workorder/task intent."""
+    text = wo_task or ""
+    sup_svg = info.get("supplied_svg") or []
+    sup_raster = info.get("supplied_raster") or []
+    data_names = [rel for rel, _, _ in (data_files or [])]
+
+    wants_edit = bool(_EDIT_SVG_RE.search(text) or any(t in text for t in _EDIT_SVG_CJK))
+    wants_new_only = bool(_NEW_FROM_SCRATCH_RE.search(text) or any(t in text for t in _NEW_FROM_SCRATCH_CJK))
+    wants_chart = bool(_CHART_REQ_RE.search(text) or any(t in text for t in _CHART_REQ_CJK))
+    wants_diagram = bool(_DIAGRAM_REQ_RE.search(text) or any(t in text for t in _DIAGRAM_REQ_CJK))
+    wants_draw = bool(_DRAW_CO_DESIGN_RE.search(text) or any(t in text for t in _DRAW_CO_DESIGN_CJK))
+
+    raster_note = (
+        "; raster figures supplied (%s; view as evidence, cite as art: units)" % ", ".join(sup_raster[:3])
+        if sup_raster else ""
+    )
+    draw_note = (
+        "; optional draw/adopt co-design: custom layered SVG with live <text> and ledger ids -> adopt NAME.svg "
+        "fits organic/cutaway/3D cross-section/microscopy illustrations best"
+        if wants_draw else ""
+    )
+
+    if sup_svg and (wants_edit or (not wants_new_only and not (data_names and wants_chart))):
+        svg_list = ", ".join(sup_svg[:3])
+        if data_names and wants_chart:
+            return ("edit-svg + chart: starting SVG supplied (%s — edit with svgop; do not redraw) and source data "
+                    "supplied (%s — plot via fig kind:\"chart\" or adopt --data FILE)%s" % (
+                        svg_list, ", ".join(data_names[:2]), draw_note))
+        return "edit-svg: a starting SVG is supplied (%s). Edit it with svgop records; do not redraw it%s" % (
+            svg_list, draw_note)
+
+    ref_svg_note = (
+        "; reference SVG supplied (%s — use edit-svg with svgop only if modifying it directly)" % ", ".join(sup_svg[:2])
+        if sup_svg else ""
+    )
+    if data_names and wants_chart:
+        dlist = ", ".join(data_names[:3])
+        if wants_diagram:
+            return ("chart + generate: source data found (%s) and both chart + diagram requested — use "
+                    "fig kind:\"chart\" (or matplotlib -> adopt --data FILE) for quantitative plots, and ledger "
+                    "records -> build for structured diagrams%s%s%s" % (dlist, raster_note, ref_svg_note, draw_note))
+        return ("chart: source data found (%s) — plot with fig kind:\"chart\" + data:\"FILE\" "
+                "(or matplotlib svg.fonttype='none' -> adopt --data FILE)%s%s%s" % (
+                    dlist, raster_note, ref_svg_note, draw_note))
+
+    if sup_raster:
+        return "generate (raster figures are supplied: %s; view them as evidence, cite them as art: units)%s%s" % (
+            ", ".join(sup_raster[:3]), ref_svg_note, draw_note)
+    if wants_draw:
+        return ("generate (or draw/adopt co-design: write custom layered SVG with live <text> and ledger ids into "
+                "draw/NAME.svg and run adopt NAME.svg where organic/cutaway/3D cross-section/microscopy geometry "
+                "fits best)%s" % ref_svg_note)
+    if sup_svg:
+        return "generate: write records into a new spec file, then build%s" % ref_svg_note
+    return "generate: write records into a new spec file, then build"
 
 
 def _format_env_provenance(env_info):
@@ -437,10 +683,11 @@ def cmd_start(paths, argv):
     state = {"version": SKILL_VERSION, "started_at": previous.get("started_at") or time.time(), "builds": previous.get("builds", 0),
              "generation": previous.get("generation", 0), "invocations": previous.get("invocations", 0) + 1,
              "published": previous.get("published", {}), "build_history": previous.get("build_history", []),
-             "calls": previous.get("calls", 0) or 1, "snapshots": previous.get("snapshots", {}),
+             "calls": previous.get("calls", 0) + 1, "snapshots": previous.get("snapshots", {}),
              "interpreter": choose_interpreter()}
     for carry in ("draft_baseline", "baseline", "baseline_complete", "undo_records",
-                  "before_after_files", "before_svg", "max_requests_seen"):
+                  "before_after_files", "before_svg", "max_requests_seen",
+                  "spec_revisions", "failed_svgop_builds"):
         if carry in previous:
             state[carry] = previous[carry]
     state["tools"] = tf_out.probe_tools()
@@ -566,7 +813,8 @@ def cmd_start(paths, argv):
         "yes" if has_cjk else "no",
         " (%s)" % ", ".join(cjk_fonts[:3]) if cjk_fonts else "",
         fonts.get("count") if fonts.get("listed") else "not listed"))
-    data_line = _summarize_data_files(paths.input)
+    data_files = _list_data_files(paths.input)
+    data_line = _summarize_data_files(paths.input, found=data_files)
     if data_line:
         lines.append(data_line)
     probe_env = getattr(tf_out, "probe_env_provenance", None)
@@ -577,14 +825,9 @@ def cmd_start(paths, argv):
                 lines.append("ENV: " + env_text)
         except Exception:
             pass
-    if info["supplied_svg"]:
-        mode = "edit-svg: a starting SVG is supplied (%s). Edit it with svgop records; do not redraw it" % ", ".join(info["supplied_svg"][:3])
-    elif info["supplied_raster"]:
-        mode = "generate (raster figures are supplied: %s; view them as evidence, cite them as art: units)" % ", ".join(info["supplied_raster"][:3])
-    else:
-        mode = "generate: write records into a new spec file, then build"
+    mode = _suggest_mode(info, wo_task, data_files)
     lines.append("MODE: " + mode)
-    lines.append("SPEC FOLDER: %s (one NEW file per response, at most 12 records)" % paths.spec.replace("\\", "/"))
+    lines.append("SPEC FOLDER: %s (one NEW file per response, at most 25 records)" % paths.spec.replace("\\", "/"))
     if len(evidence) > 1:
         end_idx = min(len(evidence), 8) - 1
         show_arg = "%s..%s" % (evidence[0]["id"], evidence[end_idx]["id"])
@@ -1772,15 +2015,20 @@ def deliver(paths, state, units, ledger, items, started, stage, note="", made_by
                 tf_core.write_json(target, value)
             published[name] = {"bytes": os.path.getsize(target), "sha256": tf_out.sha256(target)}
     cm_inline = result.get("content_map")
-    if ("content_map.json" not in side_files and isinstance(cm_inline, dict)
-            and (len(json.dumps(result, ensure_ascii=False)) > 38000 or "elements_note" in cm_inline)):
-        full_els = tf_out.all_element_rows(ledger, units, items)
-        full_cm = dict(cm_inline)
-        full_cm["elements"] = full_els
-        full_cm.pop("elements_note", None)
-        cm_path = os.path.join(paths.out, "content_map.json")
-        tf_core.write_json(cm_path, full_cm)
-        published["content_map.json"] = {"bytes": os.path.getsize(cm_path), "sha256": tf_out.sha256(cm_path)}
+    if "content_map.json" not in side_files and isinstance(cm_inline, dict):
+        full_sr, full_cp = _build_full_stream_and_ports(ledger, units, items)
+        inline_sr = cm_inline.get("stream_register") if isinstance(cm_inline.get("stream_register"), list) else []
+        inline_cp = cm_inline.get("connection_ports") if isinstance(cm_inline.get("connection_ports"), list) else []
+        if (len(json.dumps(result, ensure_ascii=False)) > 38000
+                or "elements_note" in cm_inline
+                or "stream_register_note" in cm_inline
+                or "connection_ports_note" in cm_inline
+                or len(full_sr) > len(inline_sr)
+                or len(full_cp) > len(inline_cp)):
+            full_cm = _build_uncapped_content_map(cm_inline, ledger, units, items, full_sr, full_cp)
+            cm_path = os.path.join(paths.out, "content_map.json")
+            tf_core.write_json(cm_path, full_cm)
+            published["content_map.json"] = {"bytes": os.path.getsize(cm_path), "sha256": tf_out.sha256(cm_path)}
     failed = [g["id"] for g in gates if g["result"] == "fail"]
     history = state.setdefault("build_history", [])
     before = history[-1] if history else None
@@ -1820,6 +2068,152 @@ def deliver(paths, state, units, ledger, items, started, stage, note="", made_by
     return result, gates, status, unknown, items
 
 
+def _build_full_stream_and_ports(ledger, units, figures):
+    """Build uncapped stream_register and connection_ports matching tf_out.build_result."""
+    drawn = [r for r in ledger.records if r["t"] in ("group", "node", "edge", "param", "note", "dim", "rel") and not r.get("_skip")]
+    nodes = [r for r in drawn if r["t"] == "node"]
+    edges = [r for r in drawn if r["t"] == "edge"]
+    rels = [r for r in drawn if r["t"] == "rel"]
+    figs = ledger.figs()
+    first_fig = figs[0]["id"] if figs else None
+    eff_fig_fn = getattr(tf_out, "_effective_fig_of", None)
+    clip_fn = getattr(tf_out, "_clip_text", None)
+
+    def _eff_fig(rec):
+        if callable(eff_fig_fn):
+            return eff_fig_fn(ledger, rec, first_fig)
+        return rec.get("fig") or first_fig
+
+    def _clip(text, limit):
+        if callable(clip_fn):
+            return clip_fn(text, limit)
+        s = str(text or "")
+        return s if len(s) <= limit else s[:max(0, limit - 3)] + "..."
+
+    def _lbl(rid):
+        return (ledger.get(rid) or {}).get("label", rid)
+
+    drawn_ports = {}
+    for figure in (figures or ()):
+        dp = figure.get("drawn_ports")
+        if isinstance(dp, dict):
+            drawn_ports.update(dp)
+
+    def _fmt_port(edge, field, side_key):
+        named = edge.get(field)
+        side = (drawn_ports.get(edge["id"]) or {}).get(side_key)
+        if named and side and str(named) != str(side):
+            return "%s (%s)" % (named, side)
+        return named or side or "auto"
+
+    full_stream_register = []
+    for e in edges:
+        dp = drawn_ports.get(e["id"]) or {}
+        e_cited = tf_core.cited_units(e, units)
+        a_rec = ledger.get(e.get("a")) or {}
+        b_rec = ledger.get(e.get("b")) or {}
+        sr = {
+            "id": e["id"],
+            "figure": _eff_fig(e),
+            "from": e.get("a"), "from_label": _lbl(e.get("a")),
+            "to": e.get("b"), "to_label": _lbl(e.get("b")),
+            "kind": e.get("kind", "sequence"),
+            "label": e.get("label") or None,
+            "tier": e.get("_tier", "stated"),
+            "ports": "%s -> %s" % (_fmt_port(e, "a_port", "from_side"), _fmt_port(e, "b_port", "to_side")),
+            "source_id": [u["id"] for u in e_cited],
+            "evidence": _clip(" / ".join(u["text"] for u in e_cited), 160) if e_cited else None,
+            "step_from": a_rec.get("n"),
+            "step_to": b_rec.get("n"),
+        }
+        if e.get("cond") not in (None, ""):
+            sr["cond"] = str(e["cond"])
+        if dp.get("from_xy") and dp.get("to_xy"):
+            sr["from_xy"] = dp["from_xy"]
+            sr["to_xy"] = dp["to_xy"]
+        full_stream_register.append(sr)
+
+    sym_fn = getattr(tf_core, "symbol_of", None)
+    full_connection_ports = []
+    for n in nodes:
+        nid = n["id"]
+        in_e = [e for e in edges if e.get("b") == nid]
+        out_e = [e for e in edges if e.get("a") == nid]
+        rcnt = len([r for r in rels if r.get("a") == nid or r.get("b") == nid])
+        if not in_e and not out_e and not rcnt:
+            continue
+        sym_val = n.get("sym")
+        if not sym_val and callable(sym_fn):
+            try:
+                nf_rec = ledger.get(_eff_fig(n)) or {}
+                sym_val = sym_fn(n, nf_rec.get("kind") == "apparatus")
+            except Exception:
+                sym_val = None
+        full_connection_ports.append({
+            "node": nid,
+            "label": n.get("label"),
+            "symbol": sym_val or None,
+            "rel_count": rcnt,
+            "in_ports": sorted(set(_fmt_port(e, "b_port", "to_side") for e in in_e)),
+            "out_ports": sorted(set(_fmt_port(e, "a_port", "from_side") for e in out_e)),
+        })
+    return full_stream_register, full_connection_ports
+
+
+def _build_uncapped_content_map(cm_inline, ledger, units, items, full_sr, full_cp):
+    """Expand inline capped content_map arrays (elements, stream_register, connection_ports, outline) for side file."""
+    full_cm = dict(cm_inline)
+    full_cm["elements"] = tf_out.all_element_rows(ledger, units, items)
+    full_cm.pop("elements_note", None)
+    if full_sr:
+        full_cm["stream_register"] = full_sr
+    full_cm.pop("stream_register_note", None)
+    if full_cp:
+        full_cm["connection_ports"] = full_cp
+    full_cm.pop("connection_ports_note", None)
+    drawn = [r for r in ledger.records if r["t"] in ("group", "node", "edge", "param") and not r.get("_skip")]
+    nodes = [r for r in drawn if r["t"] == "node"]
+    edges = [r for r in drawn if r["t"] == "edge"]
+    groups = [r for r in drawn if r["t"] == "group"]
+    params = [r for r in drawn if r["t"] == "param" and not r.get("_value_withheld")]
+    outline = full_cm.get("outline")
+    if isinstance(outline, dict) and nodes and (
+            len(nodes) > 80 or len(edges) > 100 or len(groups) > 30 or len(params) > 80):
+        edge_lbl_fn = getattr(tf_out, "_edge_expected_label", None)
+
+        def _lbl(rid):
+            return (ledger.get(rid) or {}).get("label", rid)
+
+        def _elbl(e):
+            if callable(edge_lbl_fn):
+                return edge_lbl_fn(e)
+            return e.get("label") or ""
+
+        full_outline = dict(outline)
+        full_outline["entities"] = [
+            "%s%s" % (n.get("label"), " [step %s]" % n["n"] if n.get("n") not in (None, "") else "")
+            for n in nodes
+        ]
+        full_outline["relations"] = [
+            "%s -> %s (%s)%s" % (
+                _lbl(e.get("a")), _lbl(e.get("b")), e.get("kind", "sequence"),
+                (": " + _elbl(e)) if _elbl(e) else ""
+            ) for e in edges
+        ]
+        full_outline["groups"] = [
+            {"label": g.get("label"), "members": [n.get("label") for n in nodes if n.get("group") == g["id"]]}
+            for g in groups
+        ]
+        full_outline["values"] = [
+            ("%s: %s = %s%s" % (
+                _lbl(p.get("of")), p.get("k"), p.get("v"),
+                (" " + str(p["u"])) if p.get("u") not in (None, "") else ""
+            )).rstrip() for p in params
+        ]
+        full_cm["outline"] = full_outline
+    return full_cm
+
+
 def report(paths, state, units, ledger, result, gates, status, unknown, items, title, extra_lines=None):
     prefix = command_prefix(state)
     seconds = tf_core.elapsed(state)
@@ -1842,7 +2236,7 @@ def report(paths, state, units, ledger, result, gates, status, unknown, items, t
     lines.append("%s: status %s (reported as %s), build %d, generation %s, t+%ds/900s, est ~%d/%d requests" % (
         title, status, result.get("status"), state.get("builds", 0), state.get("generation"), seconds, est, REQUEST_LIMIT))
     complete_builds = sum(1 for h in state.get("build_history", []) if h.get("status") == "complete")
-    if status == "complete" and (est >= ANSWER_REQUESTS or seconds > ANSWER_AFTER or complete_builds >= 3 or state.get("builds", 0) >= 6):
+    if status == "complete" and (est >= ANSWER_REQUESTS or seconds > ANSWER_AFTER or complete_builds >= 3 or (state.get("builds", 0) >= 6 and complete_builds >= 2)):
         lines.append("BUDGET: est ~%d/%d requests, t+%ds/900s. Status is complete; answer now and do not rebuild." % (
             est, REQUEST_LIMIT, seconds))
     elif status != "complete" and (est >= STOP_REQUESTS or seconds > ANSWER_AFTER):
@@ -2337,8 +2731,17 @@ def cmd_build(paths, argv, started, note="", title="BUILD", preserve_ba=False):
             if small_pt is None and page_mm:
                 small_pt = tf_out.svg_min_text_pt(path, page_mm)
             c_warnings = [str(w.get("msg") if isinstance(w, dict) else w) for w in (meta.get("warnings") or []) if w]
+            fid_prefix_re = re.compile(r"^(?:chart\s+)?" + re.escape(str(fig["id"])) + r"\s*:\s*", re.IGNORECASE)
             for warn_msg in c_warnings:
-                ledger.find("B25", "WARN", fig["id"], "chart %s: %s" % (fig["id"], warn_msg[:220]))
+                clean_w = warn_msg.strip()
+                while True:
+                    stripped_w = fid_prefix_re.sub("", clean_w, count=1).strip()
+                    if stripped_w == clean_w:
+                        break
+                    clean_w = stripped_w
+                if clean_w.lower().startswith("chart:"):
+                    clean_w = clean_w[6:].strip()
+                ledger.find("B25", "WARN", fig["id"], "chart: %s" % clean_w[:220])
             chart_item = {
                 "fig": fig["id"],
                 "name": name,
@@ -2401,14 +2804,20 @@ def cmd_build(paths, argv, started, note="", title="BUILD", preserve_ba=False):
     items += patched
     built_fresh = bool(items)
     if not built_fresh and has_svgop:
-        emit(["No svgop edit could be applied, and the ledger has no node or chart to draw."] + tf_core.finding_lines(ledger),
+        fail_n, est_now = _record_failed_svgop_build(paths, state, ledger)
+        emit(["No svgop edit could be applied, and the ledger has no node or chart to draw "
+              "(svgop failure #%d, est ~%d/%d requests)." % (fail_n, est_now, REQUEST_LIMIT)]
+             + tf_core.finding_lines(ledger),
              "correct the svgop records named above in a new spec file (show --svg FILE lists the ids and idx:N handles), then: %s build" % prefix)
         return 0
     # Preserve previously adopted hand-drawn sibling figures not replaced by this build (RT-05)
     items += _carry_forward_adopted(paths, state, items, stage)
     if not items:
         if ledger.of_type("svgop"):
-            emit(["No svgop edit could be applied, and the ledger has no node to draw."] + tf_core.finding_lines(ledger),
+            fail_n, est_now = _record_failed_svgop_build(paths, state, ledger)
+            emit(["No svgop edit could be applied, and the ledger has no node to draw "
+                  "(svgop failure #%d, est ~%d/%d requests)." % (fail_n, est_now, REQUEST_LIMIT)]
+                 + tf_core.finding_lines(ledger),
                  "correct the svgop records named above in a new spec file (show --svg FILE lists the ids and texts), then: %s build" % prefix)
             return 0
         emit(["The ledger has no node that can be drawn and no svgop edit could be applied."] + tf_core.finding_lines(ledger),
@@ -2532,6 +2941,7 @@ def cmd_undo(paths, argv, started):
         f for f in (state.get("before_after_files") or [])
         if os.path.isfile(os.path.join(paths.out, f))
     ]
+    _sync_spec_revisions_after_undo(paths, state)
     tf_core.save_state(paths, state)
     note = "Restored %d spec file(s) from complete build %d." % (len(restored), target)
     return cmd_build(paths, [], started, note=note, title="UNDO (build %d)" % target, preserve_ba=True)
