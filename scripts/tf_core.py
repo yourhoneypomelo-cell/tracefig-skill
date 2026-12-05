@@ -11,13 +11,41 @@ import re
 import time
 import unicodedata
 
-VERSION = "0.1.1"
+VERSION = "0.1.2"
 MIN_TEXT_PT = 6.0          # smallest text a delivered figure may show (gating, K3)
 MAX_PAGE_HEIGHT_MM = 297.0
 
 EVIDENCE_KINDS = ("material", "text", "pdf", "data", "art", "workorder")
-EDGE_KINDS = ("material", "energy", "signal", "sequence", "dependency", "recycle", "waste")
-FIG_KINDS = ("apparatus", "process", "flow", "route")
+EDGE_KINDS = ("material", "energy", "signal", "sequence", "dependency", "recycle", "waste",
+              "activate", "inhibit", "catalyze", "bind")
+EDGE_KIND_ALIASES = {
+    "inhibits": "inhibit", "inhibition": "inhibit", "repress": "inhibit", "represses": "inhibit",
+    "repression": "inhibit", "block": "inhibit", "blocks": "inhibit", "suppress": "inhibit",
+    "suppresses": "inhibit",
+    "activates": "activate", "activation": "activate", "promote": "activate", "promotes": "activate",
+    "induce": "activate", "induces": "activate", "upregulate": "activate", "upregulates": "activate",
+    "catalyzes": "catalyze", "catalysis": "catalyze",
+    "binds": "bind", "binding": "bind", "interact": "bind", "interacts": "bind",
+}
+FIG_KINDS = ("apparatus", "process", "flow", "route", "mechanism", "chart")
+FIG_KIND_ALIASES = {
+    "pathway": "mechanism", "biology": "mechanism",
+    "plot": "chart", "graph": "chart",
+}
+
+
+def _norm_edge_kind(val):
+    if val in (None, ""):
+        return val
+    low = str(val).strip().lower()
+    return EDGE_KIND_ALIASES.get(low, low)
+
+
+def _norm_fig_kind(val):
+    if val in (None, ""):
+        return val
+    low = str(val).strip().lower()
+    return FIG_KIND_ALIASES.get(low, low)
 RECORD_TYPES = ("fig", "group", "node", "edge", "param", "rel", "note", "req", "decision",
                 "issue", "svgop", "field", "ack", "drop")
 DEPRECATED_RECORD_HINTS = {
@@ -114,9 +142,18 @@ SUPERSCRIPT = {ord(a): b for a, b in zip(_SUP_CHARS, "0123456789-+")}
 _SUP_AFTER_10 = re.compile(u"(?<!\\d)10([%s]+)" % _SUP_CHARS)
 
 _FORMULA_UPPER_RULES = (
-    (re.compile(r"(?<![A-Za-z])H\s+2\s*SO\s+4(?![0-9A-Za-z])"), "H2SO4"),
-    (re.compile(r"(?<![A-Za-z])H\s*2\s+SO\s*4(?![0-9A-Za-z])"), "H2SO4"),
-    (re.compile(r"(?<![A-Za-z])H\s+2\s*O\s+2(?![0-9A-Za-z])"), "H2O2"),
+    (re.compile(r"(?<![A-Za-z])H(?:\s+2\s*SO\s*4|\s*2\s+SO\s*4|\s*2\s*SO\s+4)(?![0-9A-Za-z])"), "H2SO4"),
+    (re.compile(r"(?<![A-Za-z])H(?:\s+3\s*PO\s*4|\s*3\s+PO\s*4|\s*3\s*PO\s+4)(?![0-9A-Za-z])"), "H3PO4"),
+    (re.compile(r"(?<![A-Za-z])(Na|K|Li)(?:\s+2\s*SO\s*4|\s*2\s+SO\s*4|\s*2\s*SO\s+4)(?![0-9A-Za-z])"), r"\g<1>2SO4"),
+    (re.compile(r"(?<![A-Za-z])(Na|K|Li)(?:\s+2\s*CO\s*3|\s*2\s+CO\s*3|\s*2\s*CO\s+3)(?![0-9A-Za-z])"), r"\g<1>2CO3"),
+    (re.compile(r"(?<![A-Za-z])(Na|K)HCO\s+3(?![0-9A-Za-z])"), r"\g<1>HCO3"),
+    (re.compile(r"(?<![A-Za-z])(Na|K)H(?:\s+2\s*PO\s*4|\s*2\s+PO\s*4|\s*2\s*PO\s+4)(?![0-9A-Za-z])"), r"\g<1>H2PO4"),
+    (re.compile(r"(?<![A-Za-z])(Na|K)(?:\s+2\s*HPO\s*4|\s*2\s+HPO\s*4|\s*2\s*HPO\s+4)(?![0-9A-Za-z])"), r"\g<1>2HPO4"),
+    (re.compile(r"(?<![A-Za-z])BiVO\s+4(?![0-9A-Za-z])"), "BiVO4"),
+    (re.compile(r"(?<![A-Za-z])(Fe|Cu|Zn|Mg|Mn|Ni|Co|Ca|Ba|Al|Cd)SO\s+4(?![0-9A-Za-z])"), r"\g<1>SO4"),
+    (re.compile(r"(?<![A-Za-z])(Fe|Cu|Zn|Mg|Mn|Ni|Co|Ag|Na|K)NO\s+3(?![0-9A-Za-z])"), r"\g<1>NO3"),
+    (re.compile(r"(?<![A-Za-z])(Ca|Mg|Ba|Na|K)CO\s+3(?![0-9A-Za-z])"), r"\g<1>CO3"),
+    (re.compile(r"(?<![A-Za-z])H(?:\s+2\s*O\s*2|\s*2\s+O\s*2|\s*2\s*O\s+2)(?![0-9A-Za-z])"), "H2O2"),
     (re.compile(r"(?<![A-Za-z])H\s+2\s*O(?![0-9A-Za-z])"), "H2O"),
     (re.compile(r"(?<![A-Za-z])H\s+2\s*S(?![0-9A-Za-z])"), "H2S"),
     (re.compile(r"(?<![A-Za-z])C\s+2\s*H\s+([46])(?![0-9A-Za-z])"), r"C2H\1"),
@@ -129,12 +166,20 @@ _FORMULA_UPPER_RULES = (
     (re.compile(r"(?<![A-Za-z])(H|N|O|Cl|Br|F)\s+([23])(?![0-9A-Za-z])"), r"\1\2"),
 )
 _FORMULA_LOWER_RULES = (
-    (re.compile(r"(?<![a-z])h\s+2\s*so\s+4(?![0-9a-z])"), "h2so4"),
-    (re.compile(r"(?<![a-z])h\s*2\s+so\s*4(?![0-9a-z])"), "h2so4"),
-    (re.compile(r"(?<![a-z])h\s+2\s*o\s+2(?![0-9a-z])"), "h2o2"),
+    (re.compile(r"(?<![a-z])h(?:\s+2\s*so\s*4|\s*2\s+so\s*4|\s*2\s*so\s+4)(?![0-9a-z])"), "h2so4"),
+    (re.compile(r"(?<![a-z])h(?:\s+3\s*po\s*4|\s*3\s+po\s*4|\s*3\s*po\s+4)(?![0-9a-z])"), "h3po4"),
+    (re.compile(r"(?<![a-z])(na|k|li)(?:\s+2\s*so\s*4|\s*2\s+so\s*4|\s*2\s*so\s+4)(?![0-9a-z])"), r"\g<1>2so4"),
+    (re.compile(r"(?<![a-z])(na|k|li)(?:\s+2\s*co\s*3|\s*2\s+co\s*3|\s*2\s*co\s+3)(?![0-9a-z])"), r"\g<1>2co3"),
+    (re.compile(r"(?<![a-z])(na|k)hco\s+3(?![0-9a-z])"), r"\g<1>hco3"),
+    (re.compile(r"(?<![a-z])bivo\s+4(?![0-9a-z])"), "bivo4"),
+    (re.compile(r"(?<![a-z])(fe|cu|zn|mg|mn|ni|co|ca|ba|al|cd)so\s+4(?![0-9a-z])"), r"\g<1>so4"),
+    (re.compile(r"(?<![a-z])(fe|cu|zn|mg|mn|ni|co|ag|na|k)no\s+3(?![0-9a-z])"), r"\g<1>no3"),
+    (re.compile(r"(?<![a-z])(ca|mg|ba|na|k)co\s+3(?![0-9a-z])"), r"\g<1>co3"),
+    (re.compile(r"(?<![a-z])h(?:\s+2\s*o\s*2|\s*2\s+o\s*2|\s*2\s*o\s+2)(?![0-9a-z])"), "h2o2"),
     (re.compile(r"(?<![a-z])h\s+2\s*o(?![0-9a-z])"), "h2o"),
     (re.compile(r"(?<![a-z])h\s+2\s*s(?![0-9a-z])"), "h2s"),
     (re.compile(r"(?<![a-z])(co|so|ch|nh|po)\s+([234])(?![0-9a-z])"), r"\1\2"),
+    (re.compile(r"(?<![a-z])no\s+3(?=\s*(?:-|ion|electrolyte|solution|salt|anion))"), "no3"),
     (re.compile(r"(?<![a-z])(h|n|o)\s+2(?![0-9a-z])"), r"\g<1>2"),
 )
 
@@ -200,8 +245,32 @@ NUMBER = re.compile(
 )
 
 
+_PDF_FLAT_SCI_MUL = re.compile(u"(?<=\\d)(\\s*[x\u00d7*]\\s*10)([-\u2212\u2013+])(\\d{1,3})(?![\\d.])", re.IGNORECASE)
+_PDF_FLAT_SCI_UMINUS = re.compile(u"(?<![A-Za-z0-9.])10\u2212(\\d{1,3})(?![\\d.])")
+_PDF_FLAT_SCI_HYPHEN = re.compile(
+    u"(?<![A-Za-z0-9.\\-])10-(\\d)(?![\\d.\\-])(?=\\s*(?:[A-Za-z\u03bc\u00b5%\u00b0\u2103/,;)\\]]|$))"
+)
+
+
 def _translate_sup_pow10(text):
-    return _SUP_AFTER_10.sub(lambda m: "10^" + m.group(1).translate(SUPERSCRIPT), str(text or ""))
+    s = str(text or "")
+    s = _SUP_AFTER_10.sub(lambda m: "10^" + m.group(1).translate(SUPERSCRIPT), s)
+    s = _PDF_FLAT_SCI_MUL.sub(
+        lambda m: m.group(1) + "^" + ("-" if m.group(2) in u"-\u2212\u2013" else "+") + m.group(3), s
+    )
+    s = _PDF_FLAT_SCI_UMINUS.sub(r"10^-\1", s)
+    s = _PDF_FLAT_SCI_HYPHEN.sub(r"10^-\1", s)
+    return s
+
+
+def _split_comma_lists(text):
+    """Split multi-comma integer lists like '10,20,30' into '10 20 30' while keeping thousands like '1,000,000'."""
+    def repl(match):
+        tok = match.group(0)
+        if re.match(r"^\d{1,3}(?:,\d{3})+(?:\.\d+)?$", tok):
+            return tok
+        return tok.replace(",", " ")
+    return re.sub(r"(?<![\d.])\d+(?:,\d+){2,}(?:\.\d+)?(?![\d.])", repl, text)
 
 
 def to_float(token):
@@ -236,10 +305,11 @@ def to_float(token):
 
 def numbers_in(text):
     """Numbers found in a text, as normalised floats so that 60, 60.0 and 6e1 compare equal. Handles Unicode
-    superscript powers of 10 (10^-3, 1.5 x 10^-3) without corrupting dimensions such as 10x100 mm."""
+    superscript and PDF-flattened powers of 10 (10^-3, 1.5 x 10^-3, 1.5×10−3) and comma lists (10,20,30)
+    without corrupting dimensions such as 10x100 mm."""
     found = set()
     raw = _translate_sup_pow10(text)
-    cleaned = re.sub(u"(?<=[\\d\\s])[x\u00d7*](?=\\s*\\d)", " x ", norm(raw))
+    cleaned = _split_comma_lists(re.sub(u"(?<=[\\d\\s])[x\u00d7*](?=\\s*\\d)", " x ", norm(raw)))
     for match in NUMBER.finditer(cleaned):
         value = to_float(match.group(0))
         if value is not None and math.isfinite(value):
@@ -247,9 +317,46 @@ def numbers_in(text):
     return found
 
 
+_NEG_WORD_PREFIX = re.compile(u"(?:\\b(?:minus|negative)\\s+|\u96f6\u4e0b\\s*)$", re.IGNORECASE)
+
+
+def signed_numbers_in(text):
+    """Extract normalised signed floats, skipping range hyphens (20-30, 20–30) and identifier hyphens (ICS-1100)."""
+    found = set()
+    raw = _translate_sup_pow10(text)
+    cleaned = _split_comma_lists(re.sub(u"(?<=[\\d\\s])[x\u00d7*](?=\\s*\\d)", " x ", norm(raw)))
+    for match in NUMBER.finditer(cleaned):
+        tok = match.group(0)
+        value = to_float(tok)
+        if value is None or not math.isfinite(value):
+            continue
+        mag = float("%.9g" % abs(value))
+        if mag == 0.0:
+            found.add(0.0)
+            continue
+        prefix = cleaned[:match.start()]
+        if tok.startswith("-"):
+            if re.search(r"(?:[a-z0-9_.)\]%]|\d\s+)$", prefix):
+                found.add(mag)
+            else:
+                found.add(-mag)
+        elif _NEG_WORD_PREFIX.search(prefix):
+            found.add(-mag)
+        else:
+            found.add(mag)
+    return found
+
+
 STOPWORDS = set("the a an of and or in on at to for with by from into via per is are was were be as that this these "
                 "those its their using used system unit device apparatus step stage".split())
 SHORT_CODES = set(("do", "ph", "uv", "ir", "gc", "lc", "ms", "h2", "n2", "o2", "cl2", "br2", "i2"))
+_BIO_BIND_CELL = re.compile(
+    u"(?<![a-z0-9])(t|b|nk|th1|th2|th17|cd4|cd8|car-?t|i?ps|es|\u03b1|\u03b2|\u03b3|\u03b4|alpha|beta|gamma|delta)[\\s-]+cells?(?![a-z0-9])"
+)
+_BIO_BIND_PHASE = re.compile(r"(?<![a-z0-9])(g0|g1|g2|s|m|sub-?g1)[\s-]+phase(?![a-z0-9])")
+_BIO_BIND_TYPE = re.compile(
+    r"(?<![a-z0-9])(type|class|complex|photosystem)[\s-]+(viii|vii|iii|vi|iv|ii|ix|v|i|[1-9][a-c]?)(?![a-z0-9])"
+)
 
 
 def stem(word):
@@ -260,12 +367,21 @@ def stem(word):
 
 
 def key_words(text):
-    """Distinctive words and short alphanumeric equipment/chemical codes (C-1, R1, N2, CO2, DO, pH, UV)."""
+    """Distinctive words, bound biological distinguishers (t_cell, b_cell, nk_cell, s_phase, g1_phase, type_i),
+    and short alphanumeric equipment/chemical codes (C-1, R1, N2, CO2, DO, pH, UV)."""
     s = _collapse_spaced_formulas_lower(norm(text))
+    s = _BIO_BIND_CELL.sub(lambda m: m.group(1).replace("-", "") + "_cell", s)
+    s = _BIO_BIND_PHASE.sub(lambda m: m.group(1).replace("-", "") + "_phase", s)
+    s = _BIO_BIND_TYPE.sub(lambda m: m.group(1) + "_" + m.group(2), s)
     out = []
-    for match in re.finditer(r"[a-z\u03b1-\u03c9]{1,3}-\d+[a-z]?|[a-z\u03b1-\u03c9][a-z\u03b1-\u03c9\d]+", s):
+    for match in re.finditer(
+        r"[a-z\u03b1-\u03c9\d]+_[a-z\u03b1-\u03c9\d]+|[a-z\u03b1-\u03c9]{1,3}-\d+[a-z]?|[a-z\u03b1-\u03c9][a-z\u03b1-\u03c9\d]+",
+        s,
+    ):
         w = match.group(0)
-        if "-" in w:
+        if "_" in w:
+            out.append(w)
+        elif "-" in w:
             out.append(w.replace("-", ""))
         elif w in SHORT_CODES or re.match(r"^[a-z]\d+[a-z]?$", w):
             out.append(w)
@@ -280,11 +396,16 @@ def has_cjk(text):
 
 def word_present(word, sentence_words):
     """A word of a name occurs in a sentence: the same stem, or a common prefix of five letters or more
-    (reinforced / reinforcement, degas / degassed, chromatograph / chromatography)."""
+    (reinforced / reinforcement, degas / degassed, chromatograph / chromatography). Compound biological
+    tokens with '_' (t_cell, type_i) match strictly."""
     if word in sentence_words:
         return True
+    if "_" in word:
+        return False
     if len(word) >= 5:
         for other in sentence_words:
+            if "_" in other:
+                continue
             if len(other) >= 5 and other[:5] == word[:5]:
                 common = len(os.path.commonprefix([word, other]))
                 if common >= 0.7 * min(len(word), len(other)):
@@ -331,10 +452,197 @@ def mentions(names, sentence_norm, sentence_words=None):
     return False
 
 
+_SYNONYM_PAIRS = (
+    ("thermocouple", "thermoelectric couple"),
+    ("electrolyzer", "electrolyser"),
+    ("fermenter", "fermentor"),
+    ("analyzer", "analyser"),
+    ("lyophilizer", "lyophiliser"),
+    ("vaporizer", "vaporiser"),
+    ("vapour", "vapor"),
+    ("tumor", "tumour"),
+    ("fiber", "fibre"),
+    ("sulfate", "sulphate"),
+    ("sulfur", "sulphur"),
+)
+
+_NON_EQUIP_CODES = set((
+    "h2", "n2", "o2", "f2", "cl2", "br2", "i2", "co2", "co3", "so2", "so3", "so4", "no2", "no3",
+    "nh3", "nh4", "ch4", "po4", "h2o", "h2o2", "h2s", "n2o", "c2h4", "c2h6", "c3h6", "c3h8",
+    "tio2", "sio2", "zro2", "ceo2", "sno2", "mno2", "al2o3", "fe2o3", "fe3o4", "bivo4", "feso4",
+    "h2so4", "h3po4", "na2so4", "k2so4", "caco3", "na2co3",
+    "g0", "g1", "g2", "s1", "s2", "s3", "p1", "p2", "p3", "d1", "d2", "v1", "v2", "l1", "l2",
+    "m1", "m2", "t1", "t2", "od600", "od700", "cas9", "th1", "th2", "th17", "cd4", "cd8",
+))
+
+
+def _extract_equip_codes(names):
+    """Extract normalised alphanumeric equipment/model codes (c1, ics1100, chi660e, ie3076) from node names."""
+    codes = set()
+    for name in names:
+        text = _collapse_spaced_formulas_lower(norm(name))
+        if not text:
+            continue
+        for match in re.finditer(r"(?<![a-z0-9])([a-z]{1,4})[\s-]?(\d{1,5}[a-z]{0,2})(?![a-z0-9])", text):
+            prefix, digits = match.group(1), match.group(2)
+            # Require hyphen or direct attachment for single-letter prefixes to skip 'p 2', 'n 5'
+            if len(prefix) == 1 and " " in match.group(0):
+                continue
+            code = prefix + digits
+            if code in _NON_EQUIP_CODES or prefix in ("fig", "eq", "ref", "tab", "sec", "vol", "day", "min", "max", "no"):
+                continue
+            if len(code) >= 2 and re.search(r"\d", digits):
+                codes.add(code)
+    return codes
+
+
+def _code_in_text(code, text_norm):
+    m = re.match(r"^([a-z]+)(\d+[a-z]*)$", code)
+    if not m:
+        return False
+    return bool(re.search(r"(?<![a-z0-9])%s[\s-]?%s(?![a-z0-9])" % (re.escape(m.group(1)), re.escape(m.group(2))), text_norm))
+
+
+def _synonym_variants(names):
+    variants = []
+    for name in names:
+        nn = _collapse_spaced_formulas_lower(norm(name))
+        if not nn or has_cjk(nn):
+            continue
+        for a, b in _SYNONYM_PAIRS:
+            pa = r"(?<![a-z])%s(?![a-z])" % re.escape(a)
+            pb = r"(?<![a-z])%s(?![a-z])" % re.escape(b)
+            if re.search(pa, nn):
+                variants.append(re.sub(pa, b, nn))
+            if re.search(pb, nn):
+                variants.append(re.sub(pb, a, nn))
+    return variants
+
+
+def mentions_relaxed(names, text_norm, unique_codes=None):
+    """Relaxed mention check for B03 parent fallback, B09, B19, B21 (never used for B03 label_not_in_sources).
+    Tries strict mentions(), curated exact synonym pairs, trailing head-noun phrase (for names with >=4 key_words
+    and joined length >=7), and unique alphanumeric equipment/model codes."""
+    sent = _collapse_spaced_formulas_lower(str(text_norm or ""))
+    if not sent:
+        return False
+    sent_words = set(key_words(sent))
+    if mentions(names, sent, sent_words):
+        return True
+    syn = _synonym_variants(names)
+    if syn and mentions(syn, sent, sent_words):
+        return True
+    if unique_codes:
+        cand_codes = _extract_equip_codes(names) & set(str(c).lower().replace("-", "") for c in unique_codes)
+        for code in cand_codes:
+            if _code_in_text(code, sent):
+                return True
+    expanded = list(names)
+    for name in names:
+        raw = str(name or "")
+        stripped = re.sub(u"[（(][^）)]*[）)]", " ", raw).strip()
+        if stripped and stripped != raw.strip():
+            expanded.append(stripped)
+    for name in expanded:
+        nn = _collapse_spaced_formulas_lower(norm(name))
+        if not nn or has_cjk(nn):
+            continue
+        words = key_words(nn)
+        if len(words) >= 4:
+            for k in (3, 2):
+                tail = words[-k:]
+                if len(" ".join(tail)) >= 7 and all(word_present(w, sent_words) for w in tail):
+                    return True
+            # Also match adjacent modifier+head skipping one middle qualifier (e.g. 'quartz glass tube flow reactor' <-> 'tube reactor')
+            mod, head = words[-3], words[-1]
+            if len(mod) + 1 + len(head) >= 8 and "_" not in mod and "_" not in head:
+                if re.search(r"(?<![a-z])%s[a-z]*[\s-]+%s[a-z]*(?![a-z])" % (re.escape(mod), re.escape(head)), sent):
+                    return True
+    return False
+
+
+_CJK_HEAD_EN = (
+    (u"\u6c14\u74f6", ("cylinder", "gas bottle", "bottle", "tank")),
+    (u"\u94a2\u74f6", ("cylinder", "bottle", "tank")),
+    (u"\u53cd\u5e94\u5668", ("reactor", "vessel")),
+    (u"\u53cd\u5e94\u91dc", ("reactor", "autoclave", "vessel")),
+    (u"\u53cd\u5e94\u8154", ("chamber", "reactor")),
+    (u"\u771f\u7a7a\u8154", ("vacuum chamber", "chamber")),
+    (u"\u63a7\u5236\u5668", ("controller", "mfc")),
+    (u"\u51b7\u51dd\u5668", ("condenser", "cooler")),
+    (u"\u6362\u70ed\u5668", ("heat exchanger", "exchanger")),
+    (u"\u8fc7\u6ee4\u5668", ("filter",)),
+    (u"\u4f20\u611f\u5668", ("sensor", "probe", "detector")),
+    (u"\u68c0\u6d4b\u5668", ("detector", "sensor")),
+    (u"\u5206\u6790\u4eea", ("analyzer", "analyser")),
+    (u"\u8272\u8c31\u4eea", ("chromatograph", "hplc", "gc")),
+    (u"\u8272\u8c31\u67f1", ("column",)),
+    (u"\u5149\u8c31\u4eea", ("spectrometer", "spectrophotometer")),
+    (u"\u663e\u5fae\u955c", ("microscope",)),
+    (u"\u57f9\u517b\u7bb1", ("incubator",)),
+    (u"\u5de5\u4f5c\u7ad9", ("workstation", "potentiostat")),
+    (u"\u7535\u6e90", ("power supply", "power", "supply")),
+    (u"\u5149\u6e90", ("light source", "lamp", "laser", "led", "light")),
+    (u"\u6fc0\u5149", ("laser",)),
+    (u"\u7535\u6781", ("electrode", "anode", "cathode")),
+    (u"\u7535\u89e3\u69fd", ("electrolyzer", "electrolyser", "cell")),
+    (u"\u7535\u89e3\u6db2", ("electrolyte", "solution")),
+    (u"\u6eb6\u6db2", ("solution", "buffer", "electrolyte")),
+    (u"\u57f9\u517b\u57fa", ("medium", "media", "broth", "culture")),
+    (u"\u7ec6\u80de", ("cell", "cells")),
+    (u"\u53d7\u4f53", ("receptor",)),
+    (u"\u86cb\u767d", ("protein", "enzyme", "kinase")),
+    (u"\u6297\u4f53", ("antibody", "igg")),
+    (u"\u8d28\u7c92", ("plasmid", "vector")),
+    (u"\u51dd\u80f6", ("gel",)),
+    (u"\u6cf5", ("pump",)),
+    (u"\u9600", ("valve", "regulator")),
+    (u"\u7089", ("furnace", "oven", "heater")),
+    (u"\u819c", ("membrane",)),
+    (u"\u6c60", ("cell", "bath", "pool")),
+    (u"\u69fd", ("tank", "bath", "cell", "electrolyzer")),
+    (u"\u7f50", ("tank", "vessel", "drum", "cylinder", "fermenter")),
+    (u"\u74f6", ("bottle", "flask", "cylinder", "vial")),
+    (u"\u5854", ("column", "tower")),
+    (u"\u67f1", ("column",)),
+    (u"\u706f", ("lamp", "led", "light")),
+    (u"\u677f", ("plate", "microplate")),
+    (u"\u7ba1", ("tube", "pipe", "tubing")),
+    (u"\u6c14", ("gas", "stream", "feed")),
+    (u"\u6db2", ("liquid", "solution", "buffer", "medium")),
+    (u"\u6c34", ("water",)),
+    (u"\u9176", ("enzyme", "kinase")),
+)
+
+
+def _bilingual_cjk_match(names, text_norm):
+    """Match bilingual labels containing both an ASCII chemical formula/code token and a CJK noun
+    (e.g. 'CO2 气瓶' against an English paragraph containing 'co2' and 'cylinder')."""
+    sent = _collapse_spaced_formulas_lower(str(text_norm or ""))
+    if not sent:
+        return False
+    for name in names:
+        nn = _collapse_spaced_formulas_lower(norm(name))
+        if not nn or not has_cjk(nn):
+            continue
+        ascii_toks = [t for t in re.findall(r"[a-z][a-z0-9\-]{1,12}", nn) if t not in STOPWORDS]
+        if not ascii_toks:
+            continue
+        if not all(re.search(r"(?<![a-z0-9])%s(?![a-z0-9])" % re.escape(t), sent) for t in ascii_toks):
+            continue
+        for zh, en_opts in _CJK_HEAD_EN:
+            if zh in nn:
+                if any(_term_match(en, sent, plural=True) for en in en_opts):
+                    return True
+                break
+    return False
+
+
 # ----------------------------------------------------------------------------------------------- sentence units
 
 ABBREVIATIONS = set("fig figs eq eqs ref refs no nos vs al etc approx ca dr prof inc ltd co st vol pp cf tab sec "
-                    "e.g i.e resp wt conc temp min max mr ms dept univ".split())
+                    "e.g i.e resp wt conc temp min max mr ms dept univ cat sp spp var subsp str et rev ed eds "
+                    "est ser tel ext app supp suppl art ch pt par para p s".split())
 
 
 def split_sentences(text):
@@ -348,7 +656,10 @@ def split_sentences(text):
             before = text[start:match.start()]
             last = re.split(r"[\s(]", before)[-1].lower().rstrip(".")
             is_single_abbrev = bool(re.match(r"^[a-z]$", last)) and not re.search(r"\d\s+[A-Za-z]$", before)
-            if last in ABBREVIATIONS or is_single_abbrev or (re.match(r"^\d+$", last) and re.match(r"\d", text[end:end + 1])):
+            is_step_marker = bool(re.match(r"^(?:.*[:;]\s*)?\d{1,2}$", before.strip()))
+            if last in ABBREVIATIONS or is_single_abbrev or is_step_marker or (
+                re.match(r"^\d+$", last) and re.match(r"\d", text[end:end + 1])
+            ):
                 continue
         piece = text[start:end].strip()
         if piece:
@@ -358,11 +669,20 @@ def split_sentences(text):
     if tail:
         pieces.append(tail)
     merged = []
-    for piece in pieces:      # a fragment of a few characters belongs to its neighbour
-        if merged and len(piece) < 12 and not has_cjk(piece):
+    pending_prefix = ""
+    for piece in pieces:      # a fragment of a few characters belongs to its neighbour (never glue step markers onto previous!)
+        if re.match(r"^\d{1,2}\.$", piece):
+            pending_prefix = (pending_prefix + " " + piece).strip() if pending_prefix else piece
+            continue
+        if pending_prefix:
+            piece = pending_prefix + " " + piece
+            pending_prefix = ""
+        if merged and len(piece) < 12 and not has_cjk(piece) and not re.match(r"^\d{1,2}\.\s", piece):
             merged[-1] = merged[-1] + " " + piece
         else:
             merged.append(piece)
+    if pending_prefix:
+        merged.append(pending_prefix)
     return merged
 
 
@@ -384,10 +704,79 @@ TEXT_KEYS = ("text", "content", "paragraph", "sentence", "body", "caption", "val
 ID_KEYS = ("id", "paragraph_id", "para_id", "pid", "anchor", "source_id", "uid", "key")
 
 
+def _flatten_header(raw_headers):
+    if not isinstance(raw_headers, list):
+        return []
+    if raw_headers and all(isinstance(h, list) for h in raw_headers):
+        ncols = max((len(r) for r in raw_headers), default=0)
+        cols = []
+        for i in range(ncols):
+            parts = [str(r[i]).strip() for r in raw_headers if i < len(r) and r[i] is not None and str(r[i]).strip()]
+            cols.append(" / ".join(parts) if parts else ("c%d" % (i + 1)))
+        return cols
+    return [str(h).strip() if h is not None else "" for h in raw_headers]
+
+
+def _extract_table_dict(tbl, fallback_id, rows_out, cap=200):
+    raw_headers = None
+    for hk in ("headers", "columns", "header"):
+        if isinstance(tbl.get(hk), list) and tbl.get(hk):
+            raw_headers = tbl.get(hk)
+            break
+    raw_rows = None
+    for rk in ("rows", "body", "data"):
+        if isinstance(tbl.get(rk), list):
+            raw_rows = tbl.get(rk)
+            break
+    if raw_rows is None or (raw_headers is None and not (raw_rows and isinstance(raw_rows[0], (list, dict)))):
+        return False
+    tid = None
+    for ik in ("id", "table_id", "tid", "name", "label"):
+        val = tbl.get(ik)
+        if isinstance(val, (str, int)) and not isinstance(val, bool) and str(val).strip():
+            tid = str(val).strip()
+            break
+    if not tid:
+        tid = fallback_id
+    cap_parts = ["table"]
+    for ck in ("caption", "title", "heading", "section"):
+        cv = tbl.get(ck)
+        if isinstance(cv, str) and cv.strip():
+            cap_parts.append(cv.strip()[:80])
+            break
+    section = " / ".join(cap_parts)
+    headers = _flatten_header(raw_headers) if raw_headers is not None else []
+    if not headers and raw_rows and isinstance(raw_rows[0], dict):
+        headers = [str(k).strip() for k in raw_rows[0].keys()]
+    if headers and any(headers):
+        rows_out.append(("%s#header" % tid, " | ".join(h for h in headers if h), section))
+    emitted = 0
+    for r_idx, row in enumerate(raw_rows, 1):
+        if emitted >= cap:
+            break
+        if isinstance(row, list):
+            cells = ["%s=%s" % (headers[i] if i < len(headers) and headers[i] else "c%d" % (i + 1), str(c).strip())
+                     for i, c in enumerate(row) if c is not None and str(c).strip()]
+            if cells:
+                rows_out.append(("%s#r%d" % (tid, r_idx), "; ".join(cells), section))
+                emitted += 1
+        elif isinstance(row, dict):
+            cells = ["%s=%s" % (k, str(v).strip()) for k, v in row.items()
+                     if isinstance(v, (str, int, float, bool)) and str(v).strip()]
+            if cells:
+                rows_out.append(("%s#r%d" % (tid, r_idx), "; ".join(cells), section))
+                emitted += 1
+        elif isinstance(row, str) and row.strip():
+            rows_out.append(("%s#r%d" % (tid, r_idx), row.strip(), section))
+            emitted += 1
+    return bool(headers or emitted)
+
+
 def material_rows(obj):
-    """Find organizer rows: objects that carry an ID-like key and a text-like key. Always recurses into nested
-    list/dict values so wrapper objects never hide nested paragraph arrays."""
+    """Find organizer rows: objects carrying an ID-like key and a text-like key, PLUS tables (headers+rows),
+    source_data, and relations from paper JSONs even when paragraph rows exist."""
     rows = []
+    counts = {"table": 0, "rel": 0}
 
     def valid_id(val):
         if isinstance(val, bool):
@@ -396,6 +785,62 @@ def material_rows(obj):
             return True
         return isinstance(val, str) and bool(val.strip())
 
+    def walk_source_data(val, prefix="source_data"):
+        if isinstance(val, dict):
+            counts["table"] += 1
+            if _extract_table_dict(val, "%s_t%d" % (prefix, counts["table"]), rows):
+                return
+            counts["table"] -= 1
+            if any(isinstance(v, (dict, list)) for v in val.values()):
+                for k, v in val.items():
+                    if isinstance(v, dict) and any(rk in v for rk in ("rows", "headers", "columns")):
+                        walk_source_data(v, "%s:%s" % (prefix, k))
+                    elif isinstance(v, list) and v and isinstance(v[0], dict) and any(rk in v[0] for rk in ("rows", "headers", "columns")):
+                        for idx, sub in enumerate(v, 1):
+                            walk_source_data(sub, "%s:%s_%d" % (prefix, k, idx))
+                    else:
+                        for ptr, text in json_rows(v)[:200]:
+                            rows.append(("%s:/%s%s" % (prefix, k, ptr), text, "source_data"))
+                return
+        elif isinstance(val, list):
+            for idx, item in enumerate(val):
+                if isinstance(item, dict) and any(rk in item for rk in ("rows", "headers", "columns")):
+                    walk_source_data(item, "%s_%d" % (prefix, idx + 1))
+                elif isinstance(item, dict):
+                    parts = ["%s=%s" % (k, v) for k, v in item.items()
+                             if isinstance(v, (str, int, float, bool)) and str(v).strip() != ""]
+                    if parts:
+                        rid = str(item["id"]).strip() if valid_id(item.get("id")) else ("%s:/%d" % (prefix, idx))
+                        rows.append((rid, "; ".join(parts), "source_data"))
+                    else:
+                        for ptr, text in json_rows(item)[:50]:
+                            rows.append(("%s:/%d%s" % (prefix, idx, ptr), text, "source_data"))
+                elif isinstance(item, (str, int, float)) and str(item).strip():
+                    rows.append(("%s:/%d" % (prefix, idx), str(item).strip(), "source_data"))
+            return
+        for ptr, text in json_rows(val)[:200]:
+            rows.append(("%s:%s" % (prefix, ptr), text, "source_data"))
+
+    def walk_relations(items):
+        for item in items:
+            counts["rel"] += 1
+            if isinstance(item, dict):
+                rid = next((str(item[k]).strip() for k in ID_KEYS if valid_id(item.get(k))), None)
+                if not rid:
+                    rid = "rel_%d" % counts["rel"]
+                parts = []
+                for k, v in item.items():
+                    if k in ("id",) and str(v).strip() == rid:
+                        continue
+                    if isinstance(v, (str, int, float, bool)) and str(v).strip() != "":
+                        parts.append("%s=%s" % (k, str(v).strip()))
+                    elif isinstance(v, list) and v and all(isinstance(x, (str, int, float)) for x in v):
+                        parts.append("%s=%s" % (k, ",".join(str(x).strip() for x in v)))
+                if parts:
+                    rows.append((rid, "; ".join(parts), "relations"))
+            elif isinstance(item, str) and item.strip():
+                rows.append(("rel_%d" % counts["rel"], item.strip(), "relations"))
+
     def walk(value):
         if isinstance(value, dict):
             text_key = next((k for k in TEXT_KEYS if isinstance(value.get(k), str) and value.get(k).strip()), None)
@@ -403,8 +848,39 @@ def material_rows(obj):
             if text_key and id_key:
                 extra = [str(value[k]) for k in ("section", "heading", "title", "type") if isinstance(value.get(k), str)]
                 rows.append((str(value[id_key]).strip(), value[text_key], " / ".join(extra)))
-            for child in value.values():
-                if isinstance(child, (dict, list)):
+            is_table = False
+            if any(isinstance(value.get(hk), list) for hk in ("headers", "columns", "header")) and \
+               any(isinstance(value.get(rk), list) for rk in ("rows", "body", "data")):
+                counts["table"] += 1
+                is_table = _extract_table_dict(value, "table_%d" % counts["table"], rows)
+                if not is_table:
+                    counts["table"] -= 1
+            skip_keys = set(("headers", "columns", "header", "rows", "body", "data")) if is_table else set()
+            for key, child in value.items():
+                if key in skip_keys or not isinstance(child, (dict, list)):
+                    continue
+                low_k = str(key).lower()
+                if low_k == "tables" and isinstance(child, list):
+                    for tbl in child:
+                        if isinstance(tbl, dict):
+                            tk = next((k for k in TEXT_KEYS if isinstance(tbl.get(k), str) and tbl.get(k).strip()), None)
+                            ik = next((k for k in ID_KEYS if valid_id(tbl.get(k))), None)
+                            if tk and ik:
+                                extra = [str(tbl[k]) for k in ("section", "heading", "title", "type") if isinstance(tbl.get(k), str)]
+                                rows.append((str(tbl[ik]).strip(), tbl[tk], " / ".join(extra)))
+                            counts["table"] += 1
+                            ok = _extract_table_dict(tbl, "table_%d" % counts["table"], rows)
+                            if not ok:
+                                counts["table"] -= 1
+                                if not (tk and ik):
+                                    walk(tbl)
+                        else:
+                            walk(tbl)
+                elif low_k == "source_data":
+                    walk_source_data(child)
+                elif low_k == "relations" and isinstance(child, list):
+                    walk_relations(child)
+                else:
                     walk(child)
         elif isinstance(value, list):
             for child in value:
@@ -510,7 +986,22 @@ def pdf_pages(path):
     try:
         import fitz  # PyMuPDF
         document = fitz.open(path)
-        return [page.get_text("text") for page in document]
+        pages = []
+        try:
+            for page in document:
+                blocks = page.get_text("blocks") or []
+                text_blocks = [
+                    b for b in blocks
+                    if len(b) >= 5 and isinstance(b[4], str) and b[4].strip() and (len(b) < 7 or b[6] == 0)
+                ]
+                if text_blocks:
+                    text_blocks.sort(key=lambda b: (round(float(b[1]), 1), round(float(b[0]), 1)))
+                    pages.append("\n\n".join(b[4].strip() for b in text_blocks))
+                else:
+                    pages.append(page.get_text("text") or "")
+        finally:
+            document.close()
+        return pages
     except Exception:
         pass
     try:
@@ -530,33 +1021,387 @@ def paragraphs(text):
 
 def json_rows(data):
     """Units of a JSON artifact that is not a paper (relations, terms, versions, settings): each flat object becomes
-    one row "key=value; ...", each list of plain values one line, a long string its own unit, a lone short value
-    "key=value". Returns (pointer, text) pairs."""
+    one row "key=value; ..." (omitting None/empty fields without shattering the row), each list of plain values one
+    line, a long string its own unit, a lone short value "key=value". Returns (pointer, text) pairs."""
     out = []
 
     def plain(value):
-        return isinstance(value, (str, int, float, bool)) and str(value).strip() != ""
+        return value is None or isinstance(value, (str, int, float, bool))
+
+    def non_empty(value):
+        return value is not None and isinstance(value, (str, int, float, bool)) and str(value).strip() != ""
 
     def walk(item, pointer):
         if isinstance(item, dict):
             if item and all(plain(v) for v in item.values()):
-                out.append((pointer or "/", "; ".join("%s=%s" % (k, v) for k, v in item.items())))
+                parts = ["%s=%s" % (k, v) for k, v in item.items() if non_empty(v)]
+                if parts:
+                    out.append((pointer or "/", "; ".join(parts)))
                 return
             for key, value in item.items():
                 walk(value, "%s/%s" % (pointer, key))
         elif isinstance(item, list):
-            if item and all(isinstance(v, (str, int, float)) for v in item):
-                out.append((pointer or "/", ", ".join(str(v) for v in item)))
+            if item and all(v is None or isinstance(v, (str, int, float)) for v in item):
+                vals = [str(v) for v in item if v is not None and str(v).strip() != ""]
+                if vals:
+                    out.append((pointer or "/", ", ".join(vals)))
                 return
             for number, value in enumerate(item):
                 walk(value, "%s/%d" % (pointer, number))
         elif isinstance(item, str) and len(item.strip()) >= 12:
             out.append((pointer, item))
-        elif plain(item):
+        elif non_empty(item):
             out.append((pointer, "%s=%s" % (pointer.rsplit("/", 1)[-1], item)))
 
     walk(data, "")
     return out
+
+
+_MAX_XML_BYTES = 30 * 1024 * 1024
+_UNSUPPORTED_BINARY_EXTS = (".xls", ".xlsb", ".zip", ".doc", ".ppt", ".rar", ".7z", ".tar", ".gz")
+_CSV_ROW_CAP = 400
+_XLSX_SHEET_ROW_CAP = 300
+_XLSX_TOTAL_ROW_CAP = 1800
+_JSONL_ROW_CAP = 600
+
+
+def _sniff_csv_delimiter(raw_text):
+    """Sniff ';' vs ',' (or tab) delimiter for .csv files, defaulting cleanly to ','."""
+    import csv
+    lines = [ln for ln in raw_text.replace("\r\n", "\n").split("\n") if ln.strip()][:12]
+    if not lines:
+        return ","
+    sample = "\n".join(lines)
+    try:
+        dialect = csv.Sniffer().sniff(sample, delimiters=",;\t")
+        if dialect.delimiter in (",", ";", "\t"):
+            return dialect.delimiter
+    except Exception:
+        pass
+    semi = sum(ln.count(";") for ln in lines[:5])
+    comma = sum(ln.count(",") for ln in lines[:5])
+    if semi > comma and semi >= len(lines[:5]):
+        return ";"
+    return ","
+
+
+def _yaml_blocks(text):
+    """Split a YAML file into logical paragraphs or item entries using stdlib only."""
+    paras = paragraphs(text)
+    if len(paras) > 1:
+        return paras
+    lines = text.replace("\r\n", "\n").split("\n")
+    blocks, cur = [], []
+    for ln in lines:
+        stripped = ln.strip()
+        if not stripped or stripped.startswith("#"):
+            if cur:
+                blocks.append("\n".join(cur))
+                cur = []
+            continue
+        if (re.match(r"^\s*-\s+", ln) or re.match(r"^[A-Za-z0-9_\-]+:\s*", ln)) and cur:
+            blocks.append("\n".join(cur))
+            cur = [stripped]
+        else:
+            cur.append(stripped)
+    if cur:
+        blocks.append("\n".join(cur))
+    return blocks
+
+
+def _zip_lower_map(archive):
+    return dict((n.lower(), n) for n in archive.namelist())
+
+
+def _zip_read_safe(archive, member, max_bytes=_MAX_XML_BYTES, oversize_list=None):
+    info = archive.getinfo(member)
+    if info.file_size > max_bytes:
+        if oversize_list is not None:
+            oversize_list.append(member)
+        return None
+    with archive.open(info) as handle:
+        data = handle.read(max_bytes + 1)
+    if len(data) > max_bytes:
+        if oversize_list is not None:
+            oversize_list.append(member)
+        return None
+    return data
+
+
+def docx_blocks(path, max_xml_bytes=_MAX_XML_BYTES):
+    """Extract paragraphs and table rows from word/document.xml using stdlib only.
+    Returns ([(suffix, text)], problems)."""
+    import xml.etree.ElementTree as ET
+    import zipfile
+    out, problems, oversize = [], [], []
+    with zipfile.ZipFile(path) as archive:
+        lmap = _zip_lower_map(archive)
+        member = lmap.get("word/document.xml")
+        if not member:
+            problems.append("missing word/document.xml")
+            return out, problems
+        raw = _zip_read_safe(archive, member, max_xml_bytes, oversize)
+        if raw is None:
+            problems.append("word/document.xml exceeds %d MB size limit" % (max_xml_bytes // (1024 * 1024)))
+            return out, problems
+    root = ET.fromstring(raw)
+
+    def para_text(p_el):
+        parts = []
+        for el in p_el.iter():
+            tag = el.tag.split("}")[-1]
+            if tag == "t" and el.text:
+                parts.append(el.text)
+            elif tag in ("tab", "br", "cr"):
+                parts.append(" ")
+        return re.sub(r"\s+", " ", "".join(parts)).strip()
+
+    body = next((el for el in root if el.tag.split("}")[-1] == "body"), root)
+    p_no, t_no = 0, 0
+    for child in body:
+        tag = child.tag.split("}")[-1]
+        if tag == "p":
+            txt = para_text(child)
+            if txt:
+                p_no += 1
+                out.append(("p%d" % p_no, txt))
+        elif tag == "tbl":
+            t_no += 1
+            header = None
+            r_no = 0
+            for tr in child:
+                if tr.tag.split("}")[-1] != "tr":
+                    continue
+                cells = []
+                for tc in tr:
+                    if tc.tag.split("}")[-1] != "tc":
+                        continue
+                    c_parts = [para_text(p) for p in tc.iter() if p.tag.split("}")[-1] == "p"]
+                    cells.append(" ".join(x for x in c_parts if x).strip())
+                if not any(cells):
+                    continue
+                r_no += 1
+                if header is None and sum(1 for c in cells if c) >= 2:
+                    header = cells
+                    out.append(("t%d.header" % t_no, " | ".join(cells)))
+                elif header is not None:
+                    kv = ["%s=%s" % (header[i] if i < len(header) and header[i] else "c%d" % (i + 1), c)
+                          for i, c in enumerate(cells) if c]
+                    if kv:
+                        out.append(("t%d.r%d" % (t_no, r_no), "; ".join(kv)))
+                else:
+                    out.append(("t%d.r%d" % (t_no, r_no), " | ".join(c for c in cells if c)))
+    return out, problems
+
+
+def pptx_blocks(path, max_xml_bytes=_MAX_XML_BYTES):
+    """Extract slide paragraphs and table rows from ppt/slides/slide*.xml using stdlib only.
+    Returns ([(suffix, text, section)], problems)."""
+    import xml.etree.ElementTree as ET
+    import zipfile
+    out, problems, oversize = [], [], []
+
+    def slide_num(name):
+        m = re.search(r"slide(\d+)\.xml$", name.lower())
+        return int(m.group(1)) if m else 999999
+
+    def para_text(p_el):
+        parts = []
+        for el in p_el.iter():
+            tag = el.tag.split("}")[-1]
+            if tag == "t" and el.text:
+                parts.append(el.text)
+            elif tag in ("br", "tab"):
+                parts.append(" ")
+        return re.sub(r"\s+", " ", "".join(parts)).strip()
+
+    with zipfile.ZipFile(path) as archive:
+        slides = [n for n in archive.namelist() if re.match(r"^ppt/slides/slide\d+\.xml$", n, re.IGNORECASE)]
+        slides.sort(key=slide_num)
+        for s_idx, member in enumerate(slides, 1):
+            raw = _zip_read_safe(archive, member, max_xml_bytes, oversize)
+            if raw is None:
+                continue
+            root = ET.fromstring(raw)
+            tbl_paras = set()
+            p_no = 0
+            sec = "slide %d" % s_idx
+            for tbl in root.iter():
+                if tbl.tag.split("}")[-1] == "tbl":
+                    for p in tbl.iter():
+                        if p.tag.split("}")[-1] == "p":
+                            tbl_paras.add(p)
+                    r_no = 0
+                    for tr in tbl:
+                        if tr.tag.split("}")[-1] != "tr":
+                            continue
+                        cells = []
+                        for tc in tr:
+                            if tc.tag.split("}")[-1] != "tc":
+                                continue
+                            cp = [para_text(p) for p in tc.iter() if p.tag.split("}")[-1] == "p"]
+                            cells.append(" ".join(x for x in cp if x).strip())
+                        if any(cells):
+                            r_no += 1
+                            out.append(("s%d.tr%d" % (s_idx, r_no), " | ".join(c for c in cells if c), sec))
+            for el in root.iter():
+                if el.tag.split("}")[-1] == "p" and el not in tbl_paras:
+                    txt = para_text(el)
+                    if txt:
+                        p_no += 1
+                        out.append(("s%d.p%d" % (s_idx, p_no), txt, sec))
+    if oversize:
+        problems.append("skipped %d oversize slide XML(s) (>%d MB)" % (len(oversize), max_xml_bytes // (1024 * 1024)))
+    return out, problems
+
+
+def xml_blocks(path, max_bytes=_MAX_XML_BYTES):
+    """Extract JATS/generic XML <p> paragraphs (with enclosing <sec>/<title>) and <table> rows using stdlib only.
+    Returns [(suffix, text, section)]."""
+    import xml.etree.ElementTree as ET
+    if os.path.getsize(path) > max_bytes:
+        return []
+    raw = read_text(path)
+    root = ET.fromstring(raw)
+    out = []
+    counts = {"p": 0, "t": 0}
+
+    def clean_text(el):
+        return re.sub(r"\s+", " ", "".join(el.itertext())).strip()
+
+    def walk(el, sec=""):
+        tag = el.tag.split("}")[-1].lower()
+        if tag in ("sec", "abstract", "table-wrap", "fig"):
+            title_el = next((c for c in el if c.tag.split("}")[-1].lower() in ("title", "label")), None)
+            new_sec = clean_text(title_el)[:80] if title_el is not None else sec
+            if tag == "abstract" and not new_sec:
+                new_sec = "abstract"
+            sec = new_sec or sec
+        if tag == "article-title":
+            txt = clean_text(el)
+            if txt:
+                counts["p"] += 1
+                out.append(("p%d" % counts["p"], txt, "title"))
+            return
+        if tag == "table":
+            counts["t"] += 1
+            tid = "t%d" % counts["t"]
+            headers = []
+            r_no = 0
+            for tr in el.iter():
+                if tr.tag.split("}")[-1].lower() != "tr":
+                    continue
+                ths = [clean_text(c) for c in tr if c.tag.split("}")[-1].lower() == "th"]
+                tds = [clean_text(c) for c in tr if c.tag.split("}")[-1].lower() in ("th", "td")]
+                if not any(tds):
+                    continue
+                if ths and len(ths) == len(tds) and not headers:
+                    headers = tds
+                    out.append(("%s.header" % tid, " | ".join(tds), sec or "table"))
+                else:
+                    r_no += 1
+                    if headers:
+                        kv = ["%s=%s" % (headers[i] if i < len(headers) and headers[i] else "c%d" % (i + 1), c)
+                              for i, c in enumerate(tds) if c]
+                        if kv:
+                            out.append(("%s.r%d" % (tid, r_no), "; ".join(kv), sec or "table"))
+                    else:
+                        out.append(("%s.r%d" % (tid, r_no), " | ".join(c for c in tds if c), sec or "table"))
+            return
+        if tag == "p":
+            txt = clean_text(el)
+            if txt:
+                counts["p"] += 1
+                out.append(("p%d" % counts["p"], txt, sec))
+            return
+        for child in el:
+            walk(child, sec)
+
+    walk(root, "")
+    if not out:
+        full_txt = clean_text(root)
+        if full_txt:
+            out.append(("p1", full_txt, ""))
+    return out
+
+
+def html_blocks(path, max_bytes=_MAX_XML_BYTES):
+    """Extract visible text blocks and table rows from .html/.htm using stdlib html.parser."""
+    from html.parser import HTMLParser
+    if os.path.getsize(path) > max_bytes:
+        return []
+    skip_tags = set(("script", "style", "noscript", "svg", "head", "template"))
+    block_tags = set(("p", "div", "li", "h1", "h2", "h3", "h4", "h5", "h6", "br",
+                      "blockquote", "pre", "figcaption", "dt", "dd", "section", "article"))
+
+    class _Extractor(HTMLParser):
+        def __init__(self):
+            HTMLParser.__init__(self)
+            self.skip = 0
+            self.in_tr = False
+            self.in_cell = False
+            self.buf = []
+            self.row = []
+            self.cell = []
+            self.blocks = []
+
+        def _flush_buf(self):
+            txt = re.sub(r"\s+", " ", "".join(self.buf)).strip()
+            self.buf = []
+            if txt:
+                self.blocks.append(txt)
+
+        def handle_starttag(self, tag, attrs):
+            t = tag.lower()
+            if t in skip_tags:
+                self.skip += 1
+                return
+            if self.skip:
+                return
+            if t == "tr":
+                self._flush_buf()
+                self.in_tr = True
+                self.row = []
+            elif t in ("td", "th") and self.in_tr:
+                self.in_cell = True
+                self.cell = []
+            elif t in block_tags and not self.in_cell:
+                self._flush_buf()
+            elif t == "br" and self.in_cell:
+                self.cell.append(" ")
+
+        def handle_endtag(self, tag):
+            t = tag.lower()
+            if t in skip_tags:
+                self.skip = max(0, self.skip - 1)
+                return
+            if self.skip:
+                return
+            if t in ("td", "th") and self.in_cell:
+                self.row.append(re.sub(r"\s+", " ", "".join(self.cell)).strip())
+                self.cell = []
+                self.in_cell = False
+            elif t == "tr" and self.in_tr:
+                if any(self.row):
+                    self.blocks.append(" | ".join(c for c in self.row if c))
+                self.row = []
+                self.in_tr = False
+            elif t in block_tags and not self.in_cell:
+                self._flush_buf()
+
+        def handle_data(self, data):
+            if self.skip:
+                return
+            if self.in_cell:
+                self.cell.append(data)
+            else:
+                self.buf.append(data)
+
+    parser = _Extractor()
+    parser.feed(read_text(path))
+    parser.close()
+    parser._flush_buf()
+    return parser.blocks
 
 
 WORKORDER_RE = re.compile(r"work[-_]?order", re.IGNORECASE)
@@ -572,8 +1417,26 @@ def index_input(paths):
         info["problems"].append("input folder not found: %s" % root)
         return units, info
     files = []
-    for folder, dirs, names in os.walk(root):
-        dirs.sort()
+    visited_dirs = set()
+    try:
+        root_st = os.stat(root)
+        visited_dirs.add((root_st.st_dev, root_st.st_ino) if root_st.st_ino else os.path.realpath(root))
+    except OSError:
+        pass
+    for folder, dirs, names in os.walk(root, followlinks=True):
+        kept_dirs = []
+        for d in sorted(dirs):
+            dfull = os.path.join(folder, d)
+            try:
+                st = os.stat(dfull)
+                dkey = (st.st_dev, st.st_ino) if st.st_ino else os.path.realpath(dfull)
+            except OSError:
+                continue
+            if dkey in visited_dirs:
+                continue
+            visited_dirs.add(dkey)
+            kept_dirs.append(d)
+        dirs[:] = kept_dirs
         for name in sorted(names):
             full = os.path.join(folder, name)
             files.append((os.path.relpath(full, root).replace("\\", "/"), full))
@@ -598,6 +1461,7 @@ def index_input(paths):
 
     for rel, full in files:
         low = rel.lower()
+        base_low = os.path.basename(low)
         ext = os.path.splitext(low)[1]
         entry = {"path": rel, "bytes": 0, "kind": "other"}
         units.files.append(entry)
@@ -626,19 +1490,91 @@ def index_input(paths):
                         units.add_paragraph(uid, "material", rel, text, section=extra or None)
                 elif data is not None:
                     entry["kind"] = "material"
-                    for pointer, value in json_rows(data)[:400]:
+                    jrows = json_rows(data)
+                    if len(jrows) > 400:
+                        info["problems"].append("json truncated: %s has %d rows; indexed first 400" % (rel, len(jrows)))
+                    for pointer, value in jrows[:400]:
                         units.add_paragraph("%s:%s" % (stem_name, pointer), "material", rel, value)
                 else:
                     info["problems"].append("unreadable JSON: %s" % rel)
+            elif ext in (".jsonl", ".ndjson"):
+                entry["kind"] = "material"
+                bad_lines, added, total_lines = 0, 0, 0
+                for line_no, raw_line in enumerate(read_text(full).replace("\r\n", "\n").split("\n"), 1):
+                    s = raw_line.strip()
+                    if not s:
+                        continue
+                    total_lines += 1
+                    if added >= _JSONL_ROW_CAP:
+                        continue
+                    try:
+                        obj = json.loads(s)
+                    except ValueError:
+                        bad_lines += 1
+                        continue
+                    mrows = material_rows(obj) if isinstance(obj, (dict, list)) else []
+                    if mrows:
+                        for uid, text, extra in mrows:
+                            if added >= _JSONL_ROW_CAP:
+                                break
+                            units.add_paragraph(uid, "material", rel, text, section=extra or None)
+                            added += 1
+                    else:
+                        for ptr, val in json_rows(obj):
+                            if added >= _JSONL_ROW_CAP:
+                                break
+                            units.add_paragraph("%s:l%d%s" % (stem_name, line_no, ptr if ptr != "/" else ""), "material", rel, val)
+                            added += 1
+                if total_lines > _JSONL_ROW_CAP:
+                    info["problems"].append("jsonl truncated: %s has %d lines; indexed first %d records" % (rel, total_lines, _JSONL_ROW_CAP))
+                if bad_lines:
+                    info["problems"].append("%s had %d malformed JSONL line(s)" % (rel, bad_lines))
             elif ext in (".md", ".txt", ".tex", ".rst"):
                 entry["kind"] = "text"
                 for number, para in enumerate(paragraphs(read_text(full)), 1):
                     units.add_paragraph("%s:p%d" % (stem_name, number), "text", rel, para)
+            elif ext == ".docx":
+                entry["kind"] = "text"
+                blocks, probs = docx_blocks(full)
+                for prob in probs:
+                    info["problems"].append("%s: %s" % (rel, prob))
+                if not blocks and not probs:
+                    info["problems"].append("no text could be read from %s" % rel)
+                for suffix, txt in blocks:
+                    units.add_paragraph("%s:%s" % (stem_name, suffix), "text", rel, txt)
+            elif ext == ".pptx":
+                entry["kind"] = "text"
+                blocks, probs = pptx_blocks(full)
+                for prob in probs:
+                    info["problems"].append("%s: %s" % (rel, prob))
+                if not blocks and not probs:
+                    info["problems"].append("no text could be read from %s" % rel)
+                for suffix, txt, sec in blocks:
+                    units.add_paragraph("%s:%s" % (stem_name, suffix), "text", rel, txt, section=sec or None)
+            elif ext in (".xml", ".nxml"):
+                entry["kind"] = "material" if ext == ".nxml" else "text"
+                blocks = xml_blocks(full)
+                if not blocks:
+                    info["problems"].append("no text could be read from %s (empty or >%d MB)" % (rel, _MAX_XML_BYTES // (1024 * 1024)))
+                for suffix, txt, sec in blocks:
+                    units.add_paragraph("%s:%s" % (stem_name, suffix), entry["kind"], rel, txt, section=sec or None)
+            elif ext in (".html", ".htm"):
+                entry["kind"] = "text"
+                blocks = html_blocks(full)
+                if not blocks:
+                    info["problems"].append("no text could be read from %s" % rel)
+                for number, txt in enumerate(blocks, 1):
+                    units.add_paragraph("%s:p%d" % (stem_name, number), "text", rel, txt)
             elif ext == ".pdf":
                 entry["kind"] = "pdf"
                 pages = pdf_pages(full)
                 if not any(p.strip() for p in pages):
                     info["problems"].append("no text could be read from %s (possibly scanned/image-only; render with show --pdf-page or run OCR)" % rel)
+                else:
+                    sparse = [i for i, p in enumerate(pages, 1) if len(re.sub(r"\s+", "", p or "")) < 20]
+                    if sparse and len(sparse) < len(pages):
+                        info["problems"].append("partially scanned PDF %s: %d of %d pages have <20 chars (%s); render with show --pdf-page or run OCR" % (
+                            rel, len(sparse), len(pages), ", ".join("p%d" % p for p in sparse[:8])))
                 for page_no, page_text in enumerate(pages, 1):
                     for number, para in enumerate(paragraphs(page_text), 1):
                         units.add_paragraph("pdf:%s#p%d.%d" % (stem_name, page_no, number), "pdf", rel, para)
@@ -646,40 +1582,84 @@ def index_input(paths):
                 entry["kind"] = "data"
                 import csv
                 import io
-                reader = csv.reader(io.StringIO(read_text(full)), delimiter="\t" if ext == ".tsv" else ",")
+                raw_csv = read_text(full)
+                delim = "\t" if ext == ".tsv" else _sniff_csv_delimiter(raw_csv)
+                reader = csv.reader(io.StringIO(raw_csv), delimiter=delim)
                 header = None
+                data_rows = 0
+                truncated = 0
                 for row_no, row in enumerate(reader, 1):
                     if not any(str(c).strip() for c in row):
                         continue
                     if header is None:
                         header = [str(c).strip() for c in row]
                         units.add("data:%s#header" % stem_name, "data", rel, " | ".join(header))
-                    elif row_no <= 400:
+                    elif data_rows < _CSV_ROW_CAP:
                         cells = ["%s=%s" % (header[i] if i < len(header) and header[i] else "c%d" % (i + 1), str(cell).strip())
                                  for i, cell in enumerate(row) if str(cell).strip()]
                         if cells:
                             units.add("data:%s#r%d" % (stem_name, row_no), "data", rel, "; ".join(cells))
+                            data_rows += 1
+                    else:
+                        truncated += 1
+                if truncated:
+                    info["problems"].append("csv truncated: %s has %d data rows; indexed first %d" % (
+                        rel, data_rows + truncated, _CSV_ROW_CAP))
             elif ext == ".xlsx":
                 entry["kind"] = "data"
-                sheets = xlsx_sheets(full)
+                sheets, meta = _xlsx_sheets_detailed(full)
                 if not sheets:
                     info["problems"].append("no rows could be read from %s" % rel)
+                if meta.get("skipped_oversize"):
+                    info["problems"].append("%s: skipped oversize XML member(s) (>%d MB): %s" % (
+                        rel, _MAX_XML_BYTES // (1024 * 1024), ", ".join(meta["skipped_oversize"][:4])))
+                if meta.get("uncached_formulas"):
+                    info["problems"].append("%s: %d formula cell(s) have no cached <v> value (recalculate in Excel/LibreOffice if needed)" % (
+                        rel, meta["uncached_formulas"]))
                 total_rows = 0
+                total_truncated = False
                 for sheet_name, rows_data in sheets:
                     tag = re.sub(r"[^\w\-]+", "_", sheet_name).strip("_") or "sheet"
-                    header = None
-                    for row_no, row in enumerate(rows_data, 1):
-                        if not any(str(c).strip() for c in row):
+                    non_empty = [(rno, row) for rno, row in rows_data if any(str(c).strip() for c in row)]
+                    if not non_empty:
+                        continue
+                    # Detect leading single-cell title banner before a multi-cell header row
+                    header_idx = 0
+                    first_count = sum(1 for c in non_empty[0][1] if str(c).strip())
+                    if first_count <= 1 and len(non_empty) > 1:
+                        for look in range(1, min(4, len(non_empty))):
+                            if sum(1 for c in non_empty[look][1] if str(c).strip()) >= 2:
+                                for b_i in range(look):
+                                    b_rno, b_row = non_empty[b_i]
+                                    b_txt = " ".join(str(c).strip() for c in b_row if str(c).strip())
+                                    if b_txt:
+                                        units.add("data:%s#%s!title%s" % (stem_name, tag, "" if b_i == 0 else str(b_i + 1)),
+                                                  "data", rel, b_txt)
+                                header_idx = look
+                                break
+                    header = [str(c).strip() for c in non_empty[header_idx][1]]
+                    units.add("data:%s#%s!header" % (stem_name, tag), "data", rel, " | ".join(header))
+                    sheet_rows = 0
+                    sheet_skipped = 0
+                    for excel_rno, row in non_empty[header_idx + 1:]:
+                        if sheet_rows >= _XLSX_SHEET_ROW_CAP:
+                            sheet_skipped += 1
                             continue
-                        if header is None:
-                            header = [str(c).strip() for c in row]
-                            units.add("data:%s#%s!header" % (stem_name, tag), "data", rel, " | ".join(header))
-                        elif total_rows < 600:
-                            cells = ["%s=%s" % (header[i] if i < len(header) and header[i] else "c%d" % (i + 1), str(cell).strip())
-                                     for i, cell in enumerate(row) if str(cell).strip()]
-                            if cells:
-                                units.add("data:%s#%s!r%d" % (stem_name, tag, row_no), "data", rel, "; ".join(cells))
-                                total_rows += 1
+                        if total_rows >= _XLSX_TOTAL_ROW_CAP:
+                            total_truncated = True
+                            sheet_skipped += 1
+                            continue
+                        cells = ["%s=%s" % (header[i] if i < len(header) and header[i] else "c%d" % (i + 1), str(cell).strip())
+                                 for i, cell in enumerate(row) if str(cell).strip()]
+                        if cells:
+                            units.add("data:%s#%s!r%d" % (stem_name, tag, excel_rno), "data", rel, "; ".join(cells))
+                            sheet_rows += 1
+                            total_rows += 1
+                    if sheet_skipped:
+                        info["problems"].append("xlsx truncated: %s sheet %r indexed %d of %d data rows (cap %d/sheet, %d total)" % (
+                            rel, sheet_name, sheet_rows, sheet_rows + sheet_skipped, _XLSX_SHEET_ROW_CAP, _XLSX_TOTAL_ROW_CAP))
+                if total_truncated:
+                    entry["note"] = "truncated at %d total rows" % _XLSX_TOTAL_ROW_CAP
             elif ext == ".svg":
                 entry["kind"] = "supplied-svg"
                 info["supplied_svg"].append(rel)
@@ -693,12 +1673,17 @@ def index_input(paths):
                 info["supplied_raster"].append(rel)
                 units.add("art:%s" % rel, "art", rel, "image file %s (%d bytes); view it or run: show --ocr %s" % (rel, size, rel))
             elif ext in (".yaml", ".yml"):
-                if "resources" in low:
+                if base_low in ("resources.yaml", "resources.yml"):
                     entry["kind"] = "resources"
+                    for number, blk in enumerate(_yaml_blocks(read_text(full)), 1):
+                        units.add_paragraph("%s:p%d" % (stem_name, number), "resources", rel, blk)
                 else:
                     entry["kind"] = "text"
-                    for number, para in enumerate(paragraphs(read_text(full)), 1):
-                        units.add_paragraph("%s:p%d" % (stem_name, number), "text", rel, para)
+                    for number, blk in enumerate(_yaml_blocks(read_text(full)), 1):
+                        units.add_paragraph("%s:p%d" % (stem_name, number), "text", rel, blk)
+            elif ext in _UNSUPPORTED_BINARY_EXTS:
+                entry["kind"] = "unsupported"
+                info["problems"].append("unsupported binary format %s: %s (convert to .xlsx/.csv/.docx/.pptx or extract files)" % (ext, rel))
         except Exception as error:  # one unreadable file must not stop the run
             info["problems"].append("could not read %s: %s" % (rel, type(error).__name__))
     return units, info
@@ -718,43 +1703,67 @@ def _xlsx_text(node):
     return "".join(parts)
 
 
-def xlsx_sheets(path):
-    """Read an .xlsx workbook with the Python standard library only. Returns [(sheet_name, [[cell, ...], ...])]."""
+def _xlsx_sheets_detailed(path, max_xml_bytes=_MAX_XML_BYTES):
+    """Read an .xlsx workbook with stdlib only. Returns ([(sheet_name, [(excel_row_no, [cell, ...]), ...])], meta).
+    Uses case-insensitive ZIP lookup, skips hidden/veryHidden sheets, guards XML size <= 30 MB, preserves real
+    Excel row numbers 'r', and counts uncached formula cells (<f> without <v>)."""
     import xml.etree.ElementTree as ET
     import zipfile
     out = []
+    meta = {"uncached_formulas": 0, "skipped_oversize": [], "hidden_sheets": []}
     try:
         with zipfile.ZipFile(path) as archive:
-            names = set(archive.namelist())
+            lmap = _zip_lower_map(archive)
+
+            def resolve(rel_path):
+                normed = posixpath.normpath(str(rel_path or "").replace("\\", "/").lstrip("/"))
+                return lmap.get(normed.lower())
+
             shared = []
-            if "xl/sharedStrings.xml" in names:
-                root = ET.fromstring(archive.read("xl/sharedStrings.xml"))
-                for si in root:
-                    if si.tag.split("}")[-1] == "si":
-                        shared.append(_xlsx_text(si))
+            ss_member = resolve("xl/sharedStrings.xml")
+            if ss_member:
+                ss_raw = _zip_read_safe(archive, ss_member, max_xml_bytes, meta["skipped_oversize"])
+                if ss_raw is not None:
+                    root = ET.fromstring(ss_raw)
+                    for si in root:
+                        if si.tag.split("}")[-1] == "si":
+                            shared.append(_xlsx_text(si))
             sheet_entries = []
-            if "xl/workbook.xml" in names and "xl/_rels/workbook.xml.rels" in names:
-                rels = {}
-                for rel in ET.fromstring(archive.read("xl/_rels/workbook.xml.rels")):
-                    if rel.tag.split("}")[-1] == "Relationship":
-                        rels[rel.get("Id")] = rel.get("Target", "")
-                for sh in ET.fromstring(archive.read("xl/workbook.xml")).iter():
-                    if sh.tag.split("}")[-1] == "sheet":
-                        rid = next((v for k, v in sh.attrib.items() if k.endswith("}id") or k == "r:id"), None)
-                        raw_target = (rels.get(rid, "") or "").replace("\\", "/")
-                        if raw_target.startswith("/"):
-                            target = posixpath.normpath(raw_target.lstrip("/"))
-                        elif raw_target:
-                            target = posixpath.normpath(posixpath.join("xl", raw_target))
-                            if target not in names and posixpath.normpath(raw_target) in names:
-                                target = posixpath.normpath(raw_target)
-                        else:
-                            target = ""
-                        if target in names:
-                            sheet_entries.append((sh.get("name") or "Sheet", target))
-            if not sheet_entries:
-                sheet_entries = [(os.path.splitext(os.path.basename(n))[0], n)
-                                 for n in sorted(names) if re.match(r"^xl/worksheets/sheet\d+\.xml$", n)]
+            wb_member = resolve("xl/workbook.xml")
+            rels_member = resolve("xl/_rels/workbook.xml.rels")
+            if wb_member and rels_member:
+                wb_raw = _zip_read_safe(archive, wb_member, max_xml_bytes, meta["skipped_oversize"])
+                rels_raw = _zip_read_safe(archive, rels_member, max_xml_bytes, meta["skipped_oversize"])
+                if wb_raw is not None and rels_raw is not None:
+                    rels = {}
+                    for rel in ET.fromstring(rels_raw):
+                        if rel.tag.split("}")[-1] == "Relationship":
+                            rels[rel.get("Id")] = rel.get("Target", "")
+                    for sh in ET.fromstring(wb_raw).iter():
+                        if sh.tag.split("}")[-1] == "sheet":
+                            state = str(sh.get("state") or "").strip().lower()
+                            sname = sh.get("name") or "Sheet"
+                            if state in ("hidden", "veryhidden"):
+                                meta["hidden_sheets"].append(sname)
+                                continue
+                            rid = next((v for k, v in sh.attrib.items() if k.endswith("}id") or k == "r:id"), None)
+                            raw_target = (rels.get(rid, "") or "").replace("\\", "/")
+                            member = None
+                            if raw_target.startswith("/"):
+                                member = resolve(raw_target)
+                            elif raw_target:
+                                member = resolve(posixpath.join("xl", raw_target)) or resolve(raw_target)
+                            if member:
+                                sheet_entries.append((sname, member))
+            if not sheet_entries and not meta["hidden_sheets"]:
+                def _snum(name):
+                    m = re.search(r"sheet(\d+)\.xml$", name.lower())
+                    return int(m.group(1)) if m else 999999
+                sheet_entries = [
+                    (os.path.splitext(os.path.basename(n))[0], n)
+                    for n in sorted(archive.namelist(), key=_snum)
+                    if re.match(r"^xl/worksheets/sheet\d+\.xml$", n, re.IGNORECASE)
+                ]
 
             def col_index(ref):
                 letters = re.match(r"([A-Za-z]+)", ref or "")
@@ -766,11 +1775,23 @@ def xlsx_sheets(path):
                 return idx - 1
 
             for sheet_name, member in sheet_entries:
+                sh_raw = _zip_read_safe(archive, member, max_xml_bytes, meta["skipped_oversize"])
+                if sh_raw is None:
+                    continue
                 rows = []
-                root = ET.fromstring(archive.read(member))
+                last_r = 0
+                root = ET.fromstring(sh_raw)
                 for row_el in root.iter():
                     if row_el.tag.split("}")[-1] != "row":
                         continue
+                    r_attr = row_el.get("r")
+                    try:
+                        excel_r = int(r_attr) if r_attr is not None else (last_r + 1)
+                        if excel_r <= 0:
+                            excel_r = last_r + 1
+                    except ValueError:
+                        excel_r = last_r + 1
+                    last_r = excel_r
                     row_vals = []
                     for cell in row_el:
                         if cell.tag.split("}")[-1] != "c":
@@ -782,7 +1803,8 @@ def xlsx_sheets(path):
                             val = _xlsx_text(cell)
                         else:
                             v_el = next((el for el in cell if el.tag.split("}")[-1] == "v"), None)
-                            if v_el is not None and v_el.text is not None:
+                            f_el = next((el for el in cell if el.tag.split("}")[-1] == "f"), None)
+                            if v_el is not None and v_el.text is not None and v_el.text != "":
                                 if ctype == "s":
                                     try:
                                         val = shared[int(v_el.text)]
@@ -790,6 +1812,8 @@ def xlsx_sheets(path):
                                         val = v_el.text
                                 else:
                                     val = v_el.text
+                            elif f_el is not None:
+                                meta["uncached_formulas"] += 1
                         if idx is not None:
                             while len(row_vals) < idx:
                                 row_vals.append("")
@@ -800,12 +1824,18 @@ def xlsx_sheets(path):
                         else:
                             row_vals.append(val)
                     if any(str(v).strip() for v in row_vals):
-                        rows.append(row_vals)
+                        rows.append((excel_r, row_vals))
                 if rows:
                     out.append((sheet_name, rows))
     except Exception:
-        return []
-    return out
+        return [], meta
+    return out, meta
+
+
+def xlsx_sheets(path):
+    """Read an .xlsx workbook with the Python standard library only. Returns [(sheet_name, [[cell, ...], ...])]."""
+    sheets, _ = _xlsx_sheets_detailed(path)
+    return [(name, [vals for _, vals in rows]) for name, rows in sheets]
 
 
 def svg_summary(path):
@@ -846,7 +1876,8 @@ FIELD_ALIASES = {
                         "figure", "png_path", "pdf_path", "figure_png", "figure_pdf"),
     "content_map": ("content_map", "element_map", "evidence_map", "source_map", "preserved_facts", "claims",
                     "traceability", "provenance"),
-    "compliance_checks": ("compliance_checks", "checks", "compliance", "self_check", "labels_check", "export_checks"),
+    "compliance_checks": ("compliance_checks", "checks", "compliance", "self_check", "labels_check", "export_checks",
+                          "export_report", "quality_report", "qa_report"),
     "exceptions": ("exceptions", "issues", "limitations"),
     "status": ("status",),
     "case_id": ("case_id",),
@@ -854,10 +1885,24 @@ FIELD_ALIASES = {
                        "change_table", "revision_log", "revisions", "change_list", "edit_log",
                        "provenance_and_changes", "source_and_change_record"),
     "before_after": ("before_after", "before_after_png", "before_after_image", "comparison", "comparison_image",
-                     "diff_image", "before_after_preview"),
-    "sources": ("sources", "source_locations"),
+                     "diff_image", "before_after_preview", "visual_diff", "visual_diff_png",
+                     "side_by_side", "side_by_side_png", "side_by_side_image"),
+    "sources": ("sources", "source_locations", "source_manifest", "sources_manifest"),
     "uncertainty": ("uncertainty", "uncertainties"),
     "summary": ("summary", "result", "deliverable"),
+    "caption": ("caption", "figure_caption", "captions", "figure_captions", "figure_legend", "legend_text"),
+    "six_elements": ("six_elements", "6_elements", "figure_six_elements"),
+    "files": ("files", "deliverables", "output_files", "deliverable_files", "file_list", "generated_files"),
+    "runtime": ("runtime", "runtime_info", "runtime_env", "environment", "tool_versions", "tools_provenance",
+                "scientific_tools_provenance", "software_provenance", "execution_env"),
+    "human_confirmation": ("human_confirmation", "human_confirmations", "user_confirmation", "user_confirmations",
+                           "approval", "approvals", "human_review", "signoff", "sign_off", "confirmation"),
+    "decisions": ("decisions", "decision_log", "decision_records", "design_decisions", "key_decisions"),
+    "rework_record": ("rework_record", "rework_records", "rework_log", "rework", "rework_history",
+                      "iteration_log", "iterations"),
+    "build_history": ("build_history", "build_log", "build_records", "run_history", "execution_log", "spec_history"),
+    "stream_register": ("stream_register", "stream_table", "streams", "flow_register", "edge_register", "stream_list"),
+    "connection_ports": ("connection_ports", "port_map", "ports", "port_register", "interface_ports", "port_table"),
 }
 
 
@@ -869,13 +1914,34 @@ def canonical_field(name):
         if raw in aliases or low in aliases:
             return canon
     tokens = set(t for t in low.split("_") if t)
-    if ("before" in low and "after" in low) or "compar" in low or "diff_image" in low or "diff_img" in low:
+    if "six_element" in low or "6_element" in low:
+        return "six_elements"
+    if ("tool" in low and "provenance" in low) or "runtime" in low or "tool_version" in low or "software_provenance" in low:
+        return "runtime"
+    if ("before" in low and "after" in low) or "visual_diff" in low or "side_by_side" in low or \
+       "compar" in low or "diff_image" in low or "diff_img" in low:
         return "before_after"
+    if "caption" in low or "figure_legend" in low:
+        return "caption"
+    if ("human" in low and any(k in low for k in ("confirm", "review", "approv"))) or "sign_off" in low or "signoff" in low:
+        return "human_confirmation"
+    if "decision" in low:
+        return "decisions"
+    if "rework" in low:
+        return "rework_record"
+    if "build_hist" in low or "build_log" in low or "build_rec" in low:
+        return "build_history"
+    if "stream_reg" in low or "stream_tab" in low or "stream_list" in low:
+        return "stream_register"
+    if bool(tokens & set(("port", "ports"))) and any(k in low for k in ("connect", "map", "reg", "tab", "interface")):
+        return "connection_ports"
+    if any(k in low for k in ("export_report", "quality_report", "qa_report", "check", "audit", "compliance", "verif", "validat")):
+        return "compliance_checks"
+    if "source" in low and "manifest" in low:
+        return "sources"
     if "editable" not in low and (any(k in low for k in ("change", "revis", "edit_log", "edit_rec")) or
                                   bool(tokens & set(("edit", "edits", "diff", "diffs")))):
         return "change_records"
-    if any(k in low for k in ("check", "audit", "compliance", "verif", "validat")):
-        return "compliance_checks"
     if any(k in low for k in ("svg", "editable")):
         return "editable_source"
     if any(k in low for k in ("uncertain", "confidence")):
@@ -884,6 +1950,8 @@ def canonical_field(name):
         return "exceptions"
     if any(k in low for k in ("png", "pdf", "export", "render", "preview", "raster", "figure", "artifact", "image")):
         return "export_artifact"
+    if bool(tokens & set(("deliverables", "files"))):
+        return "files"
     if any(k in low for k in ("map", "trace", "provenance", "evidence", "claim", "fact", "element", "content", "manifest", "inventory")):
         return "content_map"
     if any(k in low for k in ("source", "citation", "reference")):
@@ -893,17 +1961,50 @@ def canonical_field(name):
     return None
 
 
-_CONTRACT_META_KEYS = set(("$schema", "schema", "type", "title", "description", "additionalProperties", "additional_properties"))
-_CONTRACT_PATH_EXTS = (".svg", ".png", ".pdf", ".json", ".md", ".csv", ".tsv", ".txt")
+_CONTRACT_META_KEYS = set(("$schema", "schema", "type", "title", "description", "additionalProperties",
+                           "additional_properties", "schema_version", "format", "status_enum", "status_values"))
+_CONTRACT_PATH_EXTS = (".svg", ".png", ".pdf", ".json", ".md", ".csv", ".tsv", ".txt",
+                       ".tif", ".tiff", ".eps", ".ps", ".jpg", ".jpeg", ".pptx", ".docx", ".tex")
+_JSON_SCHEMA_TYPES = set(("string", "number", "integer", "boolean", "array", "object", "null", "path", "file", "filepath"))
+_PATH_DESC_RE = re.compile(
+    r"\b(?:file\s*path|filepath|relative\s+path|output\s+path|local\s+path|path\s+to|path\s+of|saved\s+to|"
+    r"filename|file\s+name)\b|\.(?:svg|png|pdf|tiff?|eps|ps|jpe?g|json|md|csv|tsv|pptx|docx|tex)\b",
+    re.IGNORECASE,
+)
+
+
+def _is_field_spec_dict(obj):
+    if not isinstance(obj, dict) or isinstance(obj.get("properties"), dict):
+        return False
+    raw_t = obj.get("type")
+    if isinstance(raw_t, str) and raw_t.strip().lower() in _JSON_SCHEMA_TYPES:
+        return True
+    if isinstance(raw_t, list) and any(isinstance(x, str) and x.strip().lower() in _JSON_SCHEMA_TYPES for x in raw_t):
+        return True
+    return False
+
+
+def _extract_json_type(raw_t):
+    if isinstance(raw_t, str) and raw_t.strip():
+        return raw_t.strip().lower()
+    if isinstance(raw_t, list):
+        non_null = [str(x).strip().lower() for x in raw_t if isinstance(x, str) and x.strip().lower() not in ("", "null")]
+        if non_null:
+            return non_null[0]
+        if any(isinstance(x, str) and x.strip().lower() == "null" for x in raw_t):
+            return "null"
+    return None
 
 
 def parse_contract(case):
-    """output_contract as a list of fields: name, shape ('value' or 'path'), required, value (file name), text."""
+    """output_contract as a list of fields: name, shape ('value' or 'path'), required, value (file name), text,
+    and optional json_type (when given by JSON Schema)."""
     if isinstance(case, dict) and "output_contract" in case:
         contract = case.get("output_contract")
     elif isinstance(case, list):
         contract = case
-    elif isinstance(case, dict) and any(k in case for k in ("properties", "fields", "required", "required_fields", "outputs", "optional")):
+    elif isinstance(case, dict) and any(k in case for k in ("properties", "fields", "required", "required_fields",
+                                                            "outputs", "optional", "optional_fields", "result_json")):
         contract = case
     else:
         contract = None
@@ -918,25 +2019,37 @@ def parse_contract(case):
             field = {"name": key, "shape": "path" if force_path else "value",
                      "required": bool(default_required), "value": None, "text": ""}
         if isinstance(spec, dict):
-            kind = str(spec.get("type", "")).lower()
+            jtype = _extract_json_type(spec.get("type"))
+            if jtype:
+                field["json_type"] = jtype
+            kind = jtype or ""
             fmt = str(spec.get("format", "")).lower()
+            desc = str(spec.get("description", "") or "")
             value = spec.get("value", spec.get("path", spec.get("filename")))
             has_path_key = isinstance(spec.get("path"), str) or isinstance(spec.get("filename"), str)
             has_file_ext = isinstance(value, str) and os.path.splitext(value.strip())[1].lower() in _CONTRACT_PATH_EXTS
-            if force_path or kind in ("path", "file", "filepath") or "path" in kind or fmt in ("path", "file", "filepath", "uri") or has_path_key or has_file_ext:
+            desc_is_path = (kind == "string" and bool(desc) and bool(_PATH_DESC_RE.search(desc))
+                            and not re.search(r"\bnot\s+a\s+(?:file\s*)?path\b", desc, re.IGNORECASE))
+            if force_path or kind in ("path", "file", "filepath") or "path" in kind or \
+               fmt in ("path", "file", "filepath", "uri") or has_path_key or has_file_ext or desc_is_path:
                 field["shape"] = "path"
             field["required"] = bool(spec.get("required", default_required))
             if isinstance(value, str):
                 field["value"] = value
             if spec.get("description") not in (None, ""):
-                field["text"] = str(spec.get("description", ""))
+                field["text"] = desc
         elif isinstance(spec, str):
             field["required"] = bool(default_required)
-            if force_path or (os.path.splitext(spec.strip())[1].lower() in _CONTRACT_PATH_EXTS and " " not in spec.strip()):
+            s_strip = spec.strip()
+            if s_strip.lower() in _JSON_SCHEMA_TYPES:
+                field["json_type"] = s_strip.lower()
+            if force_path or (os.path.splitext(s_strip)[1].lower() in _CONTRACT_PATH_EXTS and " " not in s_strip):
                 field["shape"] = "path"
-                field["value"] = spec.strip()
+                field["value"] = s_strip
             else:
                 field["text"] = spec
+                if _PATH_DESC_RE.search(spec) and not re.search(r"\bnot\s+a\s+(?:file\s*)?path\b", spec, re.IGNORECASE):
+                    field["shape"] = "path"
         elif not is_new:
             field["required"] = field["required"] or bool(default_required)
         if is_new:
@@ -955,58 +2068,79 @@ def parse_contract(case):
             for fname, fspec in items.items():
                 add(fname, fspec, default_required=default_required, force_path=force_path)
 
-    if isinstance(contract, list):
-        add_group(contract, default_required=True)
-    elif isinstance(contract, dict):
-        if isinstance(contract.get("properties"), dict):
-            req_raw = contract.get("required") if isinstance(contract.get("required"), list) else (
-                contract.get("required_fields") if isinstance(contract.get("required_fields"), list) else None)
+    wrapper_keys = ("fields", "required", "required_fields", "outputs", "optional", "optional_fields", "result_json")
+
+    def parse_dict(obj):
+        if isinstance(obj.get("properties"), dict):
+            req_raw = obj.get("required") if isinstance(obj.get("required"), list) else (
+                obj.get("required_fields") if isinstance(obj.get("required_fields"), list) else None)
             req_set = set(str(x) for x in req_raw) if req_raw is not None else None
-            for fname, fspec in contract["properties"].items():
+            for fname, fspec in obj["properties"].items():
                 add(fname, fspec, default_required=(str(fname) in req_set) if req_set is not None else True)
             if req_raw is not None:
                 for item in req_raw:
                     if str(item) not in by_name:
                         add(item, default_required=True)
-            if isinstance(contract.get("optional"), (list, dict)):
-                add_group(contract["optional"], default_required=False)
-            if isinstance(contract.get("optional_fields"), (list, dict)):
-                add_group(contract["optional_fields"], default_required=False)
+            if isinstance(obj.get("optional"), (list, dict)):
+                add_group(obj["optional"], default_required=False)
+            if isinstance(obj.get("optional_fields"), (list, dict)):
+                add_group(obj["optional_fields"], default_required=False)
+            return
+        wrapper_present = any(
+            isinstance(obj.get(k), list) or (isinstance(obj.get(k), dict) and not _is_field_spec_dict(obj.get(k)))
+            for k in wrapper_keys
+        )
+        all_wrappers = bool(obj) and set(obj.keys()).issubset(
+            _CONTRACT_META_KEYS | set(wrapper_keys) | set(("files", "case_id"))
+        )
+        if wrapper_present or all_wrappers:
+            if isinstance(obj.get("result_json"), dict) and not _is_field_spec_dict(obj.get("result_json")):
+                parse_dict(obj["result_json"])
+            elif isinstance(obj.get("result_json"), list):
+                add_group(obj["result_json"], default_required=True)
+            for key in ("fields", "outputs", "required", "required_fields"):
+                val = obj.get(key)
+                if isinstance(val, list) or (isinstance(val, dict) and not _is_field_spec_dict(val)):
+                    add_group(val, default_required=True)
+            for key in ("optional", "optional_fields"):
+                val = obj.get(key)
+                if isinstance(val, list) or (isinstance(val, dict) and not _is_field_spec_dict(val)):
+                    add_group(val, default_required=False)
+            if isinstance(obj.get("files"), (list, dict)) and not _is_field_spec_dict(obj.get("files")):
+                add_group(obj["files"], default_required=True, force_path=True)
         else:
-            wrapper_present = any(isinstance(contract.get(k), (list, dict))
-                                  for k in ("fields", "required", "required_fields", "outputs", "optional", "optional_fields"))
-            all_wrappers = bool(contract) and set(contract.keys()).issubset(
-                _CONTRACT_META_KEYS | set(("fields", "required", "required_fields", "optional", "optional_fields", "outputs", "files")))
-            if (wrapper_present or all_wrappers) and "case_id" not in contract:
-                for key in ("fields", "outputs", "required", "required_fields"):
-                    if isinstance(contract.get(key), (list, dict)):
-                        add_group(contract[key], default_required=True)
-                for key in ("optional", "optional_fields"):
-                    if isinstance(contract.get(key), (list, dict)):
-                        add_group(contract[key], default_required=False)
-                if isinstance(contract.get("files"), (list, dict)):
-                    add_group(contract["files"], default_required=True, force_path=True)
-            else:
-                skip_meta = str(contract.get("type", "")).lower() == "object"
-                for fname, fspec in contract.items():
-                    if skip_meta and fname in _CONTRACT_META_KEYS:
-                        continue
-                    add(fname, fspec, default_required=True)
+            skip_meta = str(obj.get("type", "")).lower() == "object"
+            for fname, fspec in obj.items():
+                if skip_meta and fname in _CONTRACT_META_KEYS:
+                    continue
+                add(fname, fspec, default_required=True)
+
+    if isinstance(contract, list):
+        add_group(contract, default_required=True)
+    elif isinstance(contract, dict):
+        parse_dict(contract)
     return [f for f in fields if f["name"].lower() != "case_id"]
 
 
 _KNOWN_STATUS_TOKENS = set((
     "complete", "completed", "answered", "done", "success", "succeeded", "ok", "pass", "passed",
-    "partial", "partially_complete", "incomplete", "needs_review",
-    "blocked", "failed", "failure", "error", "input_error", "insufficient_evidence", "missing_input",
+    "partial", "partially_complete", "partially-complete", "incomplete", "needs_review", "needs-review",
+    "in_progress", "in-progress",
+    "blocked", "failed", "failure", "error", "input_error", "input-error",
+    "insufficient_evidence", "insufficient-evidence", "missing_input", "missing-input",
 ))
 
 
 def status_words(case):
-    """Extract custom status vocabulary from enum/values/allowed lists or '|'-/'/'-delimited strings, preserving case."""
+    """Extract custom status vocabulary from enum/values/allowed lists (including list-of-dicts field specs)
+    or '|'-/'/'-delimited strings (including hyphenated tokens like 'needs-review'), preserving case."""
+    def _status_field_dict(d):
+        fname = str(d.get("name", d.get("field", d.get("id", "")))).strip().lower()
+        return fname == "status" or "status" in fname
+
     def walk_enum(obj, pointer=""):
         if isinstance(obj, dict):
-            in_status = "status" in pointer.lower()
+            in_status = ("status" in pointer.lower()) or _status_field_dict(obj)
             for key, val in obj.items():
                 low = str(key).lower()
                 child_ptr = pointer + "/" + str(key)
@@ -1024,27 +2158,64 @@ def status_words(case):
                     return found
         return []
 
+    def _split_status_str(value, require_known=False):
+        match = re.search(r"(?<![A-Za-z0-9_-])([A-Za-z][A-Za-z0-9_-]*(?:\s*\|\s*[A-Za-z][A-Za-z0-9_-]*)+)(?![A-Za-z0-9_-])", value)
+        if match:
+            parts = [p.strip() for p in match.group(1).split("|")]
+            if not require_known or any(p.lower() in _KNOWN_STATUS_TOKENS for p in parts):
+                return parts
+        match = re.search(r"(?<![A-Za-z0-9_-])([A-Za-z][A-Za-z0-9_-]*(?:\s*/\s*[A-Za-z][A-Za-z0-9_-]*)+)(?![A-Za-z0-9_-])", value)
+        if match:
+            parts = [p.strip() for p in match.group(1).split("/")]
+            if any(p.lower() in _KNOWN_STATUS_TOKENS for p in parts):
+                return parts
+        return []
+
+    def walk_status_dict_str(obj):
+        if isinstance(obj, dict):
+            if _status_field_dict(obj):
+                for k in ("description", "type", "value", "values", "allowed", "text"):
+                    v = obj.get(k)
+                    if isinstance(v, str):
+                        got = _split_status_str(v, require_known=False)
+                        if got:
+                            return got
+            for v in obj.values():
+                got = walk_status_dict_str(v)
+                if got:
+                    return got
+        elif isinstance(obj, list):
+            for v in obj:
+                got = walk_status_dict_str(v)
+                if got:
+                    return got
+        return []
+
     enum_found = walk_enum(case)
     if enum_found:
         return enum_found
+    dict_str_found = walk_status_dict_str(case)
+    if dict_str_found:
+        return dict_str_found
     for pointer, value in flatten(case):
         if isinstance(value, str) and "status" in pointer.lower():
-            match = re.search(r"\b([A-Za-z][A-Za-z_]*(?:\s*\|\s*[A-Za-z][A-Za-z_]*)+)\b", value)
-            if match:
-                return [p.strip() for p in match.group(1).split("|")]
-            match = re.search(r"\b([A-Za-z][A-Za-z_]*(?:\s*/\s*[A-Za-z][A-Za-z_]*)+)\b", value)
-            if match:
-                parts = [p.strip() for p in match.group(1).split("/")]
-                if any(p.lower() in _KNOWN_STATUS_TOKENS for p in parts):
-                    return parts
+            got = _split_status_str(value, require_known=False)
+            if got:
+                return got
     for pointer, value in flatten(case):
         if isinstance(value, str):
-            match = re.search(r"\b((?:complete|completed|answered|done|success|ok|partial|blocked|failed|input_error|"
-                              r"insufficient_evidence)(?:\s*\|\s*[A-Za-z_]+)+)\b", value, re.IGNORECASE)
+            match = re.search(
+                r"(?<![A-Za-z0-9_-])((?:complete|completed|answered|done|success|ok|partial|needs[-_]review|"
+                r"blocked|failed|input[-_]error|insufficient[-_]evidence)(?:\s*\|\s*[A-Za-z0-9_-]+)+)(?![A-Za-z0-9_-])",
+                value, re.IGNORECASE,
+            )
             if match:
                 return [p.strip() for p in match.group(1).split("|")]
-            match = re.search(r"\b((?:complete|completed|answered|done|success|ok|partial|blocked|failed|input_error|"
-                              r"insufficient_evidence)(?:\s*/\s*[A-Za-z_]+)+)\b", value, re.IGNORECASE)
+            match = re.search(
+                r"(?<![A-Za-z0-9_-])((?:complete|completed|answered|done|success|ok|partial|needs[-_]review|"
+                r"blocked|failed|input[-_]error|insufficient[-_]evidence)(?:\s*/\s*[A-Za-z0-9_-]+)+)(?![A-Za-z0-9_-])",
+                value, re.IGNORECASE,
+            )
             if match:
                 parts = [p.strip() for p in match.group(1).split("/")]
                 if sum(1 for p in parts if p.lower() in _KNOWN_STATUS_TOKENS) >= 2:
@@ -1053,16 +2224,18 @@ def status_words(case):
 
 
 def map_status(status, words):
-    """Our four statuses in the vocabulary the contract defines (case-insensitive match, preserves contract casing)."""
+    """Our four statuses in the vocabulary the contract defines (case/hyphen-insensitive match, preserves contract casing)."""
     if not words:
         return status
     by_low = {}
     for w in words:
-        by_low.setdefault(str(w).lower(), str(w))
-    low_status = str(status).lower()
+        lw = str(w).lower()
+        by_low.setdefault(lw, str(w))
+        by_low.setdefault(lw.replace("-", "_"), str(w))
+    low_status = str(status).lower().replace("-", "_")
     wanted = {
         "complete": ("complete", "completed", "answered", "done", "success", "succeeded", "ok", "pass", "passed"),
-        "partial": ("partial", "partially_complete", "incomplete", "needs_review"),
+        "partial": ("partial", "partially_complete", "incomplete", "needs_review", "in_progress"),
         "blocked": ("blocked", "input_error", "insufficient_evidence", "missing_input", "failed"),
         "failed": ("failed", "error", "failure", "input_error", "blocked"),
     }.get(low_status, (low_status,))
@@ -1103,7 +2276,11 @@ def parse_objects(text):
             nxt = re.search(r"\n\s*\{", text[position + 1:])
             stop = (position + 1 + nxt.start()) if nxt else -1
             chunk = text[position:(stop if stop > 0 else length)]
-            for candidate in (re.sub(r"\\(?![\"\\/bfnrtu])", r"\\\\", chunk), re.sub(r",\s*}", "}", chunk)):
+            for candidate in (
+                re.sub(r"\\(?![\"\\/bfnrtu])", r"\\\\", chunk),
+                re.sub(r",\s*([}\]])", r"\1", chunk),
+                re.sub(r",\s*([}\]])", r"\1", re.sub(r"\\(?![\"\\/bfnrtu])", r"\\\\", chunk)),
+            ):
                 try:
                     repaired = json.loads(candidate.strip().rstrip(","))
                     break
@@ -1146,10 +2323,10 @@ class Ledger(object):
     def get(self, rid):
         return self.by_id.get(str(rid)) if rid is not None else None
 
-    def find(self, rule, level, rid, msg, sentence=None):
+    def find(self, rule, level, rid, msg, sentence=None, hint=False):
         if rule == "B25" and rid and "drop" not in str(msg):
             msg = '%s; to remove this op write {"t":"drop","id":"%s"}' % (msg, rid)
-        self.findings.append({"rule": rule, "level": level, "id": rid, "msg": msg, "sentence": sentence})
+        self.findings.append({"rule": rule, "level": level, "id": rid, "msg": msg, "sentence": sentence, "hint": bool(hint)})
 
     def figs(self):
         return self.of_type("fig")
@@ -1254,19 +2431,38 @@ class Ledger(object):
 AUTO_PREFIX = {"param": "P", "rel": "L", "note": "T", "decision": "D", "issue": "I",
                "svgop": "S", "field": "X", "ack": "A", "req": "R", "group": "G", "node": "N",
                "edge": "E", "fig": "F"}
-SCALAR_REF_FIELDS = ("a", "b", "of", "group", "parent", "at", "fig")
-SCALAR_TEXT_FIELDS = ("kind", "tag", "label", "sym", "a_port", "b_port", "type", "do", "attr", "file", "target", "name", "title")
+SCALAR_REF_FIELDS = ("a", "b", "of", "group", "parent", "at", "fig", "zoom_of")
+SCALAR_TEXT_FIELDS = (
+    "kind", "tag", "label", "sym", "a_port", "b_port", "type", "do", "attr", "file", "target", "name", "title",
+    "before", "into", "after", "new_id", "from_box", "to_box", "from_port", "to_port", "head", "cond", "n_src",
+    "tone", "zoom_of",
+)
+_SVGOP_INSERT_DOS = ("insert", "insert_before", "add_elem")
 
 
 def _svgop_sig(obj):
-    do = obj.get("do")
-    if do == "insert":
-        return None
+    do = str(obj.get("do") or "").strip().lower()
+    if do in _SVGOP_INSERT_DOS:
+        nid = obj.get("new_id")
+        if nid in (None, "") and isinstance(obj.get("svg"), str):
+            m = re.search(r"""\bid\s*=\s*["']([^"']+)["']""", obj["svg"])
+            if m:
+                nid = m.group(1)
+        if nid in (None, ""):
+            return None
+        return (obj.get("file"), do, str(nid), obj.get("into"), obj.get("before"), obj.get("after"))
     target = obj.get("target")
     text = obj.get("text")
+    if do in ("reverse_arrow", "rewire"):
+        if target in (None, "") and text in (None, ""):
+            return None
+        return (obj.get("file"), target, text, do, None)
     if do != "resize_canvas" and target in (None, "") and text in (None, ""):
         return None
-    return (obj.get("file"), target, text, do, obj.get("attr"))
+    attr_key = obj.get("attr")
+    if attr_key in (None, "") and isinstance(obj.get("attrs"), dict):
+        attr_key = tuple(sorted(str(k) for k in obj["attrs"].keys()))
+    return (obj.get("file"), target, text, do, attr_key)
 
 
 def load_spec(paths):
@@ -1299,9 +2495,16 @@ def load_spec(paths):
                 continue
             obj["t"] = kind
             obj["_where"] = where
+            obj["_file"] = name
             if kind == "drop":
-                target = str(obj.get("id"))
-                order = [r for r in order if str(r.get("id")) != target]
+                targets = set()
+                if obj.get("id") not in (None, ""):
+                    targets.add(str(obj.get("id")))
+                raw_ids = obj.get("ids")
+                if isinstance(raw_ids, list):
+                    targets.update(str(x) for x in raw_ids if x not in (None, ""))
+                if targets:
+                    order = [r for r in order if str(r.get("id")) not in targets]
                 continue
             bad_scalar = False
             for ref in SCALAR_REF_FIELDS:
@@ -1318,8 +2521,14 @@ def load_spec(paths):
                         ledger.find("B01", "ERROR", obj.get("id"), "%s: %s must be a scalar, not %s" % (
                             where, sf, type(obj[sf]).__name__))
                         bad_scalar = True
-                    elif sf in ("label", "tag", "kind", "sym", "a_port", "b_port", "type", "do", "attr", "file", "target", "name", "title") and not isinstance(obj[sf], str):
+                    elif not isinstance(obj[sf], str):
                         obj[sf] = str(obj[sf])
+            if kind == "edge" and obj.get("kind") not in (None, ""):
+                obj["kind"] = _norm_edge_kind(obj["kind"])
+            elif kind == "fig" and obj.get("kind") not in (None, ""):
+                obj["kind"] = _norm_fig_kind(obj["kind"])
+            elif kind == "rel" and obj.get("type") in (None, "") and obj.get("kind") not in (None, ""):
+                obj["type"] = obj["kind"]
             if bad_scalar:
                 obj["_skip"] = True
             if isinstance(obj.get("id"), (list, dict)):
@@ -1327,11 +2536,13 @@ def load_spec(paths):
                 continue
             has_explicit_op_id = False
             if kind == "svgop":
+                do_val = str(obj.get("do") or "").strip().lower()
+                no_target_pop = (do_val in _SVGOP_INSERT_DOS) or (obj.get("text") not in (None, ""))
                 if obj.get("op_id") not in (None, ""):
                     if isinstance(obj.get("op_id"), (list, dict)):
                         ledger.find("B01", "ERROR", None, "%s: op_id must be a scalar" % where)
                         continue
-                    if obj.get("id") not in (None, "") and obj.get("target") in (None, ""):
+                    if obj.get("id") not in (None, "") and obj.get("target") in (None, "") and not no_target_pop:
                         obj["target"] = str(obj.pop("id"))
                     obj["id"] = str(obj.pop("op_id"))
                     has_explicit_op_id = True
@@ -1340,10 +2551,30 @@ def load_spec(paths):
                     obj["target"] = str(obj["target"])
                     has_explicit_op_id = True
                 elif obj.get("id") not in (None, ""):
-                    obj["target"] = str(obj.pop("id"))          # the id of an svgop names its target element
+                    if no_target_pop:
+                        obj["id"] = str(obj["id"])
+                        has_explicit_op_id = True
+                    else:
+                        obj["target"] = str(obj.pop("id"))      # the id of an svgop names its target element
             if obj.get("id") in (None, ""):
                 if kind == "param" and obj.get("of") and obj.get("k") not in (None, ""):
-                    obj["id"] = "%s.%s" % (obj["of"], obj["k"])
+                    base_pid = "%s.%s" % (obj["of"], obj["k"])
+                    has_why_change = bool(str(obj.get("why_change") or "").strip())
+                    same_file = [r for r in order if r.get("t") == "param" and r.get("_file") == name
+                                 and (r["id"] == base_pid or r["id"].startswith(base_pid + "#"))]
+                    if same_file and not has_why_change:
+                        val_norm = norm(str(obj.get("v", "")))
+                        same_val_id = next((r["id"] for r in same_file if norm(str(r.get("v", ""))) == val_norm), None)
+                        if same_val_id is not None:
+                            obj["id"] = same_val_id
+                        else:
+                            used_ids = set(r["id"] for r in order)
+                            suffix = 2
+                            while ("%s#%d" % (base_pid, suffix)) in used_ids:
+                                suffix += 1
+                            obj["id"] = "%s#%d" % (base_pid, suffix)
+                    else:
+                        obj["id"] = base_pid
                 else:
                     counters[kind] = counters.get(kind, 0) + 1
                     obj["id"] = "%s~%d" % (AUTO_PREFIX.get(kind, "Z"), counters[kind])
@@ -1364,6 +2595,16 @@ def load_spec(paths):
                 if sig is not None:
                     for index, old in enumerate(order):
                         if old["t"] == "svgop" and _svgop_sig(old) == sig:
+                            obj["id"] = old["id"]
+                            obj["ver"] = old.get("ver", 1) + 1
+                            order[index] = obj
+                            replaced = True
+                            break
+            if not replaced and clash is None and kind == "rel" and obj["id"].startswith("L~"):
+                rsig = (obj.get("a"), obj.get("b"), obj.get("type"))
+                if all(v not in (None, "") for v in rsig):
+                    for index, old in enumerate(order):
+                        if old["t"] == "rel" and (old.get("a"), old.get("b"), old.get("type")) == rsig:
                             obj["id"] = old["id"]
                             obj["ver"] = old.get("ver", 1) + 1
                             order[index] = obj
@@ -1397,54 +2638,90 @@ REQUIRED = {"node": ("label",), "edge": ("a", "b"), "param": ("of", "k", "v"), "
             "rel": ("type", "a", "b"), "req": ("text", "status"), "issue": ("detail",), "note": ("text",),
             "field": ("name",), "ack": ("ids",), "svgop": ("do",)}
 REFERENCES = {"edge": ("a", "b"), "param": ("of",), "rel": ("a", "b"), "note": ("at",),
-              "node": ("group",), "group": ("parent",)}
+              "node": ("group",), "group": ("parent", "zoom_of")}
 REF_TYPES = {
     ("edge", "a"): ("node",),
     ("edge", "b"): ("node",),
     ("param", "of"): ("node",),
     ("node", "group"): ("group",),
     ("group", "parent"): ("group",),
+    ("group", "zoom_of"): ("node", "group"),
     ("rel", "a"): ("node", "group"),
     ("rel", "b"): ("node", "group"),
 }
-DIRECTION_CUES = (r"\bfrom\b(?P<x>.{2,90}?)\b(?:to|into|towards?|through)\b(?P<y>.{2,90})",
-                  r"(?P<x>.{2,90}?)\b(?:is|was|were|are)?\s*(?:then\s+)?(?:fed|passed|pumped|transferred|introduced|injected|"
-                  r"delivered|directed|sent|routed|conveyed|supplied|returned|recycled)\s+(?:back\s+)?(?:in)?to\b(?P<y>.{2,90})",
-                  r"(?P<x>.{2,90}?)\b(?:flows?|flowed|enters?|entered|passes|goes|went)\s+(?:in)?to\b(?P<y>.{2,90})",
-                  r"(?P<x>.{2,90}?)\b(?:followed by|and then|before)\b(?P<y>.{2,90})",
-                  u"(?P<x>.{1,40}?)(?:\u8fdb\u5165|\u6d41\u5411|\u9001\u5165|\u8f93\u9001\u81f3|\u901a\u5165|\u8fd4\u56de\u81f3|\u4e4b\u540e)(?P<y>.{1,40})")
+DIRECTION_CUES = (
+    r"\bfrom\b(?P<x>.{2,90}?)\b(?:to|into|towards?|through)\b(?P<y>.{2,90})",
+    r"(?P<x>.{2,90}?)\b(?:is|was|were|are)?\s*(?:then\s+)?(?:fed|passed|pumped|transferred|introduced|injected|"
+    r"delivered|directed|sent|routed|conveyed|supplied|returned|recycled)\s+(?:back\s+)?(?:in)?to\b(?P<y>.{2,90})",
+    r"(?P<x>.{2,90}?)\b(?:flows?|flowed|enters?|entered|passes|goes|went)\s+(?:in)?to\b(?P<y>.{2,90})",
+    r"(?P<x>.{2,90}?)\b(?:activates?|inhibits?|represses?|suppresses?|blocks?|phosphorylates?|dephosphorylates?|"
+    r"ubiquitinates?|methylates?|catalyzes?|catalyses?|cleaves?|degrades?|induces?|upregulates?|downregulates?|"
+    r"transcribes?|binds?\s+to|secretes?|recruits?)\b(?!\s+by\b)(?P<y>.{2,90})",
+    r"(?P<x>.{2,90}?)\b(?:followed by|and then|before)\b(?P<y>.{2,90})",
+    u"(?P<x>.{1,40}?)(?:\u8fdb\u5165|\u6d41\u5411|\u9001\u5165|\u8f93\u9001\u81f3|\u901a\u5165|\u8fd4\u56de\u81f3|\u4e4b\u540e|"
+    u"\u6fc0\u6d3b|\u6291\u5236|\u963b\u65ad|\u50ac\u5316|\u78f7\u9178\u5316|\u964d\u89e3|\u8bf1\u5bfc|\u4e0a\u8c03|"
+    u"\u4e0b\u8c03|\u7ed3\u5408|\u8f6c\u5f55|\u8c03\u63a7)(?P<y>.{1,40})",
+)
 REVERSE_DIRECTION_CUES = (
     r"(?P<y>[^,;]{2,90}?)\b(?:receives?|received|receiving)\b[^,;]{0,40}?\bfrom\b(?P<x>[^,;]{2,90})",
+    r"(?P<y>[^,;]{2,90}?)\b(?:is|are|was|were)\s+(?:activated|inhibited|repressed|suppressed|blocked|phosphorylated|"
+    r"dephosphorylated|ubiquitinated|methylated|degraded|catalyzed|catalysed|cleaved|induced|upregulated|"
+    r"downregulated|regulated)\s+by\b(?P<x>[^,;]{2,90})",
     r"(?P<y>[^,;]{2,90}?)\b(?:is|was|were|are)\s+(?:then\s+)?(?:fed|supplied|charged|heated|cooled|powered|driven|pressurized|purged|drawn|taken|collected|received)\s+(?:from|by)\b(?P<x>[^,;]{2,90})",
     r"(?P<y>[^,;]{2,90}?)\b(?:fed|supplied|drawn|taken|withdrawn|collected|received|derived|obtained)\s+(?:directly\s+)?from\b(?P<x>[^,;]{2,90})",
     r"(?P<y>[^,;]{2,60}?)\b(?:after|following)\b(?P<x>[^,;]{2,60})",
+    u"(?P<y>[^,;\uff0c\uff1b]{1,40}?)(?:\u53d7|\u88ab)(?P<x>[^,;\uff0c\uff1b]{1,12}?)(?:\u6291\u5236|\u6fc0\u6d3b|\u50ac\u5316|\u8c03\u63a7|\u963b\u65ad|\u78f7\u9178\u5316|\u964d\u89e3|\u8bf1\u5bfc)",
     u"(?P<y>[^,;\uff0c\uff1b]{1,40}?)\u7531(?P<x>[^,;\uff0c\uff1b]{1,40}?)(?:\u9001\u5165|\u4f9b\u5e94|\u4f9b\u6599|\u4f9b\u7ed9|\u8fdb\u6599|\u8f93\u9001|\u901a\u5165|\u52a0\u70ed|\u51b7\u5374|\u63d0\u4f9b|\u9001|\u4f9b|\u8fdb)(?=$|[\\s,.;\uff0c\u3002\uff1b\u3001])",
 )
 CLAUSE_SPLIT = re.compile(u"[;\uff1b]|\\b(?:whereas|while|however|but|although)\\b", re.IGNORECASE)
 NEGATION_CUE = re.compile(
     u"(?:\\b(?:not|never|without|instead\\s+of|rather\\s+than|cannot|can't|neither|nor)\\b|"
-    u"\u672a|\u4e0d(?!\u9508\u94a2|\u540c|\u65ad|\u505c)|\u6ca1\u6709|\u5e76\u975e|\u800c\u975e)",
+    u"\u672a|\u4e0d(?!\u9508\u94a2|\u540c|\u65ad|\u505c|\u4ec5|\u4f46|\u53ea|\u9650\u4e8e)|\u6ca1\u6709|\u5e76\u975e|\u800c\u975e)",
     re.IGNORECASE,
 )
 
-# Built-in fallback synced 1:1 with resources/symbols.json (22 canonical symbols).
-# Ordering places specific multi-word symbols before generic vessel/analyzer and never steals bare reactor/cell/microwave.
+# Built-in fallback synced 1:1 with resources/symbols.json (32 canonical symbols).
+# Ordering places specific multi-word, electrochemical, and sensor symbols before bio_cell and generic vessel/analyzer.
 _DEFAULT_SYMBOL_WORDS = (
-    ("bioreactor", ("bioreactor", "fermenter", "fermentor", "incubator", "shaker",
-                    u"\u751f\u7269\u53cd\u5e94\u5668", u"\u53d1\u9175\u7f50", u"\u57f9\u517b\u7bb1", u"\u6447\u5e8a")),
-    ("echem", ("electrochemical cell", "electrolyzer", "electrolyser", "fuel cell", "flow cell", "coin cell",
-               "h-cell", "three-electrode", "battery cycler", "battery", "working electrode", "counter electrode",
-               "reference electrode", "electrode", "anode", "cathode", "salt bridge",
-               u"\u7535\u5316\u5b66\u6c60", u"\u7535\u89e3\u69fd", u"\u5de5\u4f5c\u7535\u6781",
+    ("bioreactor", ("bioreactor", "fermenter", "fermentor", "co2 incubator", "incubator", "shaker",
+                    u"\u751f\u7269\u53cd\u5e94\u5668", u"\u53d1\u9175\u7f50", u"\u4e8c\u6c27\u5316\u78b3\u57f9\u517b\u7bb1",
+                    u"\u57f9\u517b\u7bb1", u"\u6447\u5e8a")),
+    ("tube_reactor", ("tube reactor", "tubular reactor", "flow reactor", "quartz tube reactor", "fixed-bed reactor",
+                      "fixed bed reactor", "packed-bed reactor", "packed bed reactor", "plug-flow reactor",
+                      "microreactor", "pfr", "catalytic bed",
+                      u"\u7ba1\u5f0f\u53cd\u5e94\u5668", u"\u56fa\u5b9a\u5e8a\u53cd\u5e94\u5668", u"\u56fa\u5b9a\u5e8a",
+                      u"\u6d41\u52a8\u53cd\u5e94\u5668", u"\u586b\u5145\u5e8a\u53cd\u5e94\u5668", u"\u5fae\u53cd\u5e94\u5668",
+                      u"\u77f3\u82f1\u7ba1\u53cd\u5e94\u5668")),
+    ("echem", ("electrochemical cell", "photoelectrochemical cell", "pec cell", "electrolytic cell",
+               "electrolyzer", "electrolyser", "fuel cell", "flow cell", "coin cell", "pouch cell",
+               "h-cell", "three-electrode", "three electrode", "two-electrode", "battery cycler", "battery",
+               "working electrode", "counter electrode", "reference electrode", "electrode", "anode", "cathode",
+               "salt bridge", u"\u7535\u5316\u5b66\u6c60", u"\u5149\u7535\u5316\u5b66\u6c60", u"\u7535\u89e3\u6c60",
+               u"\u7535\u89e3\u69fd", u"\u71c3\u6599\u7535\u6c60", u"\u6d41\u52a8\u6c60", u"\u5de5\u4f5c\u7535\u6781",
                u"\u5bf9\u7535\u6781", u"\u53c2\u6bd4\u7535\u6781", u"\u7535\u6781", u"\u7535\u6c60")),
-    ("membrane", ("proton exchange membrane", "membrane", "dialysis", "ultrafiltration", "reverse osmosis",
-                  "nanofiltration", u"\u8d28\u5b50\u4ea4\u6362\u819c", u"\u819c\u7ec4\u4ef6", u"\u819c", u"\u900f\u6790")),
-    ("centrifuge", ("ultracentrifuge", "centrifuge", u"\u79bb\u5fc3\u673a")),
+    ("microscope", ("confocal microscope", "fluorescence microscope", "optical microscope", "light microscope",
+                    "two-photon microscope", "inverted microscope", "microscope",
+                    u"\u5171\u805a\u7126\u663e\u5fae\u955c", u"\u8367\u5149\u663e\u5fae\u955c",
+                    u"\u5149\u5b66\u663e\u5fae\u955c", u"\u5012\u7f6e\u663e\u5fae\u955c", u"\u663e\u5fae\u955c")),
+    ("receptor", ("membrane receptor", "cell-surface receptor", "transmembrane receptor", "nuclear receptor",
+                  "toll-like receptor", "chimeric antigen receptor", "receptor", "gpcr", "rtk", "ion channel",
+                  "channel protein", "transporter", "integrin", "tlr", "tcr", "bcr",
+                  u"\u53d7\u4f53", u"\u819c\u53d7\u4f53", u"\u6838\u53d7\u4f53", u"\u79bb\u5b50\u901a\u9053",
+                  u"\u901a\u9053\u86cb\u767d", u"\u8f6c\u8fd0\u86cb\u767d")),
+    ("membrane", ("proton exchange membrane", "ion exchange membrane", "anion exchange membrane",
+                  "cation exchange membrane", "filtration membrane", "ultrafiltration membrane",
+                  "reverse osmosis membrane", "nafion membrane", "membrane", "dialysis", "ultrafiltration",
+                  "reverse osmosis", "nanofiltration",
+                  u"\u8d28\u5b50\u4ea4\u6362\u819c", u"\u79bb\u5b50\u4ea4\u6362\u819c", u"\u8fc7\u6ee4\u819c",
+                  u"\u8d85\u6ee4\u819c", u"\u53cd\u6e17\u900f\u819c", u"\u7eb3\u6ee4\u819c",
+                  u"\u819c\u7ec4\u4ef6", u"\u900f\u6790\u819c", u"\u900f\u6790")),
+    ("centrifuge", ("ultracentrifuge", "microcentrifuge", "centrifuge", u"\u8d85\u901f\u79bb\u5fc3\u673a", u"\u79bb\u5fc3\u673a")),
     ("compressor", ("compressor", "blower", u"\u538b\u7f29\u673a", u"\u9f13\u98ce\u673a")),
     ("light", ("laser", "xenon lamp", "uv lamp", "uv led", "light source", "solar simulator", "lamp", "led",
                "bandpass filter", "optical filter", "beam splitter", "optical fiber", "lens", "mirror",
-               u"\u5149\u6e90", u"\u6fc0\u5149\u5668", u"\u6fc0\u5149", u"\u7d2b\u5916\u706f",
-               u"\u6ee4\u5149\u7247", u"\u900f\u955c", u"\u53cd\u5c04\u955c", u"\u5206\u5149\u955c", u"\u5149\u7ea4")),
+               u"\u5149\u6e90", u"\u6fc0\u5149\u5668", u"\u6fc0\u5149", u"\u7d2b\u5916\u706f", u"\u6c19\u706f",
+               u"\u592a\u9633\u5149\u6a21\u62df\u5668", u"\u6ee4\u5149\u7247", u"\u900f\u955c",
+               u"\u53cd\u5c04\u955c", u"\u5206\u5149\u955c", u"\u5149\u7ea4")),
     ("power", ("power supply", "high-voltage supply", "high voltage supply", "rf generator", "microwave generator",
                "microwave source", "plasma", "potentiostat", "galvanostat", "electrochemical workstation",
                u"\u7535\u6e90", u"\u9ad8\u538b\u7535\u6e90", u"\u6052\u7535\u4f4d\u4eea",
@@ -1453,7 +2730,7 @@ _DEFAULT_SYMBOL_WORDS = (
     ("pump", ("syringe pump", "peristaltic pump", "vacuum pump", "turbomolecular pump", "rotary pump",
               "scroll pump", "diffusion pump", "ion pump", "metering pump", "pump",
               u"\u5206\u5b50\u6cf5", u"\u673a\u68b0\u6cf5", u"\u8815\u52a8\u6cf5", u"\u6ce8\u5c04\u6cf5",
-              u"\u771f\u7a7a\u6cf5", u"\u6cf5")),
+              u"\u771f\u7a7a\u6cf5", u"\u67f1\u585e\u6cf5", u"\u8ba1\u91cf\u6cf5", u"\u6cf5")),
     ("valve", ("back-pressure regulator", "three-way valve", "gate valve", "needle valve", "check valve",
                "solenoid valve", "butterfly valve", "relief valve", "regulator", "valve",
                u"\u80cc\u538b\u9600", u"\u4e09\u901a\u9600", u"\u7535\u78c1\u9600", u"\u6b62\u56de\u9600",
@@ -1462,24 +2739,31 @@ _DEFAULT_SYMBOL_WORDS = (
                    "evaporator", "preheater", u"\u51b7\u51dd\u5668", u"\u51b7\u51dd", u"\u6362\u70ed\u5668",
                    u"\u6362\u70ed", u"\u51b7\u5374\u5668", u"\u518d\u6cb8\u5668", u"\u84b8\u53d1\u5668",
                    u"\u65cb\u84b8", u"\u9884\u70ed\u5668")),
-    ("furnace", ("tube furnace", "heating tape", "hot plate", "oil bath", "water bath", "furnace", "oven",
-                 "heater", "lyophilizer", "dryer", "sputter", "cvd", "ald",
+    ("furnace", ("tube furnace", "muffle furnace", "heating tape", "hot plate", "oil bath", "water bath", "furnace",
+                 "oven", "heater", "lyophilizer", "dryer", "sputter", "cvd", "ald",
                  u"\u52a0\u70ed\u7089", u"\u7ba1\u5f0f\u7089", u"\u9a6c\u5f17\u7089", u"\u70d8\u7bb1",
-                 u"\u52a0\u70ed\u5e26", u"\u4f34\u70ed\u5e26", u"\u52a0\u70ed\u53f0", u"\u6cb9\u6d74", u"\u6c34\u6d74")),
+                 u"\u52a0\u70ed\u5e26", u"\u4f34\u70ed\u5e26", u"\u52a0\u70ed\u53f0", u"\u6cb9\u6d74",
+                 u"\u6c34\u6d74", u"\u51bb\u5e72\u673a")),
     ("column", ("distillation column", "demethanizer", "deethanizer", "depropanizer", "distillation",
                 "fractionator", "column", "tower", u"\u7cbe\u998f\u5854", u"\u84b8\u998f\u5854",
                 u"\u5206\u79bb\u5854", u"\u8131\u7532\u70f7\u5854", u"\u8131\u4e59\u70f7\u5854",
                 u"\u5854", u"\u8272\u8c31\u67f1")),
-    ("detector", ("spectrophotometer", "spectrometer", "uv-vis", "ftir", "raman", "microscope", "fluorometer",
+    ("microplate", ("microplate", "96-well plate", "384-well plate", "24-well plate", "12-well plate", "6-well plate",
+                    "multiwell plate", "multi-well plate", "well plate", "microtiter plate", "elisa plate",
+                    "culture plate", "petri dish", u"\u5fae\u5b54\u677f", u"\u9176\u6807\u677f", u"\u5b54\u677f",
+                    u"96\u5b54\u677f", u"384\u5b54\u677f", u"\u57f9\u517b\u76bf", u"\u57f9\u517b\u677f")),
+    ("detector", ("spectrophotometer", "spectrometer", "uv-vis", "ftir", "raman", "fluorometer",
                   "monochromator", "cuvette", "camera", "photodiode", "pmt", "ccd", "sem", "tem", "afm",
                   "xrd", "xps", "xrf", "detector", u"\u5149\u8c31\u4eea", u"\u5149\u8c31",
-                  u"\u5206\u5149\u5149\u5ea6\u8ba1", u"\u663e\u5fae\u955c", u"\u68c0\u6d4b\u5668",
+                  u"\u5206\u5149\u5149\u5ea6\u8ba1", u"\u68c0\u6d4b\u5668",
                   u"\u5355\u8272\u4eea", u"\u7535\u955c", u"\u884d\u5c04\u4eea", u"\u7ea2\u5916", u"\u62c9\u66fc")),
-    ("analyzer", ("chromatograph", "hplc", "uplc", "gc-ms", "lc-ms", "icp-ms", "icp-oes", "gc", "nmr", "bet",
-                  "tga", "dsc", "gpc", "dls", "pcr", "qpcr", "elisa", "autosampler", "calorimeter",
-                  "viscometer", "rheometer", "analyzer", "analyser", u"\u6db2\u76f8\u8272\u8c31",
-                  u"\u8272\u8c31\u4eea", u"\u8272\u8c31", u"\u8d28\u8c31", u"\u6838\u78c1",
-                  u"\u70ed\u91cd", u"\u5206\u6790\u4eea")),
+    ("analyzer", ("chromatograph", "flow cytometer", "cell sorter", "facs", "plate reader", "microplate reader",
+                  "thermal cycler", "thermocycler", "sequencer", "nanodrop", "hplc", "uplc", "gc-ms", "lc-ms",
+                  "icp-ms", "icp-oes", "gc", "nmr", "bet", "tga", "dsc", "gpc", "dls", "qrt-pcr", "rt-pcr", "qpcr",
+                  "pcr", "elisa", "autosampler", "calorimeter", "viscometer", "rheometer", "analyzer", "analyser",
+                  u"\u6db2\u76f8\u8272\u8c31", u"\u8272\u8c31\u4eea", u"\u8272\u8c31", u"\u8d28\u8c31",
+                  u"\u6838\u78c1", u"\u70ed\u91cd", u"\u6d41\u5f0f\u7ec6\u80de\u4eea", u"\u9176\u6807\u4eea",
+                  u"\u6d4b\u5e8f\u4eea", u"pcr\u4eea", u"\u5206\u6790\u4eea")),
     ("controller", ("mass flow controller", "flow controller", "mfc", "pid", "plc", "daq", "oscilloscope",
                     "controller", "computer", "data acquisition",
                     u"\u8d28\u91cf\u6d41\u91cf\u63a7\u5236\u5668", u"\u63a7\u5236\u5668", u"\u8ba1\u7b97\u673a")),
@@ -1489,14 +2773,49 @@ _DEFAULT_SYMBOL_WORDS = (
                 u"\u6db2\u4f4d\u8ba1", u"\u771f\u7a7a\u8ba1", u"\u538b\u529b\u8868", u"\u4f20\u611f\u5668", u"\u63a2\u5934")),
     ("filter", ("syringe filter", "filter", u"\u8fc7\u6ee4\u5668")),
     ("syringe", ("syringe", u"\u6ce8\u5c04\u5668")),
-    ("mixer", ("mixing chamber", "mixer", "stirrer", "agitator", "sonicator",
-               u"\u6405\u62cc\u5668", u"\u6df7\u5408\u5668", u"\u6df7\u5408\u5ba4")),
+    ("pipette", ("micropipette", "multichannel pipette", "pipette", "pipettor", "dropper",
+                 u"\u79fb\u6db2\u5668", u"\u79fb\u6db2\u67aa", u"\u5fae\u91cf\u79fb\u6db2\u5668",
+                 u"\u591a\u901a\u9053\u79fb\u6db2\u5668", u"\u6ef4\u7ba1")),
+    ("gel", ("sds-page", "agarose gel", "polyacrylamide gel", "page gel", "western blot", "immunoblot",
+             "northern blot", "southern blot", "gel electrophoresis", "electrophoresis", "gel",
+             u"\u743c\u8102\u7cd6\u51dd\u80f6", u"\u805a\u4e19\u70ef\u9170\u80fa\u51dd\u80f6",
+             u"\u7535\u6cf3\u80f6", u"\u7535\u6cf3\u4eea", u"\u7535\u6cf3",
+             u"\u86cb\u767d\u5370\u8ff9", u"\u514d\u75ab\u5370\u8ff9", u"\u51dd\u80f6")),
+    ("plasmid", ("plasmid", "plasmid vector", "expression vector", "cloning vector", "viral vector",
+                 "lentiviral vector", "lentivirus", "aav vector", "bacmid", "cosmid",
+                 u"\u8d28\u7c92", u"\u8868\u8fbe\u8f7d\u4f53", u"\u514b\u9686\u8f7d\u4f53",
+                 u"\u6162\u75c5\u6bd2\u8f7d\u4f53", u"\u6162\u75c5\u6bd2")),
+    ("dna", ("dna", "cdna", "mrna", "sirna", "mirna", "shrna", "sgrna", "grna", "rna", "crispr", "gene",
+             "chromosome", "chromatin", "genome", "double helix", "oligonucleotide", "primer", "amplicon",
+             u"\u57fa\u56e0", u"\u67d3\u8272\u4f53", u"\u67d3\u8272\u8d28", u"\u57fa\u56e0\u7ec4",
+             u"\u6838\u9178", u"\u5f15\u7269", u"\u8f6c\u5f55\u672c",
+             u"\u8131\u6c27\u6838\u7cd6\u6838\u9178", u"\u6838\u7cd6\u6838\u9178")),
+    ("protein", ("protein complex", "enzyme complex", "signaling complex", "protein", "enzyme", "kinase",
+                 "phosphatase", "protease", "antibody", "immunoglobulin", "igg", "cytokine", "ligand", "peptide",
+                 "polypeptide", "transcription factor", "cas9", "histone", "ubiquitin",
+                 u"\u86cb\u767d\u590d\u5408\u7269", u"\u9176\u590d\u5408\u7269", u"\u86cb\u767d\u8d28",
+                 u"\u86cb\u767d", u"\u9176", u"\u6fc0\u9176", u"\u78f7\u9178\u9176", u"\u86cb\u767d\u9176",
+                 u"\u6297\u4f53", u"\u4e00\u6297", u"\u4e8c\u6297", u"\u7ec6\u80de\u56e0\u5b50",
+                 u"\u914d\u4f53", u"\u591a\u80bd", u"\u8f6c\u5f55\u56e0\u5b50")),
+    ("bio_cell", ("t cell", "b cell", "nk cell", "t-cell", "b-cell", "nk-cell", "car-t cell", "hek293", "hek293t",
+                  "hela", "cho cell", "jurkat", "stem cell", "cancer cell", "tumor cell", "tumour cell",
+                  "host cell", "immune cell", "dendritic cell", "macrophage", "monocyte", "neutrophil",
+                  "fibroblast", "epithelial cell", "endothelial cell", "neuron", "hepatocyte", "cardiomyocyte",
+                  "bacterial cell", "yeast cell", "e. coli", "organoid", "spheroid", "cell line", "cell culture",
+                  "cell", u"t\u7ec6\u80de", u"b\u7ec6\u80de", u"nk\u7ec6\u80de", u"\u5e72\u7ec6\u80de",
+                  u"\u764c\u7ec6\u80de", u"\u80bf\u7624\u7ec6\u80de", u"\u5bbf\u4e3b\u7ec6\u80de",
+                  u"\u514d\u75ab\u7ec6\u80de", u"\u5de8\u566c\u7ec6\u80de", u"\u795e\u7ecf\u5143",
+                  u"\u7c7b\u5668\u5b98", u"\u7ec6\u80de", u"\u83cc\u4f53", u"\u5927\u80a0\u6746\u83cc", u"\u9175\u6bcd")),
+    ("mixer", ("mixing chamber", "vortex mixer", "mixer", "stirrer", "agitator", "sonicator", "homogenizer",
+               u"\u6405\u62cc\u5668", u"\u6df7\u5408\u5668", u"\u6df7\u5408\u5ba4",
+               u"\u6da1\u65cb\u4eea", u"\u5300\u6d46\u4eea")),
     ("tank", ("cold trap", "cryostat", "dewar", "glovebox", "scrubber", "absorber", "adsorber", "cyclone",
               "separator", "tank", "reservoir", "drum", "trap", u"\u51b7\u9631", u"\u4f4e\u6e29\u6052\u6e29\u5668",
               u"\u675c\u74e6", u"\u624b\u5957\u7bb1", u"\u5206\u79bb\u5668", u"\u50a8\u7f50", u"\u7f50")),
-    ("vessel", ("photoreactor", "reactor", "vessel", "flask", "autoclave", "beaker", "cell", "chamber", "saturator",
+    ("vessel", ("photoreactor", "reactor", "vessel", "flask", "autoclave", "beaker", "chamber", "saturator",
                 u"\u53cd\u5e94\u5668", u"\u53cd\u5e94\u91dc", u"\u5149\u53cd\u5e94\u5668", u"\u70e7\u74f6",
-                u"\u9ad8\u538b\u91dc", u"\u6c34\u9971\u548c\u5668", u"\u9971\u548c\u5668", u"\u5bb9\u5668", u"\u8154")),
+                u"\u9ad8\u538b\u91dc", u"\u6c34\u9971\u548c\u5668", u"\u9971\u548c\u5668", u"\u5bb9\u5668",
+                u"\u53cd\u5e94\u8154", u"\u771f\u7a7a\u8154")),
 )
 _DEFAULT_GENERIC_PORTS = {"left": ("left", None), "right": ("right", None), "top": ("top", None), "bottom": ("bottom", None),
                           "in": (None, "in"), "inlet": (None, "in"), "out": (None, "out"), "outlet": (None, "out")}
@@ -1508,11 +2827,26 @@ _DEFAULT_SYMBOL_PORTS = {
         "sample": ("right", "out", ("sample", "sampling", u"\u53d6\u6837")),
         "harvest": ("bottom", "out", ("harvest", "drain", "broth", u"\u653e\u6599", u"\u6392\u6db2", u"\u53d1\u9175\u6db2")),
     },
+    "tube_reactor": {
+        "feed": ("left", "in", ("feed", "inlet", u"\u8fdb\u6599", u"\u5165\u53e3")),
+        "outlet": ("right", "out", ("outlet", "effluent", "product", u"\u51fa\u53e3", u"\u4ea7\u7269")),
+        "jacket_in": ("bottom", "in", ("jacket inlet", u"\u5939\u5957\u8fdb")),
+        "jacket_out": ("top", "out", ("jacket outlet", u"\u5939\u5957\u51fa")),
+    },
     "echem": {
         "anode": ("left", "both", ("anode", u"\u9633\u6781")),
         "cathode": ("right", "both", ("cathode", u"\u9634\u6781")),
         "electrolyte_in": ("bottom", "in", ("electrolyte inlet", u"\u7535\u89e3\u6db2\u8fdb")),
         "gas_out": ("top", "out", ("gas outlet", "exhaust", u"\u6392\u6c14")),
+    },
+    "microscope": {
+        "sample_in": ("left", "in", ("sample", "slide", "stage", u"\u6837\u54c1", u"\u8f7d\u7269\u53f0")),
+        "beam_in": ("top", "in", ("excitation", "laser", "beam", u"\u6fc0\u53d1\u5149", u"\u5165\u5c04\u5149")),
+        "signal": ("right", "out", ("image", "emission", "signal", "data", u"\u6210\u50cf", u"\u4fe1\u53f7")),
+    },
+    "receptor": {
+        "ligand_in": ("top", "in", ("ligand", "binding", "agonist", u"\u914d\u4f53", u"\u7ed3\u5408")),
+        "signal_out": ("bottom", "out", ("signal", "downstream", u"\u4fe1\u53f7", u"\u4e0b\u6e38")),
     },
     "membrane": {
         "feed": ("left", "in", ("feed", u"\u8fdb\u6599")),
@@ -1532,12 +2866,20 @@ _DEFAULT_SYMBOL_PORTS = {
         "bottom": ("bottom", "both", ("bottom", "bottoms", "residue", u"\u5854\u5e95", u"\u5e95\u90e8", u"\u91dc\u6db2")),
         "reflux": ("top", "in", ("reflux", u"\u56de\u6d41")),
     },
+    "microplate": {
+        "sample_in": ("top", "in", ("sample", "dispense", "seed", u"\u52a0\u6837", u"\u63a5\u79cd")),
+        "readout": ("right", "out", ("readout", "absorbance", "fluorescence", u"\u8bfb\u6570", u"\u68c0\u6d4b")),
+    },
     "exchanger": {
         "process_in": ("left", "in", ("process inlet", "vapor inlet", "vapour inlet", "hot inlet", u"\u7269\u6599\u8fdb\u53e3")),
         "process_out": ("right", "out", ("process outlet", "condensate", "hot outlet", u"\u51b7\u51dd\u6db2", u"\u7269\u6599\u51fa\u53e3")),
         "coolant_in": ("bottom", "in", ("coolant inlet", "cooling water inlet", "water inlet", "cold inlet", u"\u51b7\u5374\u6c34\u8fdb",
                                         u"\u51b7\u5374\u6c34\u5165")),
         "coolant_out": ("top", "out", ("coolant outlet", "cooling water outlet", "water outlet", "cold outlet", u"\u51b7\u5374\u6c34\u51fa")),
+    },
+    "mixer": {
+        "in": ("left", "in", ("inlet", "feed", u"\u8fdb\u6599", u"\u5165\u53e3")),
+        "out": ("right", "out", ("outlet", "mixture", u"\u51fa\u53e3", u"\u6df7\u5408\u6db2")),
     },
     "vessel": {
         "feed": ("top", "in", ("feed", "charged", u"\u8fdb\u6599", u"\u52a0\u5165")),
@@ -1547,6 +2889,7 @@ _DEFAULT_SYMBOL_PORTS = {
         "jacket_out": ("top", "out", ("jacket outlet", u"\u5939\u5957\u51fa")),
     },
     "tank": {
+        "in": ("left", "in", ("inlet", "feed", u"\u8fdb\u6599", u"\u5165\u53e3")),
         "gas_out": ("top", "out", ("gas outlet", "vapor outlet", "vapour outlet", "gas phase", "overhead", u"\u6c14\u76f8", u"\u9876\u90e8")),
         "liquid_out": ("bottom", "out", ("liquid outlet", "liquid phase", "drain", u"\u6db2\u76f8", u"\u6392\u6db2")),
     },
@@ -1557,6 +2900,31 @@ _DEFAULT_SYMBOL_PORTS = {
     "filter": {
         "filtrate": ("bottom", "out", ("filtrate", u"\u6ee4\u6db2")),
         "retentate": ("right", "out", ("retentate", "filter cake", "cake", u"\u6ee4\u997c", u"\u6ee4\u6e23")),
+    },
+    "pipette": {
+        "aspirate": ("bottom", "in", ("aspirate", "draw", u"\u5438\u6db2")),
+        "dispense": ("bottom", "out", ("dispense", "aliquot", u"\u52a0\u6837", u"\u79fb\u6db2")),
+    },
+    "gel": {
+        "load": ("top", "in", ("load", "lane", "well", u"\u4e0a\u6837")),
+        "band_out": ("bottom", "out", ("band", "blot", "transfer", u"\u6761\u5e26", u"\u8f6c\u819c")),
+    },
+    "plasmid": {
+        "insert": ("left", "in", ("insert", "clone", "ligation", u"\u63d2\u5165", u"\u8fde\u63a5")),
+        "expression": ("right", "out", ("express", "transfect", "transduce", u"\u8868\u8fbe", u"\u8f6c\u67d3")),
+    },
+    "dna": {
+        "promoter": ("left", "in", ("promoter", "enhancer", u"\u542f\u52a8\u5b50")),
+        "transcript": ("right", "out", ("transcript", "mrna", u"\u8f6c\u5f55")),
+    },
+    "protein": {
+        "binding": ("left", "both", ("binding site", "domain", u"\u7ed3\u5408\u4f4d\u70b9")),
+        "active_site": ("right", "both", ("active site", "catalytic site", u"\u6d3b\u6027\u4f4d\u70b9")),
+    },
+    "bio_cell": {
+        "uptake": ("left", "in", ("uptake", "endocytosis", "import", u"\u6444\u53d6", u"\u5185\u541e")),
+        "secretion": ("right", "out", ("secretion", "release", "export", u"\u5206\u6ccc", u"\u91ca\u653e")),
+        "surface": ("top", "both", ("surface", "membrane", u"\u8868\u9762")),
     },
     "detector": {
         "sample_in": ("left", "in", ("sample inlet", "injection port", u"\u8fdb\u6837")),
@@ -1575,6 +2943,12 @@ _DEFAULT_SYMBOL_PORTS = {
         "signal_out": ("right", "out", ("output", u"\u8f93\u51fa")),
     },
 }
+_DEFAULT_MULTI_PORTS = set((
+    ("controller", "signal_in"),
+    ("vessel", "feed"),
+    ("mixer", "in"),
+    ("tank", "in"),
+))
 _DEFAULT_FLOWCHART_SHAPES = ("box", "decision", "milestone", "terminal", "start", "end")
 
 
@@ -1583,7 +2957,8 @@ def _load_symbols_table():
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "resources", "symbols.json")
     data = load_json(path)
     if not isinstance(data, dict) or not isinstance(data.get("symbols"), dict) or not data["symbols"]:
-        return _DEFAULT_SYMBOL_WORDS, dict(_DEFAULT_GENERIC_PORTS), dict(_DEFAULT_SYMBOL_PORTS), set(_DEFAULT_FLOWCHART_SHAPES)
+        return (_DEFAULT_SYMBOL_WORDS, dict(_DEFAULT_GENERIC_PORTS), dict(_DEFAULT_SYMBOL_PORTS),
+                set(_DEFAULT_FLOWCHART_SHAPES), set(_DEFAULT_MULTI_PORTS))
     generic = dict(_DEFAULT_GENERIC_PORTS)
     if isinstance(data.get("generic_ports"), dict):
         parsed_g = {}
@@ -1598,6 +2973,7 @@ def _load_symbols_table():
             generic = parsed_g
     words_list = []
     ports_map = {}
+    multi_ports = set()
     for sname, spec in data["symbols"].items():
         if not isinstance(spec, dict):
             continue
@@ -1613,36 +2989,151 @@ def _load_symbols_table():
             fallback_ports = _DEFAULT_SYMBOL_PORTS.get(key, {})
             for pname, pval in raw_ports.items():
                 pk = str(pname).strip().lower()
-                if isinstance(pval, (list, tuple)) and len(pval) >= 2:
+                side, way, pw, is_multi = None, "both", None, False
+                if isinstance(pval, dict):
+                    raw_side = pval.get("side")
+                    side = None if raw_side in (None, "", "auto") else str(raw_side)
+                    raw_way = pval.get("direction")
+                    way = str(raw_way) if raw_way not in (None, "") else "both"
+                    is_multi = bool(pval.get("multi"))
+                    if isinstance(pval.get("words"), (list, tuple)):
+                        pw = tuple(str(w) for w in pval["words"] if str(w).strip())
+                elif isinstance(pval, (list, tuple)) and len(pval) >= 2:
                     side = None if pval[0] in (None, "", "auto") else str(pval[0])
                     way = str(pval[1]) if pval[1] not in (None, "") else "both"
-                    if len(pval) >= 3 and isinstance(pval[2], (list, tuple)):
-                        pw = tuple(str(w) for w in pval[2] if str(w).strip())
-                    elif isinstance(raw_pwords.get(pname), (list, tuple)):
+                    if len(pval) >= 3:
+                        if isinstance(pval[2], (list, tuple)):
+                            pw = tuple(str(w) for w in pval[2] if str(w).strip())
+                        elif isinstance(pval[2], dict):
+                            is_multi = bool(pval[2].get("multi"))
+                else:
+                    continue
+                if pw is None:
+                    if isinstance(raw_pwords.get(pname), (list, tuple)):
                         pw = tuple(str(w) for w in raw_pwords[pname] if str(w).strip())
                     elif pk in fallback_ports:
                         pw = fallback_ports[pk][2]
                     else:
                         pw = (pk.replace("_", " "),)
-                    pdict[pk] = (side, way, pw)
+                pdict[pk] = (side, way, pw)
+                if is_multi:
+                    multi_ports.add((key, pk))
             if pdict:
                 ports_map[key] = pdict
     shapes = set(str(s).lower() for s in (data.get("flowchart_shapes") or _DEFAULT_FLOWCHART_SHAPES))
     if not words_list:
-        return _DEFAULT_SYMBOL_WORDS, dict(_DEFAULT_GENERIC_PORTS), dict(_DEFAULT_SYMBOL_PORTS), set(_DEFAULT_FLOWCHART_SHAPES)
-    return tuple(words_list), generic, ports_map, shapes
+        return (_DEFAULT_SYMBOL_WORDS, dict(_DEFAULT_GENERIC_PORTS), dict(_DEFAULT_SYMBOL_PORTS),
+                set(_DEFAULT_FLOWCHART_SHAPES), set(_DEFAULT_MULTI_PORTS))
+    return tuple(words_list), generic, ports_map, shapes, multi_ports
 
 
-SYMBOL_WORDS, GENERIC_PORTS, SYMBOL_PORTS, FLOWCHART_SHAPES = _load_symbols_table()
+SYMBOL_WORDS, GENERIC_PORTS, SYMBOL_PORTS, FLOWCHART_SHAPES, MULTI_PORTS = _load_symbols_table()
 SYMBOL_NAMES = set(name for name, words in SYMBOL_WORDS)
 
+_NON_ECHEM_FLOW_CELL = re.compile(
+    r"\b(?:illumina|sequencing|pacbio|nanopore|minion|promethion|novaseq|hiseq|miseq|nextseq|"
+    r"cytomet\w*|optical|uv|uv-vis|fluorescence|spectrophotomet\w*|raman|ftir|spr|biacore)\b"
+)
+_BIO_MEMBRANE_RE = re.compile(
+    r"\b(?:cell|plasma|nuclear|mitochondrial|lysosomal|endosomal|lipid|bilayer|synaptic|"
+    r"erythrocyte|bacterial|outer|inner|basement|mucous)\s+membranes?\b"
+)
+_BIO_REGULATOR_RE = re.compile(
+    r"\b(?:transcription(?:al)?|gene|immune|master|key|global|negative|positive|epigenetic|"
+    r"metabolic|cell[- ]cycle|pathway|response|autophagy|apoptosis|allosteric|feedback|"
+    r"translation(?:al)?|chromatin|growth|signaling|signalling)\s+regulators?\b"
+)
+_BIO_PUMP_RE = re.compile(
+    r"\b(?:proton|calcium|ca2\+?|sodium|na\+?/k\+?|potassium|efflux|drug[- ]efflux|mdr|abc|"
+    r"atpase|h\+?|serca|vacuolar|v-type|p-type|sarcoplasmic)\s+pumps?\b"
+)
+_UHV_ION_PUMP_CTX = re.compile(r"\b(?:vacuum|uhv|sputter|titanium|sublimation|torr|pa|chamber|gauge)\b")
+_BIO_VESSEL_RE = re.compile(
+    r"\b(?:blood|lymphatic|coronary|cerebral|pulmonary|retinal|micro|capillary|tumor|tumour)\s+vessels?\b"
+)
+_SPIN_COLUMN_RE = re.compile(
+    r"\b(?:spin\s+columns?|chromatography\s+spin|silica\s+spin|microspin\s+columns?|"
+    r"desalting\s+spin|affinity\s+spin|spinal\s+columns?|vertebral\s+columns?)\b"
+)
+_NON_BIO_CELL_RE = re.compile(
+    r"\b(?:flow|load|solar|photovoltaic|unit|fuel|coin|pouch|button|dry|electrochemical|"
+    r"photoelectrochemical|pec|electrolytic|h|half|quartz|optical|sample|cuvette|galvanic|"
+    r"voltaic|reference|measuring|conductivity|raman|ftir|uv|in[- ]situ|dialysis|diffusion|"
+    r"permeation|pressure|high[- ]pressure|raman|diamond\s+anvil)[\s-]+cells?\b|\bcell\s+constant\b"
+)
+_LED_PAIRED_RE = re.compile(
+    r"\bleds?\b.{0,20}\b(?:lamp|light|array|source|diode|bulb|illumination|module|panel|chip|strip)s?\b|"
+    r"\b(?:uv|blue|red|green|white|ir|infrared|nir|high[- ]power|smd|cob)\s+leds?\b"
+)
+_BIO_PROBE_RE = re.compile(
+    r"\b(?:dna|rna|mrna|oligo(?:nucleotide)?|nucleic|hybridization|fluorescence|fluorescent|"
+    r"molecular|taqman|fish|qpcr)\s+probes?\b"
+)
+_NON_BIO_GEL_RE = re.compile(r"\b(?:silica|sol)[\s-]+gel\b")
+_BIO_PLASMA_RE = re.compile(
+    r"\b(?:plasma\s+(?:membranes?|cells?|proteins?|levels?|concentrations?|samples?|lipids?|"
+    r"glucose|rna|dna|fraction|markers?|transfusions?|viscosity|clearance|half[- ]life|b[- ]cells?|blasts?)|"
+    r"(?:blood|human|mouse|rat|patient|serum|seminal|platelet[- ]rich|cell[- ]free|fresh[- ]frozen)\s+plasma|"
+    r"mycoplasma|cytoplasm\w*|nucleoplasm\w*|endoplasm\w*|sarcoplasm\w*|periplasm\w*|toxoplasm\w*)\b"
+)
 
-def _match_symbol_text(text_norm):
+
+def _alias_allowed(sym, alias, text_norm, raw_text, strict_led):
+    al = alias.lower()
+    if sym == "light" and al == "led" and strict_led:
+        if not (re.search(r"(?<![A-Za-z])LEDs?(?![A-Za-z])", raw_text or "") or _LED_PAIRED_RE.search(text_norm)):
+            return False
+    elif sym == "light" and al == "lamp":
+        if not re.search(r"(?<![a-z])lamps?(?![a-z0-9])", text_norm):
+            return False
+        if (re.search(r"\blamp-?\d+[a-z]?\b", text_norm)
+                and not re.search(r"\b(?:xe|xenon|uv|mercury|hg|halogen|tungsten|arc|deuterium|d2|ir|led|solar|visible|blue|red|white|incandescent|fluorescent)\s+lamps?\b", text_norm)):
+            return False
+    elif sym == "echem" and al in ("flow cell", u"\u6d41\u52a8\u6c60"):
+        if _NON_ECHEM_FLOW_CELL.search(text_norm):
+            return False
+    elif sym == "membrane" and al == "membrane":
+        if _BIO_MEMBRANE_RE.search(text_norm):
+            return False
+    elif sym == "valve" and al == "regulator":
+        if _BIO_REGULATOR_RE.search(text_norm):
+            return False
+    elif sym == "pump" and al in ("pump", "ion pump"):
+        if _BIO_PUMP_RE.search(text_norm):
+            return False
+        if re.search(r"\bion\s+pumps?\b", text_norm) and not _UHV_ION_PUMP_CTX.search(text_norm):
+            return False
+    elif sym == "vessel" and al == "vessel":
+        if _BIO_VESSEL_RE.search(text_norm):
+            return False
+    elif sym == "column" and al == "column":
+        if _SPIN_COLUMN_RE.search(text_norm):
+            return False
+    elif sym == "microplate" and al in ("microplate", "plate"):
+        if re.search(r"\b(?:micro)?plate\s+readers?\b", text_norm):
+            return False
+    elif sym == "sensor" and al == "probe":
+        if _BIO_PROBE_RE.search(text_norm):
+            return False
+    elif sym == "gel" and al == "gel":
+        if _NON_BIO_GEL_RE.search(text_norm):
+            return False
+    elif sym == "bio_cell" and al == "cell":
+        if _NON_BIO_CELL_RE.search(text_norm):
+            return False
+    elif sym == "power" and al == "plasma":
+        if _BIO_PLASMA_RE.search(text_norm):
+            return False
+    return True
+
+
+def _match_symbol_text(text_norm, raw_text="", strict_led=True):
     if not text_norm:
         return None
     for name, words in SYMBOL_WORDS:
-        if any(_term_match(w, text_norm, plural=True) for w in words):
-            return name
+        for w in words:
+            if _term_match(w, text_norm, plural=True) and _alias_allowed(name, w, text_norm, raw_text, strict_led):
+                return name
     return None
 
 
@@ -1650,26 +3141,32 @@ def symbol_of(node, apparatus=True):
     """The symbol of a node: its sym when that names a canonical symbol or alias, otherwise one suggested by
     its label (outside parentheses first, then full label/alias) on apparatus figures; never on route or
     process figures, and never when sym names a flowchart shape (e.g. sym: box)."""
-    symbol = norm(node.get("sym", ""))
+    raw_sym = str(node.get("sym", "") or "")
+    symbol = norm(raw_sym)
     if symbol:
         if symbol in SYMBOL_NAMES:
             return symbol
         if symbol in FLOWCHART_SHAPES:
             return None
-        return _match_symbol_text(symbol)
+        return _match_symbol_text(symbol, raw_text=raw_sym, strict_led=False)
     if not apparatus or str(node.get("kind", "")).lower() in ("step", "milestone", "stage", "material"):
         return None
-    raw_label = str(node.get("label", ""))
+    raw_label = str(node.get("label", "") or "")
     outside = re.sub(u"[\uff08(][^\uff09)]*[\uff09)]", " ", raw_label)
-    matched = _match_symbol_text(norm(outside))
+    matched = _match_symbol_text(norm(outside), raw_text=outside, strict_led=True)
     if matched:
         return matched
-    text = norm(" ".join([raw_label] + [str(a) for a in as_list(node.get("alias"))]))
-    return _match_symbol_text(text)
+    raw_full = " ".join([raw_label] + [str(a) for a in as_list(node.get("alias"))])
+    return _match_symbol_text(norm(raw_full), raw_text=raw_full, strict_led=True)
 
 
 def port_key(name):
     return re.sub(r"[\s\-]+", "_", str(name or "").strip().lower())
+
+
+def port_is_multi(symbol, name):
+    """True when (symbol, port) allows multiple connections without triggering B22 port_reused."""
+    return (str(symbol or "").strip().lower(), port_key(name)) in MULTI_PORTS
 
 
 def port_side(symbol, name):
@@ -1742,6 +3239,10 @@ SCI_ACRONYMS = set((
     "atp", "pbs", "ypd", "pan", "dmf", "dmso", "thf", "ptfe", "pdms", "edta", "sccm", "slm", "rpm", "torr", "mtorr",
     "mbar", "atm", "gpa", "mpa", "kpa", "wt%", "vol%", "min", "hr", "hrs", "sec", "ml/min", "l/min", "ml/h", "mg/l",
     "mv/s", "mw/cm2", "ma/cm2", "mah/g", "s/cm", "f/g", "uv", "ir", "rf", "tpr", "h2-tpr",
+    "mrna", "sirna", "mirna", "shrna", "cdna", "sgrna", "grna", "crispr", "cas9", "mtor", "mtorc1", "ulk1", "ampk",
+    "qrt-pcr", "rt-pcr", "scrna-seq", "rna-seq", "chip-seq", "hela", "hek293", "hek293t", "igg", "e. coli", "kda",
+    "smad3", "sds-page", "gfp", "dapi", "facs", "wb", "ihc", "chip", "iptg", "dmem", "fbs", "hepes", "tris",
+    "nadh", "nadph", "fadh2", "ros", "cfu", "pfu", "moi", "wt", "ko", "sd", "anova", "rcf",
 ))
 
 
@@ -1749,7 +3250,8 @@ def _is_latin_prose(text):
     """True when a non-CJK label carries English prose words rather than only standard instrument/unit acronyms."""
     if not text or has_cjk(text):
         return False
-    for tok in re.findall(r"[A-Za-z][A-Za-z0-9./%-]*[A-Za-z0-9%]|[A-Za-z]+", text):
+    cleaned = re.sub(r"\b[Ee]\.\s*coli\b", " ", str(text))
+    for tok in re.findall(r"[A-Za-z][A-Za-z0-9./%-]*[A-Za-z0-9%]|[A-Za-z]+", cleaned):
         low = tok.lower()
         if low in SCI_ACRONYMS or re.match(r"^od\d{3}$", low):
             continue
@@ -1762,13 +3264,181 @@ def _is_latin_prose(text):
     return False
 
 
+_STEP_NUM_RE = re.compile(r"^(\d+)(?:\.(\d+))?([A-Za-z])?$")
+
+
+def _parse_step(n):
+    """Parse step label (3, '3', '3a', '3b', '3.1', '3.2', '3.1a') into a comparable tuple (major, sub_num, sub_letter),
+    or None if not a valid step number."""
+    if n is None or isinstance(n, bool):
+        return None
+    if isinstance(n, int):
+        return (n, 0, "") if n >= 0 else None
+    if isinstance(n, float):
+        if not math.isfinite(n) or n < 0:
+            return None
+        s = ("%g" % n).strip()
+    else:
+        s = str(n).strip()
+    if not s:
+        return None
+    m = _STEP_NUM_RE.match(s)
+    if not m:
+        return None
+    major = int(m.group(1))
+    sub_num = int(m.group(2)) if m.group(2) is not None else 0
+    sub_let = m.group(3).lower() if m.group(3) else ""
+    return (major, sub_num, sub_let)
+
+
+def step_provenance(node, units):
+    """Return 'source' if node.n_src == 'source' or its step number is explicitly cited as step N / 第N步 / (N) / N.
+    in its cited evidence units; otherwise 'generated_from_text_order'."""
+    if not isinstance(node, dict):
+        return "generated_from_text_order"
+    if str(node.get("n_src") or "").strip().lower() == "source":
+        return "source"
+    raw_n = node.get("n")
+    parsed = _parse_step(raw_n)
+    if parsed is None or units is None:
+        return "generated_from_text_order"
+    text = cited_text(node, units)
+    if not text:
+        return "generated_from_text_order"
+    n_txt = str(raw_n).strip()
+    n_esc = re.escape(n_txt)
+    pat = re.compile(
+        u"(?:\\b(?:step|stage|phase)\\s*%s\\b|"
+        u"\u7b2c\\s*%s\\s*(?:\u6b65|\u9636\u6bb5)|"
+        u"[\uff08(]\\s*%s\\s*[\uff09)]|"
+        u"(?:^|[\\s.;:\uff0c\u3002\uff1b\uff1a])%s\\.(?=\\s+[A-Za-z\u4e00-\u9fff]))" % (n_esc, n_esc, n_esc, n_esc),
+        re.IGNORECASE,
+    )
+    if pat.search(text):
+        return "source"
+    major_str = str(parsed[0])
+    if n_txt.lower() != major_str:
+        m_esc = re.escape(major_str)
+        pat_m = re.compile(
+            u"(?:\\b(?:step|stage|phase)\\s*%s\\b|\u7b2c\\s*%s\\s*(?:\u6b65|\u9636\u6bb5)|[\uff08(]\\s*%s\\s*[\uff09)])" % (
+                m_esc, m_esc, m_esc),
+            re.IGNORECASE,
+        )
+        if pat_m.search(text):
+            return "source"
+    return "generated_from_text_order"
+
+
+DUAL_MAT_ENERGY = (
+    "cooling water", "coolant", "steam", "thermal oil", "jacket water", "chilled water",
+    u"\u51b7\u5374\u6c34", u"\u51b7\u5a92", u"\u5bfc\u70ed\u6cb9", u"\u84b8\u6c7d",
+)
+DUAL_ENERGY_SIGNAL = (
+    "laser", "lasers", "beam", "beams", "light", "lights", "optical", "bias", "voltage", "voltages",
+    "current", "potential", "lsv", "irradiate", "irradiated", "irradiating", "irradiation",
+    u"\u6fc0\u5149", u"\u5149\u675f", u"\u7535\u538b", u"\u7535\u6d41", u"\u504f\u538b",
+)
+_B28_MEDIUM = {
+    "material": (
+        "gas", "gases", "liquid", "liquids", "flow", "flows", "flowed", "flowing", "fed", "feed", "feeds", "feeding",
+        "stream", "streams", "solution", "solutions", "sample", "samples", "sampling", "effluent", "injected",
+        "injection", "pumped", "pump", "pumping", "transferred", "transfer", "mixture", "powder", "slurry", "resin",
+        "vapor", "vapour", "water", "condensate", "distillate", "bottoms", "withdrawn",
+        "electrolyte", "circulated", "circulate", "circulating", "aliquot", "aliquots", "supernatant", "pellet",
+        "broth", "culture", "medium", "media", "buffer", "buffers", "solvent", "solvents", "eluent", "filtrate",
+        "substrate", "substrates", "reagent", "reagents", "catalyst", "catalysts", "carrier", "purge", "flue",
+        "exhaust", "drain", "coolant", "steam", "cooling water",
+        u"\u7269\u6599", u"\u8fdb\u6599", u"\u6eb6\u6db2", u"\u84b8\u6c7d", u"\u51b7\u5374\u6c34",
+        u"\u7535\u89e3\u6db2", u"\u4e0a\u6e05", u"\u83cc\u4f53", u"\u57f9\u517b\u6db2", u"\u57f9\u517b\u57fa",
+        u"\u6ee4\u6db2", u"\u5c3e\u6c14", u"\u70df\u6c14", u"\u8f7d\u6c14", u"\u5e9f\u6db2",
+        u"\u6d41\u4f53", u"\u6c14\u6d41", u"\u6db2\u6d41", u"\u56de\u6d41", u"\u6d41\u5411", u"\u6d41\u5165", u"\u6d41\u51fa",
+    ),
+    "energy": (
+        "heat", "heated", "heating", "thermal", "power", "powered", "voltage", "voltages", "current", "bias",
+        "potential", "irradiate", "irradiated", "irradiating", "irradiation", "light", "lights", "laser", "lasers",
+        "beam", "beams", "optical", "cooled", "cooling", "microwave", "plasma", "electric", "electrical",
+        "electricity", "photon",
+        u"\u52a0\u70ed", u"\u7535\u538b", u"\u7535\u6d41", u"\u504f\u538b", u"\u529f\u7387", u"\u51b7\u5374",
+        u"\u6fc0\u5149", u"\u5149\u675f", u"\u70ed\u91cf", u"\u7535\u80fd", u"\u7535\u6e90",
+    ),
+    "signal": (
+        "signal", "signals", "control", "controlled", "controlling", "controller", "controllers", "data",
+        "measure", "measured", "measuring", "measurement", "measurements", "sensor", "sensors", "feedback",
+        "monitor", "monitored", "monitoring", "reading", "readings", "telemetry", "trigger", "setpoint",
+        "readout", "daq", "plc", "pid",
+        u"\u4fe1\u53f7", u"\u63a7\u5236", u"\u6570\u636e", u"\u53cd\u9988", u"\u76d1\u6d4b",
+        u"\u91c7\u96c6", u"\u8bfb\u6570", u"\u538b\u529b\u8868", u"\u6e29\u63a7",
+    ),
+}
+_B28_MASK_FLOW = re.compile(
+    u"(?:\\bmass\\s+flow\\s+controllers?|\\bflow\\s+(?:controllers?|meters?|sensors?|cytometers?|cytometry)|"
+    u"\\bworkflow|\\bmedium\\s+(?:power|voltage|current|pressure|temperature|speed|rate|size|level|scale|range)|"
+    u"\u8d28\u91cf\u6d41\u91cf\u63a7\u5236\u5668|\u6d41\u91cf\u63a7\u5236\u5668|\u6d41\u91cf\u8ba1|\u6d41\u5f0f|"
+    u"\u7535\u6d41|\u4ea4\u6d41|\u76f4\u6d41|\u6d41\u7a0b)",
+    re.IGNORECASE,
+)
+_B28_MASK_NEG = re.compile(
+    u"(?:\\b(?:not|never|without|no)\\s+(?:being\\s+)?(?:measured|monitored|recorded|controlled|heated|cooled|"
+    u"irradiated|pumped|fed|flowing|sampled|circulated|injected|transferred)\\b|"
+    u"(?:\u672a|\u4e0d|\u6ca1\u6709)(?:\u6d4b\u91cf|\u76d1\u6d4b|\u91c7\u96c6|\u63a7\u5236|\u52a0\u70ed|\u51b7\u5374))",
+    re.IGNORECASE,
+)
+_B28_MASK_THERMAL_STATE = re.compile(
+    u"(?:\\b(?:pre-?heated|heated|cooled|chilled|warmed|quenched|tempered)\\s+"
+    u"(?:to|at|from|below|above|down\\s+to|up\\s+to)\\s*[+\\-\u2212]?\\s*\\d|"
+    u"(?:\u9884\u70ed|\u52a0\u70ed|\u51b7\u5374|\u964d\u6e29|\u5347\u6e29)(?:\u81f3|\u5230)\\s*[+\\-\u2212]?\\s*\\d)",
+    re.IGNORECASE,
+)
+
+
+def _b28_analyze(text_norm, kind):
+    """Return (own_match, other_kinds, has_dual_me, has_dual_es) with strict word boundaries and dual-carrier guards."""
+    cleaned = _B28_MASK_NEG.sub(" ", text_norm)
+    mat_hay = _B28_MASK_FLOW.sub(" ", cleaned)
+    eng_hay = _B28_MASK_THERMAL_STATE.sub(" ", cleaned)
+    has_dual_me = any(_term_match(w, cleaned) for w in DUAL_MAT_ENERGY)
+    has_dual_es = any(_term_match(w, cleaned) for w in DUAL_ENERGY_SIGNAL)
+
+    def has_kind(k):
+        hay = mat_hay if k == "material" else (eng_hay if k == "energy" else cleaned)
+        return any(_term_match(w, hay) for w in _B28_MEDIUM[k])
+
+    own = has_kind(kind)
+    if not own:
+        if has_dual_me and kind in ("material", "energy"):
+            own = True
+        elif has_dual_es and kind in ("energy", "signal"):
+            own = True
+    other = []
+    for k in ("material", "energy", "signal"):
+        if k == kind:
+            continue
+        if has_dual_me and set((kind, k)) == set(("material", "energy")):
+            continue
+        if has_dual_es and set((kind, k)) == set(("energy", "signal")):
+            continue
+        if has_kind(k):
+            other.append(k)
+    return own, other, has_dual_me, has_dual_es
+
+
 def run_rules(ledger, units):
     """Check the ledger against the sources. Fills ledger.findings; marks records with '_skip' (not drawn)
     or '_value_withheld' (the value of a param is not drawn)."""
+    # Silent canonical alias normalization (covers callers constructing Ledger in memory without load_spec)
+    for rec in ledger.records:
+        if rec.get("t") == "edge" and rec.get("kind") not in (None, ""):
+            rec["kind"] = _norm_edge_kind(rec["kind"])
+        elif rec.get("t") == "fig" and rec.get("kind") not in (None, ""):
+            rec["kind"] = _norm_fig_kind(rec["kind"])
+        elif rec.get("t") == "rel" and rec.get("type") in (None, "") and rec.get("kind") not in (None, ""):
+            rec["type"] = rec["kind"]
+
     evidence = units.evidence()
     corpus_raw = " ".join(u["text"] for u in evidence)
     corpus_norm = " ".join(norm(u["text"]) for u in evidence)
     corpus_numbers = numbers_in(corpus_raw)
+    corpus_signed = signed_numbers_in(corpus_raw)
     corpus_squeezed = squeeze(corpus_norm)
     corpus_words = None
     done = acked(ledger)
@@ -1838,15 +3508,90 @@ def run_rules(ledger, units):
                         field, target, other.get("t"), "/".join(allowed), record.get("_where", "")))
                     break
 
+    # B02 cyclic group.parent detection (including self-parent)
+    active_groups = dict((g["id"], g) for g in ledger.of_type("group") if not g.get("_skip"))
+    g_seen = {}
+    for gid in list(active_groups.keys()):
+        if gid in g_seen:
+            continue
+        trail, trail_pos = [], {}
+        cur = gid
+        while cur in active_groups and cur not in g_seen:
+            if cur in trail_pos:
+                cyc = trail[trail_pos[cur]:] + [cur]
+                for cid in trail[trail_pos[cur]:]:
+                    grp = active_groups[cid]
+                    if not grp.get("_skip"):
+                        grp["_skip"] = True
+                        ledger.find("B02", "ERROR", cid, "cyclic group.parent chain: %s (%s)" % (
+                            " -> ".join(cyc), grp.get("_where", "")))
+                break
+            trail_pos[cur] = len(trail)
+            trail.append(cur)
+            cur = active_groups[cur].get("parent")
+        for tid in trail:
+            g_seen[tid] = True
+
+    # B02 optional node.uses reference list validation
+    for node in [r for r in ledger.of_type("node") if not r.get("_skip")]:
+        if node.get("uses") in (None, "", []):
+            continue
+        for ref_val in as_list(node.get("uses")):
+            if isinstance(ref_val, (list, dict)):
+                ledger.find("B02", "ERROR", node["id"], "uses entries must be scalar ids, not %s (%s)" % (
+                    type(ref_val).__name__, node.get("_where", "")))
+                continue
+            ref_id = str(ref_val)
+            other = ledger.get(ref_id)
+            if other is None:
+                ledger.find("B02", "ERROR", node["id"], "uses=%s does not exist (%s)" % (ref_id, node.get("_where", "")))
+            elif other.get("_skip"):
+                if other.get("_assumed_skip"):
+                    ledger.find("B02", "WARN", node["id"], "uses=%s was omitted (ev=assumed without draw=true) (%s)" % (
+                        ref_id, node.get("_where", "")))
+                else:
+                    ledger.find("B02", "ERROR", node["id"], "uses=%s does not exist (%s)" % (ref_id, node.get("_where", "")))
+            elif other.get("t") not in ("node", "group"):
+                ledger.find("B02", "ERROR", node["id"], "uses=%s is a %s record, expected node/group (%s)" % (
+                    ref_id, other.get("t"), node.get("_where", "")))
+
     nodes = [r for r in ledger.of_type("node") if not r.get("_skip")]
     edges = [r for r in ledger.of_type("edge") if not r.get("_skip")]
     params = [r for r in ledger.of_type("param") if not r.get("_skip")]
+    figs_list = ledger.figs()
+    first_fig_id = figs_list[0]["id"] if figs_list else None
     sentences = units.sentences()
     position = dict((u["id"], i) for i, u in enumerate(sentences))
+
+    # Cross-figure edge warning
+    for edge in edges:
+        a_fig = ledger._effective_fig(ledger.get(edge["a"]), first_fig_id)
+        b_fig = ledger._effective_fig(ledger.get(edge["b"]), first_fig_id)
+        if a_fig and b_fig and a_fig != b_fig:
+            ledger.find("B02", "WARN", edge["id"], "cross_figure_edge: %s belongs to %s while %s belongs to %s; "
+                        "edges should connect elements within the same figure" % (edge["a"], a_fig, edge["b"], b_fig))
+
+    # Compute per-figure unique alphanumeric equipment/model codes for mentions_relaxed
+    fig_code_counts = {}
+    node_raw_codes = {}
+    for node in nodes:
+        nfig = ledger._effective_fig(node, first_fig_id)
+        codes = _extract_equip_codes(names_of(node))
+        node_raw_codes[node["id"]] = (nfig, codes)
+        cc = fig_code_counts.setdefault(nfig, {})
+        for c in codes:
+            cc[c] = cc.get(c, 0) + 1
+    node_ucodes = {}
+    for nid, (nfig, codes) in node_raw_codes.items():
+        cc = fig_code_counts.get(nfig, {})
+        uniq = set(c for c in codes if cc.get(c, 0) == 1)
+        if uniq:
+            node_ucodes[nid] = uniq
 
     # Evidence checks per drawn record
     untranslated = 0
     translated_ids = set()
+    grounded_nodes = set()
     for record in ledger.records:
         if record.get("_skip") or record["t"] not in drawn_kinds:
             continue
@@ -1871,55 +3616,102 @@ def run_rules(ledger, units):
         if cited and all(u["kind"] in ("case", "task") for u in cited):
             ledger.find("B05", "WARN", record["id"], "cites only case or task text, which is not evidence for a scientific fact")
         image_evidence = bool(cited) and all(u["kind"] == "art" for u in cited)
-        # B03 label terms
+        if record["t"] == "node" and image_evidence:
+            grounded_nodes.add(record["id"])
+        # B03 label terms (strict mentions() kept for label_not_in_sources!)
         if record["t"] in ("node", "group") and not image_evidence:
             names = names_of(record)
             cited_norm = norm(" ".join(u["text"] for u in cited))
+            ucodes = node_ucodes.get(record["id"])
             if record["t"] == "group":
                 # a heading the drawer chose to organise the figure: a layout aid, not a claim about the source
                 if not (cited and mentions(names, cited_norm)):
                     record["_tier"] = "derived"
             elif cited and mentions(names, cited_norm):
-                pass
+                grounded_nodes.add(record["id"])
             else:
+                # Check cited sentence's parent paragraph via mentions_relaxed / bilingual formula+noun,
+                # and exact synonym/unique-code or bilingual formula+noun on cited_norm itself.
+                parent_ok = False
+                if cited:
+                    parent_texts = [units.get(u["parent"])["text"] for u in cited
+                                    if u.get("parent") and units.get(u["parent"])]
+                    if parent_texts:
+                        parent_norm = norm(" ".join(parent_texts))
+                        if mentions_relaxed(names, parent_norm, ucodes) or _bilingual_cjk_match(names, parent_norm):
+                            parent_ok = True
+                    if not parent_ok:
+                        if _bilingual_cjk_match(names, cited_norm):
+                            parent_ok = True
+                        elif _synonym_variants(names) and mentions(_synonym_variants(names), cited_norm):
+                            parent_ok = True
+                        elif ucodes and any(_code_in_text(c, cited_norm) for c in ucodes):
+                            parent_ok = True
+                if parent_ok:
+                    grounded_nodes.add(record["id"])
+                    continue
                 if corpus_words is None:
                     corpus_words = set(key_words(corpus_norm))
                 if mentions(names, corpus_norm, corpus_words) or any(squeeze(n) in corpus_squeezed for n in names if has_cjk(n)):
                     if cited:
+                        if mentions_relaxed(names, cited_norm, ucodes):
+                            grounded_nodes.add(record["id"])
+                            continue
                         better = next((u["id"] for u in sentences if mentions(names, norm(u["text"]))), None)
                         ledger.find("B03", "WARN", record["id"], "the cited unit does not use the words of %r%s; cite the unit that "
-                                    "does, or put the source's own words in alias" % (record.get("label"), " (%s does)" % better if better else ""))
+                                    "does, or put the source's own words in alias" % (record.get("label"), " (%s does)" % better if better else ""),
+                                    hint=True)
                 elif has_cjk(record.get("label", "")) and not has_cjk(corpus_norm[:20000]) and not record.get("alias"):
                     untranslated += 1
                     translated_ids.add(record["id"])
                 else:
                     ledger.find("B03", "WARN", record["id"], "label_not_in_sources: %r occurs in no source unit; use the source's own "
-                                "term as label or alias, or mark it ev supported with a why" % record.get("label"))
+                                "term as label or alias, or mark it ev supported with a why" % record.get("label"),
+                                hint=False)
 
     if untranslated:
         ledger.find("B03", "WARN", None, "%d labels are translations: add alias with the source's own term so their edges and values "
                     "can be checked too (one spec file of node records with alias is enough)" % untranslated)
 
-    # B04 numbers of params
+    # B04 numbers, sign flips, and units of params
     for record in params:
-        value_numbers = numbers_in(str(record.get("v", "")))
+        raw_v = str(record.get("v", ""))
+        value_numbers = numbers_in(raw_v)
         missing = sorted(n for n in value_numbers if n not in corpus_numbers)
         if missing and record.get("_tier") not in ("derived",):
             record["_value_withheld"] = True
             ledger.find("B04", "ERROR", record["id"], "value %s: number %s occurs in no source, so the value is not drawn; "
                         "correct the number, or drop the param and list it as an issue" % (
                             record.get("v"), ", ".join("%g" % n for n in missing)))
-        unit = norm(record.get("u", ""))
-        if unit and squeeze(unit) not in corpus_squeezed and not unit_known(unit, corpus_norm):
-            ledger.find("B04", "WARN", record["id"], "unit_unverified: unit %r not found in the sources" % record.get("u"))
+        elif record.get("_tier") not in ("derived", "assumed") and record["id"] not in done:
+            neg_vals = sorted(v for v in signed_numbers_in(raw_v) if v < 0)
+            flipped = [v for v in neg_vals if abs(v) in corpus_signed and v not in corpus_signed]
+            if flipped:
+                ledger.find("B04", "CONFLICT", record["id"], "sign_mismatch: value %s is negative (%s), but the sources only "
+                            "contain +%s without the minus sign; verify the sign or ack with why" % (
+                                record.get("v"), ", ".join("%g" % v for v in flipped),
+                                ", ".join("%g" % abs(v) for v in flipped)))
+        raw_unit = str(record.get("u", "") or "").strip()
+        unit = norm(raw_unit)
+        if unit:
+            is_cs = _is_case_sensitive_unit(raw_unit)
+            if is_cs:
+                ok_u = unit_known(raw_unit, corpus_norm, corpus_raw)
+            else:
+                ok_u = (squeeze(unit) in corpus_squeezed) or unit_known(raw_unit, corpus_norm, corpus_raw)
+            if not ok_u:
+                ledger.find("B04", "WARN", record["id"], "unit_unverified: unit %r not found in the sources" % record.get("u"))
 
-    # B07 duplicate labels, B08 duplicate or self edges
+    # B07 duplicate labels (using effective figure + normalized kind/tag), B08 duplicate or self edges
     seen = {}
     for node in nodes:
-        key = (norm(node.get("label")), str(node.get("kind") or ""), str(node.get("tag") or ""), str(node.get("fig") or ""))
-        if key in seen:
+        nfig = ledger._effective_fig(node, first_fig_id) or ""
+        lbl_n = norm(node.get("label"))
+        key = (lbl_n, norm(node.get("kind") or ""), norm(node.get("tag") or ""), str(nfig))
+        if lbl_n and key in seen:
             ledger.find("B07", "WARN", node["id"], "same label as %s without a distinguishing tag" % seen[key])
-        seen[key] = node["id"]
+        elif lbl_n:
+            seen[key] = node["id"]
     pairs = {}
     for edge in edges:
         if edge["a"] == edge["b"]:
@@ -1939,7 +3731,7 @@ def run_rules(ledger, units):
             ledger.find("B08", "WARN", note["id"], "this note repeats %s and is drawn twice; drop one of them" % notes_seen[key])
         notes_seen.setdefault(key, note["id"])
 
-    # B09 direction conflict, B21 endpoints (with parent-paragraph / adjacent-sentence check for sequence edges)
+    # B09 direction conflict (checked FIRST via mentions_relaxed), B21 endpoints (parent + +-1 sentence for ALL EDGE_KINDS)
     for edge in edges:
         if edge.get("_tier") in ("assumed", "derived"):
             continue
@@ -1950,37 +3742,48 @@ def run_rules(ledger, units):
             continue
         a, b = ledger.get(edge["a"]) or {}, ledger.get(edge["b"]) or {}
         a_names, b_names = names_of(a), names_of(b)
+        a_codes, b_codes = node_ucodes.get(edge["a"]), node_ucodes.get(edge["b"])
         text = norm(" ".join(u["text"] for u in cited))
-        has_a, has_b = mentions(a_names, text), mentions(b_names, text)
-        if not (has_a and has_b) and edge.get("kind", "sequence") == "sequence":
-            ctx_parts = [u["text"] for u in cited]
-            for u in cited:
-                if u.get("parent"):
-                    parent_u = units.get(u["parent"])
-                    if parent_u:
-                        ctx_parts.append(parent_u["text"])
-                idx = position.get(u["id"])
-                if idx is not None:
-                    for adj in (idx - 1, idx + 1):
-                        if 0 <= adj < len(sentences) and sentences[adj]["file"] == u["file"]:
-                            ctx_parts.append(sentences[adj]["text"])
-            ctx_norm = norm(" ".join(ctx_parts))
-            if mentions(a_names, ctx_norm) and mentions(b_names, ctx_norm):
-                continue
+        has_a = mentions_relaxed(a_names, text, a_codes) or _bilingual_cjk_match(a_names, text)
+        has_b = mentions_relaxed(b_names, text, b_codes) or _bilingual_cjk_match(b_names, text)
+        if has_a and has_b:
+            if edge["id"] not in done:
+                for unit in expand_to_sentences(cited, units, by_parent):
+                    u_norm = norm(unit["text"])
+                    ua = mentions_relaxed(a_names, u_norm, a_codes) or _bilingual_cjk_match(a_names, u_norm)
+                    ub = mentions_relaxed(b_names, u_norm, b_codes) or _bilingual_cjk_match(b_names, u_norm)
+                    if ua and ub:
+                        verdict = direction_verdict(u_norm, a_names, b_names, a_codes=a_codes, b_codes=b_codes)
+                        if verdict == "reversed":
+                            ledger.find("B09", "CONFLICT", edge["id"], "direction_conflict: the sentence states %s before %s" % (
+                                b.get("label"), a.get("label")), unit["text"])
+                            break
+            continue
+        ctx_parts = [u["text"] for u in cited]
+        for u in cited:
+            if u.get("parent"):
+                parent_u = units.get(u["parent"])
+                if parent_u:
+                    ctx_parts.append(parent_u["text"])
+            idx = position.get(u["id"])
+            if idx is not None:
+                for adj in (idx - 1, idx + 1):
+                    if 0 <= adj < len(sentences) and sentences[adj]["file"] == u["file"]:
+                        ctx_parts.append(sentences[adj]["text"])
+        ctx_norm = norm(" ".join(ctx_parts))
+        if (mentions_relaxed(a_names, ctx_norm, a_codes) or _bilingual_cjk_match(a_names, ctx_norm)) and \
+           (mentions_relaxed(b_names, ctx_norm, b_codes) or _bilingual_cjk_match(b_names, ctx_norm)):
+            continue
+        both_grounded = (edge["a"] in grounded_nodes) and (edge["b"] in grounded_nodes)
         if has_a != has_b:
             ledger.find("B21", "WARN", edge["id"], "relation_weakly_supported: the cited text names only %s; add s2 with a unit "
                         "that names %s, or give the edge ev supported and a why" % (
-                            (a.get("label") if has_a else b.get("label")), (b.get("label") if has_a else a.get("label"))), cited[0]["text"])
-        elif not has_a and not has_b:
+                            (a.get("label") if has_a else b.get("label")), (b.get("label") if has_a else a.get("label"))),
+                        cited[0]["text"], hint=both_grounded)
+        else:
             ledger.find("B21", "WARN", edge["id"], "relation_weakly_supported: the cited text names neither %s nor %s; cite the "
-                        "units that name them (s, s2)" % (a.get("label"), b.get("label")), cited[0]["text"])
-        elif edge["id"] not in done:
-            for unit in cited:
-                verdict = direction_verdict(norm(unit["text"]), a_names, b_names)
-                if verdict == "reversed":
-                    ledger.find("B09", "CONFLICT", edge["id"], "direction_conflict: the sentence states %s before %s" % (
-                        b.get("label"), a.get("label")), unit["text"])
-                    break
+                        "units that name them (s, s2)" % (a.get("label"), b.get("label")),
+                        cited[0]["text"], hint=both_grounded)
 
     all_groups = dict((g["id"], g) for g in ledger.of_type("group") if not g.get("_skip"))
     all_rels = [r for r in ledger.of_type("rel") if not r.get("_skip")]
@@ -1994,13 +3797,24 @@ def run_rules(ledger, units):
             gid = all_groups[gid].get("parent")
         return None
 
-    # B11 step numbers: scoped per (fig_id, panel_id); legal parallel alternatives share identical parents/children
-    parents_of, children_of = {}, {}
+    def in_inset(node):
+        gid, seen_g = node.get("group"), set()
+        while gid in all_groups and gid not in seen_g:
+            seen_g.add(gid)
+            grp = all_groups[gid]
+            if str(grp.get("kind", "")).lower() == "inset" or grp.get("zoom_of") not in (None, ""):
+                return True
+            gid = grp.get("parent")
+        return False
+
+    # B11 step numbers: scoped per (fig_id, panel_id); supports 3, '3a', '3.1'; parallel duplicate n allowed
+    # when pairs share >=1 sequence parent OR >=1 sequence child with no direct sequence edge between them.
+    seq_parents, seq_children, seq_pairs = {}, {}, set()
     for edge in edges:
-        if edge.get("kind") not in ("recycle", "dependency"):
-            parents_of.setdefault(edge["b"], set()).add(edge["a"])
-            children_of.setdefault(edge["a"], set()).add(edge["b"])
-    figs_list = ledger.figs()
+        if (edge.get("kind") or "sequence") == "sequence":
+            seq_parents.setdefault(edge["b"], set()).add(edge["a"])
+            seq_children.setdefault(edge["a"], set()).add(edge["b"])
+            seq_pairs.add((edge["a"], edge["b"]))
     step_buckets = {}
     if figs_list:
         for fig in figs_list:
@@ -2012,29 +3826,42 @@ def run_rules(ledger, units):
             if node.get("n") not in (None, ""):
                 step_buckets.setdefault((None, panel_of(node)), []).append(node)
     for (fid, pid), b_nodes in sorted(step_buckets.items(), key=lambda kv: (str(kv[0][0] or ""), str(kv[0][1] or ""))):
-        try:
-            by_num = {}
-            for node in b_nodes:
-                num = int(node.get("n"))
-                by_num.setdefault(num, []).append(node["id"])
-            numeric = sorted(num for num, ids in by_num.items() for _ in ids)
-            bad_dup = False
-            for num, ids in by_num.items():
-                if len(ids) > 1:
-                    sigs = set((frozenset(parents_of.get(i, ())), frozenset(children_of.get(i, ()))) for i in ids)
-                    sample_p, sample_c = next(iter(sigs))
-                    if len(sigs) != 1 or not (sample_p or sample_c):
-                        bad_dup = True
+        by_key = {}
+        raw_labels = []
+        for node in b_nodes:
+            parsed = _parse_step(node.get("n"))
+            if parsed is None:
+                continue
+            by_key.setdefault(parsed, []).append(node["id"])
+            raw_labels.append((parsed, str(node.get("n")).strip()))
+        if not by_key:
+            continue
+        bad_dup = False
+        for parsed, ids in by_key.items():
+            if len(ids) > 1:
+                for i_idx in range(len(ids)):
+                    for j_idx in range(i_idx + 1, len(ids)):
+                        u_id, v_id = ids[i_idx], ids[j_idx]
+                        if (u_id, v_id) in seq_pairs or (v_id, u_id) in seq_pairs:
+                            bad_dup = True
+                            break
+                        shared_p = bool(seq_parents.get(u_id, set()) & seq_parents.get(v_id, set()))
+                        shared_c = bool(seq_children.get(u_id, set()) & seq_children.get(v_id, set()))
+                        if not (shared_p or shared_c):
+                            bad_dup = True
+                            break
+                    if bad_dup:
                         break
-            scope_id = fid if len(figs_list) > 1 else None
             if bad_dup:
-                ledger.find("B11", "WARN", scope_id, "step numbers are not unique: %s" % numeric)
-            else:
-                uniq = sorted(by_num.keys())
-                if uniq and uniq != list(range(uniq[0], uniq[0] + len(uniq))):
-                    ledger.find("B11", "WARN", scope_id, "step numbers are not contiguous: %s" % uniq)
-        except (TypeError, ValueError):
-            pass
+                break
+        scope_id = fid if len(figs_list) > 1 else None
+        if bad_dup:
+            shown = [lbl for _, lbl in sorted(raw_labels)]
+            ledger.find("B11", "WARN", scope_id, "step numbers are not unique: %s" % shown)
+        else:
+            majors = sorted(set(k[0] for k in by_key.keys()))
+            if majors and majors != list(range(majors[0], majors[0] + len(majors))):
+                ledger.find("B11", "WARN", scope_id, "step numbers are not contiguous: %s" % majors)
 
     # B12 recycle without a stop condition
     for edge in edges:
@@ -2054,18 +3881,20 @@ def run_rules(ledger, units):
         value_numbers = numbers_in(str(record.get("v", "")))
         holding = [u for u in expand_to_sentences(cited, units, by_parent) if value_numbers and value_numbers & numbers_in(u["text"])]
         if value_numbers and not holding:
-            ledger.find("B20", "WARN", record["id"], "binding_unverified: the cited unit does not contain the value %s" % record.get("v"), cited[0]["text"])
+            if record["id"] not in done:
+                ledger.find("B20", "WARN", record["id"], "binding_unverified: the cited unit does not contain the value %s" % record.get("v"),
+                            cited[0]["text"], hint=False)
             continue
         owner_names = names_of(owner)
+        owner_codes = node_ucodes.get(owner["id"])
+        owner_fig = ledger._effective_fig(owner, first_fig_id)
         ok = False
         conflict = None
         for unit in holding or cited:
             text = norm(unit["text"])
-            if mentions(owner_names, text):
+            if mentions_relaxed(owner_names, text, owner_codes) or _bilingual_cjk_match(owner_names, text):
                 ok = True
                 break
-            first_fig_id = ledger.figs()[0]["id"] if ledger.figs() else None
-            owner_fig = ledger._effective_fig(owner, first_fig_id)
             others = [n for n in nodes if n["id"] != owner["id"]
                       and ledger._effective_fig(n, first_fig_id) == owner_fig
                       and mentions(names_of(n), text)]
@@ -2078,112 +3907,153 @@ def run_rules(ledger, units):
             index = position.get(unit["id"])
             if index is not None:
                 before = " ".join(norm(s["text"]) for s in sentences[max(0, index - 2):index] if s["file"] == unit["file"])
-                if mentions(owner_names, before):
+                if mentions_relaxed(owner_names, before, owner_codes) or _bilingual_cjk_match(owner_names, before):
                     near = True
         if conflict and not near and record["id"] not in done:
             ledger.find("B19", "CONFLICT", record["id"], "binding_conflict: the sentence with %s names %s, not %s; move the "
                         "value to the part it belongs to, or ack with the reason" % (
                             record.get("v"), conflict[1].get("label"), owner.get("label")), conflict[0]["text"])
-        elif not near:
+        elif conflict and near and record["id"] not in done:
+            ledger.find("B20", "WARN", record["id"], "binding_near_context: %s is named in the preceding sentence while %s holds %s alongside %s" % (
+                owner.get("label"), conflict[0]["id"], record.get("v"), conflict[1].get("label")),
+                conflict[0]["text"], hint=True)
+        elif not conflict and not near and record["id"] not in done:
             ledger.find("B20", "WARN", record["id"], "binding_unverified: %s is not named near the value %s; cite the sentence "
                         "that names both, or add the source's name of the part as alias" % (owner.get("label"), record.get("v")),
-                        (holding or cited)[0]["text"])
+                        (holding or cited)[0]["text"], hint=bool(holding))
 
-    # B18 workorder leaves without a req: only leaves that state a requirement or a deliverable, not metadata
+    # B18 workorder leaves without a req/svgop citation: only leaves that state a requirement or deliverable, not metadata
     wo_units = [u for u in units.items if u["kind"] == "workorder" and is_requirement_leaf(u)]
     cited_wo = set()
+
+    def _mark_wo_ref(uid):
+        unit = match_wo_unit(uid, units)
+        if unit:
+            cited_wo.add(unit["id"])
+            prefix = str(uid).strip().lower().rstrip("/") + "/"
+            for other in wo_units:
+                if other["id"].lower().startswith(prefix) or other["id"].startswith(unit["id"] + "/"):
+                    cited_wo.add(other["id"])
+
     for req in ledger.of_type("req"):
         for uid in as_list(req.get("from")):
-            unit = match_wo_unit(uid, units)
-            if unit:
-                cited_wo.add(unit["id"])
-                prefix = str(uid).strip().lower().rstrip("/") + "/"
-                for other in wo_units:            # a req on a deliverable covers its own leaves
-                    if other["id"].lower().startswith(prefix) or other["id"].startswith(unit["id"] + "/"):
-                        cited_wo.add(other["id"])
+            _mark_wo_ref(uid)
+    for op in ledger.of_type("svgop"):
+        for key in ("s", "s2", "s3", "from"):
+            for uid in as_list(op.get(key)):
+                if str(uid).strip().lower().startswith("wo:"):
+                    _mark_wo_ref(uid)
+        why_txt = str(op.get("why") or "")
+        for m in re.finditer(r"wo:[^\s,;)\"'\]}]+", why_txt, re.IGNORECASE):
+            _mark_wo_ref(m.group(0).rstrip("."))
     ledger.uncited_workorder = [u["id"] for u in wo_units if u["id"] not in cited_wo]
 
-    # B26 step numbers against the direction of sequence edges (backward sequence edges cannot be silently acked)
+    # B26 step numbers against the direction of sequence edges (supports 3a -> 3b; equal -> WARN; backward seq -> CONFLICT)
     step_of = {}
+    step_raw = {}
     for node in nodes:
-        try:
-            step_of[node["id"]] = float(str(node.get("n")).strip())
-        except (TypeError, ValueError):
-            pass
+        parsed = _parse_step(node.get("n"))
+        if parsed is not None:
+            step_of[node["id"]] = parsed
+            step_raw[node["id"]] = str(node.get("n")).strip()
     for edge in edges:
-        kind = edge.get("kind", "sequence")
+        kind = edge.get("kind") or "sequence"
         a_n, b_n = step_of.get(edge["a"]), step_of.get(edge["b"])
         if a_n is None or b_n is None or kind in ("recycle", "dependency") or b_n > a_n:
             continue
-        if kind != "sequence" and edge["id"] in done:
-            continue
         a_lbl = (ledger.get(edge["a"]) or {}).get("label") or edge["a"]
         b_lbl = (ledger.get(edge["b"]) or {}).get("label") or edge["b"]
-        span_msg = "%s (%s, step %g) -> %s (%s, step %g)" % (edge["a"], a_lbl, a_n, edge["b"], b_lbl, b_n)
+        span_msg = "%s (%s, step %s) -> %s (%s, step %s)" % (
+            edge["a"], a_lbl, step_raw[edge["a"]], edge["b"], b_lbl, step_raw[edge["b"]])
+        if b_n == a_n:
+            if edge["id"] not in done:
+                ledger.find("B26", "WARN", edge["id"],
+                            "step_order_equal: %s links two nodes with the same step number; use sub-steps "
+                            "(e.g. %sa -> %sb) or ack with a why" % (span_msg, step_raw[edge["a"]], step_raw[edge["b"]]))
+            continue
         if kind == "sequence":
             ledger.find("B26", "CONFLICT", edge["id"],
                         "step_order_conflict: %s runs backward (cannot be silenced with ack while kind=sequence); "
                         "renumber the steps, reverse the edge, or change kind to recycle" % span_msg)
-        else:
+        elif edge["id"] not in done:
             ledger.find("B26", "WARN", edge["id"],
                         "step_order_conflict: %s runs backward; renumber the steps, reverse the edge, "
                         "mark it recycle, or ack with a why" % span_msg)
 
-    # B27 a directed cycle without a recycle edge
-    # the returning edge is the one a depth-first walk in declaration order finds leading back onto its own path,
-    # the same edge the layout draws as going back
-    forward = {}
-    for edge in edges:
-        if edge.get("kind") not in ("recycle", "dependency"):
-            forward.setdefault(edge["a"], []).append(edge)
-    state = {}
-    for root in [n["id"] for n in nodes]:
-        if root in state:
-            continue
-        path, stack = [root], [(root, iter(forward.get(root, [])))]
-        state[root] = "open"
-        while stack:
-            current, pending = stack[-1]
-            edge = next(pending, None)
-            if edge is None:
-                state[current] = "done"
-                stack.pop()
-                path.pop()
+    # B27 directed cycle without a recycle edge (scoped per fig, skips self-loops and recycle/dependency/signal/inhibit)
+    cycle_skip_kinds = ("recycle", "dependency", "signal", "inhibit")
+    fig_scopes = []
+    if figs_list:
+        for fig in figs_list:
+            fn = [n for n in ledger.members(fig["id"], "node") if not n.get("_skip")]
+            fids = set(n["id"] for n in fn)
+            fe = [e for e in ledger.members(fig["id"], "edge") if not e.get("_skip") and e["a"] in fids and e["b"] in fids]
+            fig_scopes.append((fn, fe))
+    else:
+        fig_scopes.append((nodes, edges))
+    for sc_nodes, sc_edges in fig_scopes:
+        forward = {}
+        for edge in sc_edges:
+            if edge["a"] == edge["b"]:
                 continue
-            target = edge["b"]
-            if state.get(target) == "open":
-                loop = path[path.index(target):] + [target]
-                if edge["id"] not in done:
-                    ledger.find("B27", "WARN", edge["id"], "cycle_without_recycle: %s closes the loop %s; give it kind recycle "
-                                "(with its stop condition as label) or correct a direction" % (edge["id"], " -> ".join(loop[:7])))
-            elif target not in state:
-                state[target] = "open"
-                path.append(target)
-                stack.append((target, iter(forward.get(target, []))))
+            if edge.get("kind") not in cycle_skip_kinds:
+                forward.setdefault(edge["a"], []).append(edge)
+        state = {}
+        for root in [n["id"] for n in sc_nodes]:
+            if root in state:
+                continue
+            path, stack = [root], [(root, iter(forward.get(root, [])))]
+            state[root] = "open"
+            while stack:
+                current, pending = stack[-1]
+                edge = next(pending, None)
+                if edge is None:
+                    state[current] = "done"
+                    stack.pop()
+                    path.pop()
+                    continue
+                target = edge["b"]
+                if state.get(target) == "open":
+                    loop = path[path.index(target):] + [target]
+                    if edge["id"] not in done:
+                        ledger.find("B27", "CONFLICT", edge["id"], "cycle_without_recycle: %s closes the loop %s; give it kind recycle "
+                                    "(with its stop condition as label), correct a direction, or ack with why" % (
+                                        edge["id"], " -> ".join(loop[:7])))
+                elif target not in state:
+                    state[target] = "open"
+                    path.append(target)
+                    stack.append((target, iter(forward.get(target, []))))
 
-    # B28 edge kind against the medium the cited sentence speaks of
-    medium = {"material": ("gas", "liquid", "flow", "fed", "feed", "stream", "solution", "sample", "effluent", "injected",
-                           "pumped", "transferred", "mixture", "powder", "slurry", "resin", "vapor", "vapour", "water", "condensate",
-                           "distillate", "bottoms", "withdrawn", u"\u7269\u6599", u"\u6d41", u"\u8fdb\u6599", u"\u6eb6\u6db2",
-                           u"\u84b8\u6c7d", u"\u51b7\u5374\u6c34"),
-              "energy": ("heat", "heated", "heating", "power", "voltage", "current", "irradiat", "light", "laser", "cooled",
-                         "cooling", u"\u52a0\u70ed", u"\u7535\u538b", u"\u529f\u7387", u"\u51b7\u5374"),
-              "signal": ("signal", "control", "controller", "data", "measured", "sensor", "feedback", "monitor",
-                         u"\u4fe1\u53f7", u"\u63a7\u5236", u"\u6570\u636e")}
+    # B28 edge kind against explicit edge.label (Stage 1 -> CONFLICT) and cited sentence (Stage 2 -> WARN)
     for edge in edges:
         kind = edge.get("kind")
-        if kind not in medium or edge.get("_tier") in ("assumed", "derived") or edge["id"] in done:
+        if kind not in _B28_MEDIUM or edge.get("_tier") in ("assumed", "derived") or edge["id"] in done:
+            continue
+        lbl_norm = norm(edge.get("label") or "")
+        lbl_own = False
+        if lbl_norm:
+            lbl_own, lbl_other, lbl_dual_me, _ = _b28_analyze(lbl_norm, kind)
+            # Stage 1: unambiguous material <-> signal or material <-> non-fluid energy contradiction in edge.label
+            hard_other = [
+                k for k in lbl_other
+                if set((kind, k)) == set(("material", "signal"))
+                or (set((kind, k)) == set(("material", "energy")) and not lbl_dual_me)
+            ]
+            if not lbl_own and hard_other:
+                ledger.find("B28", "CONFLICT", edge["id"], "kind_conflict: kind %s contradicts edge label %r (%s); "
+                            "correct edge kind or label, or ack with why" % (kind, edge.get("label"), " and ".join(hard_other)))
+                continue
+        if lbl_own:
             continue
         text = norm(cited_text(edge, units))
         if not text:
             continue
-        own = any(word in text for word in medium[kind])
-        other = [k for k, words in medium.items() if k != kind and any(re.search(r"(?<![a-z])%s" % re.escape(w), text) for w in words)]
+        own, other, _, _ = _b28_analyze(text, kind)
         if not own and other:
             ledger.find("B28", "WARN", edge["id"], "kind_unsupported: kind %s, but the cited sentence speaks of %s; check the kind of "
                         "the edge" % (kind, " and ".join(other)))
 
-    # B22 named ports: unknown to the symbol, against their direction (CONFLICT), used twice, or contradicted by cited sentence
+    # B22 named ports: unknown to the symbol, against their direction (CONFLICT), used twice (unless multi), or contradicted by sentence
     used = {}
     for edge in edges:
         for field, end, way in (("a_port", "a", "out"), ("b_port", "b", "in")):
@@ -2210,7 +4080,7 @@ def run_rules(ledger, units):
             if key not in own or edge.get("_tier") in ("assumed", "derived") or edge["id"] in done or node["id"] in translated_ids:
                 continue
             text = norm(cited_text(edge, units))
-            if not text or not mentions(names_of(node), text):
+            if not text or not mentions_relaxed(names_of(node), text, node_ucodes.get(node["id"])):
                 continue
             named = ports_named(symbol, text, way)
             if named and key not in named:
@@ -2219,11 +4089,14 @@ def run_rules(ledger, units):
                             cited_text(edge, units)[:200])
     for (node_id, key), ids in sorted(used.items()):
         if len(ids) > 1:
+            node = ledger.get(node_id) or {}
+            if port_is_multi(symbol_of(node, True), key):
+                continue
             ledger.find("B22", "WARN", ids[1], "port_reused: port %s of %s is used by %s; a port takes one connection, so check the "
-                        "ports" % (key, (ledger.get(node_id) or {}).get("label", node_id), ", ".join(ids)))
+                        "ports" % (key, node.get("label", node_id), ", ".join(ids)))
 
     # B24 one language per figure: ignore standard uppercase ASCII instrument/unit acronyms inside Chinese figures
-    for fig in ledger.figs():
+    for fig in figs_list:
         node_ids = set(n["id"] for n in ledger.members(fig["id"], "node") if not n.get("_skip"))
         texts = [str(fig.get("title", ""))]
         for kind in ("group", "node", "edge"):
@@ -2248,16 +4121,55 @@ def run_rules(ledger, units):
                 ledger.find("B29", "CONFLICT", node["id"], "invalid_count: count=%r on %r is not a whole number; put mass, volume or "
                             "concentration in a param record and remove count (or ack with why)" % (raw_count, node.get("label")))
 
+    # B32 decision node branch condition check
+    out_by_node = {}
+    for edge in edges:
+        out_by_node.setdefault(edge["a"], []).append(edge)
+    for node in nodes:
+        if norm(node.get("sym", "")) != "decision" and norm(node.get("kind", "")) != "decision":
+            continue
+        outs = out_by_node.get(node["id"], [])
+        if len(outs) < 2:
+            ledger.find("B32", "WARN", node["id"], "decision_few_branches: decision node %r has %d outgoing edge(s); "
+                        "add at least 2 outgoing branches" % (node.get("label"), len(outs)))
+            continue
+        seen_br = {}
+        for edge in outs:
+            lbl_s = str(edge.get("label") or "").strip()
+            cond_s = str(edge.get("cond") or "").strip()
+            if not lbl_s and not cond_s:
+                if edge["id"] not in done and node["id"] not in done:
+                    ledger.find("B32", "CONFLICT", edge["id"], "decision_unlabeled_branch: outgoing edge %s from decision node %r "
+                                "has neither label nor cond; add a branch condition or ack with why" % (
+                                    edge["id"], node.get("label")))
+                continue
+            br = norm(lbl_s or cond_s)
+            if br in seen_br:
+                ledger.find("B32", "WARN", edge["id"], "decision_duplicate_branch: branch %r on %s duplicates %s "
+                            "from decision node %r" % (lbl_s or cond_s, edge["id"], seen_br[br], node.get("label")))
+            else:
+                seen_br[br] = edge["id"]
+
     # B30 isolated nodes and B31 disconnected numbered steps (per non-edit figure / panel)
-    for fig in ledger.figs():
+    for fig in figs_list:
         if fig.get("edit"):
             continue
         f_nodes = [n for n in ledger.members(fig["id"], "node") if not n.get("_skip")]
         if len(f_nodes) < 2:
             continue
         f_ids = set(n["id"] for n in f_nodes)
+        f_groups = [g for g in ledger.members(fig["id"], "group") if not g.get("_skip")]
+        f_gids = set(g["id"] for g in f_groups)
+        group_member_nodes = {}
+        for node in f_nodes:
+            gid, seen_g = node.get("group"), set()
+            while gid in all_groups and gid not in seen_g:
+                seen_g.add(gid)
+                group_member_nodes.setdefault(gid, set()).add(node["id"])
+                gid = all_groups[gid].get("parent")
+        f_valid = f_ids | f_gids
         f_edges = [e for e in ledger.members(fig["id"], "edge") if not e.get("_skip") and e["a"] in f_ids and e["b"] in f_ids]
-        f_rels = [r for r in all_rels if r.get("a") in f_ids and r.get("b") in f_ids]
+        f_rels = [r for r in all_rels if r.get("a") in f_valid and r.get("b") in f_valid]
 
         # B31: numbered steps within a figure or panel that have zero connecting edges between them
         steps_by_panel = {}
@@ -2277,16 +4189,35 @@ def run_rules(ledger, units):
                     ledger.find("B31", "CONFLICT", ordered[0], "disconnected_steps: numbered steps %s have no connecting sequence edges; "
                                 "add sequence edges between steps, or ack with a why" % ", ".join(ordered[:8]))
 
-        # B30: isolated nodes (no edge and no rel) in a figure that has connections
-        if f_edges or f_rels:
+        # B30: isolated nodes (no edge, no rel including group rels, no uses link; exempt inset members)
+        uses_links = []
+        for node in f_nodes:
+            for ref_val in as_list(node.get("uses")):
+                if isinstance(ref_val, (list, dict)):
+                    continue
+                rid = str(ref_val)
+                if rid in f_valid and rid != node["id"]:
+                    uses_links.append((node["id"], rid))
+        if f_edges or f_rels or uses_links:
             connected = set()
             for e in f_edges:
                 connected.add(e["a"])
                 connected.add(e["b"])
             for r in f_rels:
-                connected.add(r["a"])
-                connected.add(r["b"])
+                for end in (r["a"], r["b"]):
+                    if end in f_ids:
+                        connected.add(end)
+                    elif end in group_member_nodes:
+                        connected.update(group_member_nodes[end])
+            for src_id, dst_id in uses_links:
+                connected.add(src_id)
+                if dst_id in f_ids:
+                    connected.add(dst_id)
+                elif dst_id in group_member_nodes:
+                    connected.update(group_member_nodes[dst_id])
             for node in f_nodes:
+                if in_inset(node):
+                    continue
                 if node["id"] not in connected and node["id"] not in flagged_steps and node["id"] not in done:
                     ledger.find("B30", "CONFLICT", node["id"], "isolated_node: %r has no edge or rel connecting it to any other element; "
                                 "connect it with an edge (material/energy/signal/sequence) or a rel (inside/adjacent), or ack with why" % (
@@ -2294,8 +4225,12 @@ def run_rules(ledger, units):
     return ledger
 
 
-METADATA_LEAF = re.compile(r"/(id|name|title|type|figure_type|topic|domain|format|formats(/\d+)?|version|language|lang|kind|"
-                           r"schema|case_id)$", re.IGNORECASE)
+METADATA_LEAF = re.compile(
+    r"/(id|name|title|type|figure_type|topic|domain|format|formats(/\d+)?|version|language|lang|kind|"
+    r"schema|case_id|source_svg|input_svg|start_svg|target_svg|template_svg|output_name|dpi|page|"
+    r"width|height|author|created_at)$",
+    re.IGNORECASE,
+)
 
 
 def is_requirement_leaf(unit):
@@ -2315,11 +4250,48 @@ def expand_to_sentences(cited, units, by_parent=None):
     return out
 
 
+# Case-sensitive molar vs length unit groups (checked BEFORE lowercasing so '10 mm' never validates 'mM' or 'mmol/L').
+_CASE_UNIT_GROUPS = (
+    (("M",), ("mol/l", "mol l-1", u"mol\u00b7l-1", "molar")),
+    (("m",), ("meter", "meters", "metre", "metres")),
+    (("mM",), ("mmol/l", "mmol l-1", u"mmol\u00b7l-1", "millimolar")),
+    (("mm",), ("millimeter", "millimeters", "millimetre", "millimetres")),
+    ((u"\u03bcM", "uM"), (u"\u03bcmol/l", "umol/l", u"\u03bcmol l-1", "umol l-1", u"\u03bcmol\u00b7l-1", "micromolar")),
+    ((u"\u03bcm", "um"), ("micron", "microns", "micrometer", "micrometers", "micrometre", "micrometres")),
+    (("nM",), ("nmol/l", "nmol l-1", u"nmol\u00b7l-1", "nanomolar")),
+    (("nm",), ("nanometer", "nanometers", "nanometre", "nanometres")),
+    (("pM",), ("pmol/l", "pmol l-1", u"pmol\u00b7l-1", "picomolar")),
+    (("pm",), ("picometer", "picometers", "picometre", "picometres")),
+)
+
+
+def _norm_keep_case(text):
+    if text is None:
+        return ""
+    s = unicodedata.normalize("NFKC", str(text))
+    s = s.translate(DASHES).translate(QUOTES).translate(SUPERSCRIPT)
+    s = s.replace(u"\u00ad", "").replace(u"\u200b", "").replace(u"\u00b5", u"\u03bc")
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def _is_case_sensitive_unit(raw_unit):
+    rk = _norm_keep_case(raw_unit)
+    r_base = re.sub(r"\s+vs\.?\s+.*$", "", rk, flags=re.IGNORECASE).strip()
+    for cand in ((rk, r_base) if (r_base and r_base != rk) else (rk,)):
+        lc = cand.lower()
+        for exact_toks, ci_syns in _CASE_UNIT_GROUPS:
+            if cand in exact_toks or lc in ci_syns:
+                return True
+    return False
+
+
 # All entries are stored in norm() form (lowercase, Greek mu \u03bc, ASCII '-', °c instead of \u2103).
+# Note: molar/length units (M/m, mM/mm, μM/μm, nM/nm, pM/pm) live in _CASE_UNIT_GROUPS above.
 UNIT_SYNONYMS = [
     (u"\u00b0c", "degrees c", "degree c", "degrees celsius", "degree celsius", "deg c", "celsius"),
     ("wt%", "wt.%", "% by weight", "weight %", "weight percent", "wt %", "percent by weight"),
     ("vol%", "% by volume", "volume %", "v/v", "vol %"),
+    ("ml/min/g", "ml min-1 g-1", u"ml\u00b7min-1\u00b7g-1"),
     ("ml/min", "ml min-1", u"ml\u00b7min-1", "ml per minute", "sccm"),
     ("l/min", "l min-1", u"l\u00b7min-1", "l per minute", "slm"),
     ("ml/h", "ml h-1", u"ml\u00b7h-1", "ml/hr"),
@@ -2330,13 +4302,31 @@ UNIT_SYNONYMS = [
     ("ns", "nanosecond", "nanoseconds"),
     ("ps", "picosecond", "picoseconds"),
     ("fs", "femtosecond", "femtoseconds"),
-    (u"\u03bcm", "um", "micron", "microns", "micrometer", "micrometre"),
-    (u"\u03bcl", "ul", "microliter", "microlitre"),
-    ("nm", "nanometer", "nanometre"),
-    ("mm", "millimeter", "millimetre"),
-    ("mm", "mmol/l", "mmol l-1", u"mmol\u00b7l-1", "millimolar"),
+    (u"\u03bcl", "ul", "microliter", "microlitre", "microliters", "microlitres"),
+    ("ml", "milliliter", "millilitre", "milliliters", "millilitres"),
+    ("cm", "centimeter", "centimeters", "centimetre", "centimetres"),
     ("cm-1", "cm^-1", "wavenumber"),
     ("rpm", "r/min", "rev/min"),
+    (u"\u00d7g", "x g", "xg", "rcf"),
+    ("kda", "kilodalton", "kilodaltons"),
+    ("da", "dalton", "daltons"),
+    ("bp", "base pair", "base pairs"),
+    ("kb", "kbp", "kilobase", "kilobases"),
+    ("mb", "mbp", "megabase", "megabases"),
+    ("nt", "nucleotide", "nucleotides"),
+    ("aa", "amino acid", "amino acids"),
+    ("u/ml", "u ml-1", u"u\u00b7ml-1", "units/ml"),
+    ("iu/ml", "iu ml-1", u"iu\u00b7ml-1"),
+    ("cfu/ml", "cfu ml-1", u"cfu\u00b7ml-1"),
+    ("pfu/ml", "pfu ml-1", u"pfu\u00b7ml-1"),
+    ("cells/ml", "cell/ml", "cells ml-1", u"cells\u00b7ml-1"),
+    (u"ng/\u03bcl", "ng/ul", u"ng \u03bcl-1", "ng ul-1", u"ng\u00b7\u03bcl-1"),
+    ("ng/ml", "ng ml-1", u"ng\u00b7ml-1"),
+    ("pg/ml", "pg ml-1", u"pg\u00b7ml-1"),
+    (u"\u03bcg/ml", "ug/ml", u"\u03bcg ml-1", "ug ml-1", u"\u03bcg\u00b7ml-1"),
+    ("mg/ml", "mg ml-1", u"mg\u00b7ml-1"),
+    ("mg/kg", "mg kg-1", u"mg\u00b7kg-1"),
+    ("moi", "multiplicity of infection"),
     ("k", "kelvin"),
     ("gpa", "gigapascal"),
     ("mpa", "megapascal"),
@@ -2348,12 +4338,14 @@ UNIT_SYNONYMS = [
     ("torr", "mmhg"),
     ("mtorr", "millitorr"),
     ("%", "percent", "per cent"),
-    ("mol/l", "m", "mol l-1", u"mol\u00b7l-1", "molar"),
     ("mg/l", "mg l-1", u"mg\u00b7l-1", "ppm"),
     ("g/l", "g l-1", u"g\u00b7l-1"),
     ("g", "gram", "grams"),
     ("mg", "milligram", "milligrams"),
     (u"\u03bcg", "ug", "microgram", "micrograms"),
+    ("ng", "nanogram", "nanograms"),
+    ("pg", "picogram", "picograms"),
+    ("fg", "femtogram", "femtograms"),
     ("kg", "kilogram", "kilograms"),
     ("w", "watt", "watts"),
     ("kw", "kilowatt", "kilowatts"),
@@ -2387,20 +4379,43 @@ UNIT_SYNONYMS = [
 ]
 
 
-def unit_known(unit, corpus_norm):
+def unit_known(unit, corpus_norm, corpus_raw=None):
+    """Check whether unit (or a scientific synonym) appears in the corpus. Checks raw case BEFORE lowercasing
+    for molar-vs-length units (M vs m, mM vs mm, μM vs μm, nM vs nm, pM vs pm) so '10 mm' never validates 'mM'."""
+    rk = _norm_keep_case(unit)
+    if not rk:
+        return False
+    r_base = re.sub(r"\s+vs\.?\s+.*$", "", rk, flags=re.IGNORECASE).strip()
+    raw_cands = (rk, r_base) if (r_base and r_base != rk) else (rk,)
+    low_hay = norm(corpus_norm)
+    raw_hay = _norm_keep_case(corpus_raw if corpus_raw is not None else corpus_norm)
+    for rc in raw_cands:
+        lc = norm(rc)
+        for exact_toks, ci_syns in _CASE_UNIT_GROUPS:
+            if rc in exact_toks or lc in ci_syns:
+                if any(re.search(r"(?<![A-Za-z])%s(?![A-Za-z])" % re.escape(tok), raw_hay) for tok in exact_toks):
+                    return True
+                if any(_term_match(word, low_hay) for word in ci_syns):
+                    return True
+                return False
     u = norm(unit)
     u_base = re.sub(r"\s+vs\.?\s+.*$", "", u).strip()
     candidates = (u, u_base) if (u_base and u_base != u) else (u,)
     for cand in candidates:
+        cand_rcf = re.sub(r"\s+", " ", cand.replace(u"\u00d7", "x")).strip()
+        if cand_rcf in ("xg", "x g", "rcf"):
+            if re.search(u"(?:\u00d7|\\bx)\\s*g(?![a-z])|\\brcf(?![a-z])", low_hay):
+                return True
         for group in UNIT_SYNONYMS:
             if cand in group:
-                if any(_term_match(word, corpus_norm) for word in group):
+                if any(_term_match(word, low_hay) for word in group):
                     return True
     return False
 
 
-def _match_direction_span(text, a_names, b_names):
-    for patterns in (DIRECTION_CUES, REVERSE_DIRECTION_CUES):
+def _match_direction_span(text, a_names, b_names, a_codes=None, b_codes=None):
+    # Check REVERSE_DIRECTION_CUES first so passive voice ('B is activated by A', 'B受A抑制') is never hijacked by active cues.
+    for patterns in (REVERSE_DIRECTION_CUES, DIRECTION_CUES):
         for pattern in patterns:
             for match in re.finditer(pattern, text):
                 x, y = match.group("x"), match.group("y")
@@ -2409,8 +4424,10 @@ def _match_direction_span(text, a_names, b_names):
                 span_check = text[pre:match.end()]
                 if NEGATION_CUE.search(span_check):
                     continue
-                ax, ay = mentions(a_names, x), mentions(a_names, y)
-                bx, by = mentions(b_names, x), mentions(b_names, y)
+                ax = mentions_relaxed(a_names, x, a_codes) or _bilingual_cjk_match(a_names, x)
+                ay = mentions_relaxed(a_names, y, a_codes) or _bilingual_cjk_match(a_names, y)
+                bx = mentions_relaxed(b_names, x, b_codes) or _bilingual_cjk_match(b_names, x)
+                by = mentions_relaxed(b_names, y, b_codes) or _bilingual_cjk_match(b_names, y)
                 if ax and by and not (bx or ay):
                     return "forward"
                 if bx and ay and not (ax or by):
@@ -2418,20 +4435,22 @@ def _match_direction_span(text, a_names, b_names):
     return None
 
 
-def direction_verdict(sentence, a_names, b_names):
+def direction_verdict(sentence, a_names, b_names, a_codes=None, b_codes=None):
     """'forward' if a direction cue puts a before b, 'reversed' if it puts b before a, else None.
-    Splits strong clauses first, skips negated clauses, and checks both forward and passive/reverse voice."""
+    Splits strong clauses first, skips negated clauses, and checks both passive/reverse and forward voice."""
     clauses = [c.strip() for c in CLAUSE_SPLIT.split(str(sentence or "")) if c.strip()]
     if len(clauses) > 1:
         for clause in clauses:
-            if mentions(a_names, clause) and mentions(b_names, clause):
-                verdict = _match_direction_span(clause, a_names, b_names)
+            ha = mentions_relaxed(a_names, clause, a_codes) or _bilingual_cjk_match(a_names, clause)
+            hb = mentions_relaxed(b_names, clause, b_codes) or _bilingual_cjk_match(b_names, clause)
+            if ha and hb:
+                verdict = _match_direction_span(clause, a_names, b_names, a_codes=a_codes, b_codes=b_codes)
                 if verdict:
                     return verdict
                 if NEGATION_CUE.search(clause):
                     return None
         return None
-    return _match_direction_span(str(sentence or ""), a_names, b_names)
+    return _match_direction_span(str(sentence or ""), a_names, b_names, a_codes=a_codes, b_codes=b_codes)
 
 
 def conflicts_open(ledger):
@@ -2487,16 +4506,20 @@ def review_lines(ledger, units, limit=40):
 
 
 QUANTITY = re.compile(
-    (u"(?<![\\w.\\-])(?:10(?:\\^[-+]?\\d+|[{SUP}]+)|\\d+(?:[.,]\\d+)?(?:\\s*[x\u00d7*]\\s*10(?:\\^[-+]?\\d+|[{SUP}]+)|e[-+]?\\d+)?)\\s?"
-     u"(?:mw/cm(?:\\^?2|\u00b2)|ma/cm(?:\\^?2|\u00b2)|mv/s|mg/l|g/l|mah/g|s/cm|f/g|"
-     u"cm(?:\\^?-1|\u207b\u00b9)|mm/mm/min|mm/min|ml/min|ml/h|l/min|mol/l|mmol/l|"
+    (u"(?<![\\w.\\-])(?:10(?:\\^[-+]?\\d+|[{SUP}]+|\u2212\\d+)|"
+     u"\\d+(?:[.,]\\d+)?(?:\\s*[x\u00d7*]\\s*10(?:\\^[-+]?\\d+|[{SUP}]+|[-\u2212+]\\d+)|e[-+]?\\d+)?)\\s?"
+     u"(?:mw/cm(?:\\^?2|\u00b2)|ma/cm(?:\\^?2|\u00b2)|mv/s|ml/min/g|mg/l|g/l|mah/g|s/cm|f/g|"
+     u"cells?/(?:ml|[\u03bcu]l|l|well|dish|plate|flask|cm(?:\\^?2|\u00b2))|cfu/ml|pfu/ml|iu/ml|u/ml|ng/[\u03bcu]l|ng/ml|pg/ml|[\u03bcu]g/ml|mg/ml|mg/kg|"
+     u"[\u03bcu]mol/l|nmol/l|pmol/l|mmol/l|mol/l|"
+     u"cm(?:\\^?-1|\u207b\u00b9)|mm/mm/min|mm/min|ml/min|ml/h|l/min|"
      u"wt\\s?%|vol\\s?%|\u00b0\\s?c|\u2103|%|"
+     u"(?:\u00d7|x\\s*)g\\b|rcf\\b|moi\\b|kda\\b|da\\b|kbp\\b|mbp\\b|bp\\b|kb\\b|mb\\b|nt\\b|aa\\b|"
      u"mtorr\\b|torr\\b|mbar\\b|atm\\b|gpa\\b|mpa\\b|kpa\\b|pa\\b|bar\\b|psi\\b|sccm\\b|slm\\b|rpm\\b|"
      u"kv\\b|mv\\b|v\\b|ma\\b|\u03bca\\b|a\\b|k[\u03c9\u03a9]|[\u03c9\u03a9]|"
      u"kw\\b|mw\\b|\u03bcw\\b|w\\b|mj\\b|kj\\b|j\\b|ev\\b|"
      u"fs\\b|ps\\b|ns\\b|ms\\b|min\\b|h\\b|s\\b|k\\b|"
      u"ghz\\b|mhz\\b|khz\\b|hz\\b|kn\\b|n\\b|"
-     u"ml\\b|\u03bcl\\b|l\\b|\u03bcm\\b|nm\\b|mm\\b|cm\\b|m\\b|mg\\b|\u03bcg\\b|kg\\b|g\\b)").replace("{SUP}", _SUP_CHARS),
+     u"ml\\b|[\u03bcu]l\\b|l\\b|[\u03bcu]m\\b|nm\\b|pm\\b|mm\\b|cm\\b|m\\b|mg\\b|[\u03bcu]g\\b|ng\\b|pg\\b|fg\\b|kg\\b|g\\b)").replace("{SUP}", _SUP_CHARS),
     re.IGNORECASE,
 )
 DIMENSION = re.compile(u"(?<![\\w.\\-])\\d+(?:\\.\\d+)?\\s?[x\u00d7]\\s?\\d+(?:\\.\\d+)?(?:\\s?[x\u00d7]\\s?\\d+(?:\\.\\d+)?)?\\s?"

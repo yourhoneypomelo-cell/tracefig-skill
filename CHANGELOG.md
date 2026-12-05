@@ -1,5 +1,47 @@
 # Changelog
 
+## 0.1.2
+
+- **Source-data chart engine (`scripts/tf_chart.py`) & `adopt --data`**: added declarative `fig kind:"chart"` with
+  `data:"FILE"` for `line`, `bar`, `grouped_bar`, `stacked_bar`, and `scatter` charts (with optional error bars), plus
+  standalone CLI invocation. Uses `matplotlib` (`svg.fonttype='none'`, deterministic `svg.hashsalt`) when available and
+  falls back to a pure standard-library SVG renderer; checks `plotted_equals_source` against the source table. Custom
+  plotting scripts may read `/input` CSV/XLSX/JSON tables read-only and register via `adopt --data FILE`; `build` now
+  preserves sibling adopted (`source=="hand"`) figures automatically during hybrid multi-figure runs.
+- **Biological & mechanism semantics (`32` icons, `11` edge kinds)**: added `fig.kind: "mechanism"`, double-membrane
+  `group.kind: "compartment"`, 4 SBGN-aligned biological edge kinds (`activate`, `inhibit` flat T-bar, `catalyze`,
+  `bind`), biological verbs in `B09`, compound cell tokens (e.g., `T/B/NK cell`), case-sensitive `mM`/`mm` unit
+  separation, and scientific acronym protection. Expanded `resources/symbols.json` from 22 to 32 parametric closed-`<path>`
+  icons (adding `tube_reactor`, `microscope`, and 8 biological icons: `bio_cell`, `receptor`, `protein`, `dna`,
+  `plasmid`, `gel`, `microplate`, `pipette`), eliminating unintended P&ID icon matches on biological terms.
+- **Publication visual craft & layout upgrades**: added cubic-Bezier crossing-hop bridges and parallel-bus viaducts,
+  strictly locked explicit `a_port`/`b_port` sides during routing, upgraded `resources/styles.json` to a 5-tone WCAG
+  2.1 AAA zone palette, differentiated semantic node role silhouettes and two-tone icon wells, improved `decision`
+  diamond sizing and vertex anchoring, added `edge.cond` branch-label rendering, `group.kind: "inset"` (`zoom_of`),
+  and the 7th layout template `rail` (step ribbon with node `uses` links). Added page-unit parsing
+  (`mm`/`cm`/`in`/`px`/`A4`/`16:9`), `fig.lang` enforcement (`en`, `zh`, `bi` bilingual mode when requested), `3a`/`3b`
+  parallel step labels, per-panel reading-order enforcement, and reverse panel-order bug fix.
+- **Hostile `edit-svg` v2 (`svgop`)**: added `idx:N`, `path:...`, and `nth` addressing for un-ID'd SVG elements,
+  `insert_before` and `add_elem` (`new_id`) with XML/`B04`/ID/script guards, curved Bezier and polyline `reverse_arrow`
+  handling (`orient="auto"` aware), port-aware `rewire` with `endpoint_proof`, 4-vertex and `<path Z>` arrowhead
+  guards, CSS `!important` cascade normalization with color normalization, `<defs>`/`<use>` safety, and delta-only
+  post-edit bounding-box overflow checks (`allow_overflow` opt-out).
+- **Two-tier grounding audit & semantic rules**: separated benign `citation_hints` inside
+  `compliance_checks.self_audit` from real ungrounded items and source gaps in `exceptions` /
+  `human_confirmation.pending`. Promoted `B27` (unlabeled cycle without `recycle`), `B28` (medium-to-edge-kind
+  mismatch), and new `B32` (unlabeled `decision` branch missing `label`/`cond`) to blocking `CONFLICT` checks; refined
+  `B04` numeric parsing (commas, signs, PDF scientific notation), `B19`/`B20`/`B21` context matching, `n_src` step
+  provenance, `I11` live `9/9` self-check, `reviewer_summary`, richer `source_manifest.md`, and hardened
+  `output_contract` field mapping.
+- **Input ingestion, real multi-format export & runtime stability**: expanded `start` ingestion (preserving nested
+  tables/`source_data`/`relations`, stdlib `.docx`/`.pptx`/`.xml`/`.nxml`/`.html`/`.jsonl`, case-insensitive ZIP XLSX
+  sheets with real row numbers, PDF block extraction + partial-scan warning, `environment/resources.yaml`
+  auto-discovery, `cjk-font` probe, and `show --ocr` PDF-to-PNG persistence). Replaced placeholder renamed PDFs with
+  real Pillow TIFF (LZW) and JPG exports plus EPS via `gs`/`pdftops`/`inkscape` (reporting honest `tool_unavailable`
+  when absent). Added `--timeout` to `tf_out.py export`, fixed multi-figure `group.fig` inheritance in `K1`/`K2`/`I3`
+  and `B07`, fixed subprocess reaping and `fitz_svg` substitution bugs, lifted the raster reference zoom-crop limit
+  (up to 2–3 targeted crops), and synced documentation (`SYN-018`–`SYN-020`, `help chart`, exact `result.json` schema).
+
 ## 0.1.1
 
 - **Runtime-loaded symbol & layout libraries**: `tf_core.py` now loads all 22 apparatus symbols and named ports at runtime

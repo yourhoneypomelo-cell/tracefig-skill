@@ -1,15 +1,37 @@
 {
- "version": "0.1.1",
- "note": "Page presets, fonts, colours and line styles of TraceFig figures. Text is always dark; colour and dash pattern together mark the kind of a line, so the figure still reads in grey.",
+ "version": "0.1.2",
+ "license": "MIT",
+ "note": "Page presets, fonts, WCAG 2.1 AAA palettes, semantic node roles, and line styles of TraceFig figures. Text is always dark; colour, dash pattern, and terminal shape together mark the kind of a line, so the figure still reads in grey.",
  "pages": {"single": 85, "double": 180, "slide": 254},
  "max_height_mm": 240,
  "margin_mm": 4,
- "font_pt": {"label": 8, "param": 7, "edge": 7, "group": 8, "title": 10, "legend": 8.5, "min": 6.5},
+ "font_pt": {"label": 8, "param": 7, "edge": 7, "group": 8, "title": 10, "legend": 8.5, "min": 6.0},
  "font_family": "Arial, Helvetica, 'Liberation Sans', 'Nimbus Sans', 'Noto Sans', 'Noto Sans CJK SC', 'Source Han Sans SC', 'WenQuanYi Micro Hei', 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif",
  "text": "#0f172a",
  "param_text": "#334155",
  "node": {"fill": "#ffffff", "stroke": "#475569", "width": 1.05},
- "group": {"fill": "#f8fafc", "stroke": "#b8c5d6", "width": 0.95, "panel_stroke": "#94a3b8", "panel_width": 1.0},
+ "group": {"fill": "#f8fafc", "stroke": "#b8c5d6", "width": 0.95, "panel_stroke": "#64748b", "panel_width": 1.15},
+ "group_palettes": {
+  "feed": {"fill": "#f4f8fb", "header": "#e4eef7", "bar": "#1e4b7a", "border": "#b6cbe0"},
+  "reaction": {"fill": "#fbf8f3", "header": "#f4eadb", "bar": "#9a4a12", "border": "#decbb0"},
+  "separation": {"fill": "#f3f9f8", "header": "#e0f0ed", "bar": "#0f6b63", "border": "#b2d3cd"},
+  "analysis": {"fill": "#f6f5fb", "header": "#e9e6f6", "bar": "#43389b", "border": "#c5c0de"},
+  "waste": {"fill": "#f8f6f5", "header": "#ede6e3", "bar": "#6d3221", "border": "#cfbfba"}
+ },
+ "node_roles": {
+  "core_apparatus": {"fill": "#ffffff", "stroke": "#1e293b", "width": 1.35, "accent": "#1e3a5f", "accent_thermal": "#9a4a12", "accent_bio": "#0f6b63", "well_fill": "#f1f5f9", "well_stroke": "#cbd5e1", "icon_fill": "#dbe4ee"},
+  "aux_apparatus": {"fill": "#ffffff", "stroke": "#475569", "width": 1.05, "well_fill": "#f8fafc", "well_stroke": "#cbd5e1", "icon_fill": "#e2e8f0"},
+  "reagent": {"fill": "#f4f7f4", "stroke": "#3f6212", "width": 0.95, "bar": "#4d7c0f", "chamfer": 5.5, "well_fill": "#e9f0e7", "well_stroke": "#bfd1ba", "icon_fill": "#d9e6d5"},
+  "assay": {"fill": "#f5f6ff", "stroke": "#3730a3", "width": 1.05, "bar": "#43389b", "well_fill": "#eaecff", "well_stroke": "#c7cbef", "icon_fill": "#dcdef9"},
+  "control": {"fill": "#f2f7fc", "stroke": "#0369a1", "width": 1.0, "bar": "#0284c7", "bar_dash": "3 2", "well_fill": "#e4f0fa", "well_stroke": "#b9d7ee", "icon_fill": "#cfe6f6"},
+  "waste": {"fill": "#faf6f4", "stroke": "#7c2d12", "width": 0.95, "bevel": 4.5, "well_fill": "#f2e9e4", "well_stroke": "#d8c3b8", "icon_fill": "#e7d5cb"},
+  "milestone": {"fill": "#f0f9ff", "stroke": "#0f172a", "width": 1.35, "inner_stroke": "#0284c7", "well_fill": "#e0f2fe", "well_stroke": "#bae6fd", "icon_fill": "#cbe8fc"},
+  "decision": {"fill": "#fffbeb", "stroke": "#b45309", "width": 1.25, "well_fill": "#fef3c7", "well_stroke": "#fcd34d", "icon_fill": "#fde68a"},
+  "protein": {"fill": "#f5f3ff", "stroke": "#6d28d9", "width": 1.05, "rx": 10.0, "well_fill": "#ede9fe", "well_stroke": "#c4b5fd", "icon_fill": "#ddd6fe"},
+  "gene": {"fill": "#ecfeff", "stroke": "#0e7490", "width": 1.05, "bar": "#0e7490", "well_fill": "#cffafe", "well_stroke": "#a5f3fc", "icon_fill": "#baeef7"},
+  "cell": {"fill": "#f0fdf4", "stroke": "#166534", "width": 1.1, "inner_stroke": "#22c55e", "double": true, "well_fill": "#dcfce7", "well_stroke": "#86efac", "icon_fill": "#bbf7d0"},
+  "metabolite": {"fill": "#fff7ed", "stroke": "#9a3412", "width": 0.95, "chamfer": 5.5, "well_fill": "#ffedd5", "well_stroke": "#fdba74", "icon_fill": "#fed7aa"}
+ },
  "edges": {
   "material": {"stroke": "#0f172a", "dash": "", "width": 1.65, "label": "material flow"},
   "energy": {"stroke": "#c2410c", "dash": "6 3", "width": 1.15, "label": "energy"},
@@ -17,9 +39,13 @@
   "sequence": {"stroke": "#475569", "dash": "", "width": 0.95, "label": "sequence"},
   "dependency": {"stroke": "#86198f", "dash": "5 2 1 2", "width": 1.0, "label": "dependency"},
   "recycle": {"stroke": "#0f766e", "dash": "8 3", "width": 1.2, "label": "recycle"},
-  "waste": {"stroke": "#7c2d12", "dash": "1.5 3", "width": 1.15, "label": "waste / outlet"}
+  "waste": {"stroke": "#7c2d12", "dash": "1.5 3", "width": 1.15, "label": "waste / outlet"},
+  "activate": {"stroke": "#166534", "dash": "", "width": 1.35, "label": "activation", "marker": "arrow"},
+  "inhibit": {"stroke": "#b91c1c", "dash": "", "width": 1.35, "label": "inhibition", "marker": "tbar"},
+  "catalyze": {"stroke": "#6d28d9", "dash": "4 2.5", "width": 1.20, "label": "catalysis", "marker": "circle"},
+  "bind": {"stroke": "#0369a1", "dash": "3 2", "width": 1.15, "label": "binding", "marker": "diamond"}
  },
- "rel": {"stroke": "#64748b", "dash": "2.2 2.2", "width": 0.95},
+ "rel": {"stroke": "#64748b", "dash": "2.2 2.2", "width": 0.95, "label": "spatial relation"},
  "assumed": {"dash": "3 3", "label": "assumed, to be confirmed"},
  "legend_zh": {
   "material": "物料流",
@@ -29,6 +55,11 @@
   "dependency": "依赖",
   "recycle": "循环",
   "waste": "废料/排出",
+  "activate": "激活",
+  "inhibit": "抑制",
+  "catalyze": "催化",
+  "bind": "结合",
+  "rel": "空间关系",
   "assumed": "假定，待确认"
  }
 }

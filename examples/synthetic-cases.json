@@ -1,7 +1,7 @@
 {
  "kind": "public-synthetic-example-only",
  "note": "Synthetic examples written for the TraceFig self-test. They are not cases of any challenge and contain no answer to one. Each case lists its input files, the ledger an Agent would write (the expected ledger), the command to run and the expected outcome. Mutations change one record of a case and name what the build must report.",
- "version": "0.1.1",
+ "version": "0.1.2",
  "cases": [
   {
    "case_id": "SYN-001",
@@ -2296,7 +2296,7 @@
     "svg_contains": [
      "(a) Test apparatus",
      "(b) Technical route",
-     "data-icon=\"vessel\""
+     "data-icon=\"tube_reactor\""
     ],
     "layout": {
      "reading_order_breaks": 0,
@@ -3933,6 +3933,671 @@
      "child elements"
     ]
    }
+  },
+  {
+   "case_id": "SYN-018",
+   "title": "edit-svg v2 (un-ID'd & CSS !important): idx/path/nth targeting, rgb() normalization, add_elem and insert_before",
+   "files": {
+    "case.json": {
+     "case_id": "SYN-018",
+     "domain": "experimental apparatus source-preserving edit",
+     "output_contract": [
+      "case_id",
+      "status",
+      "editable_source",
+      "export_artifact",
+      "content_map",
+      "compliance_checks",
+      "exceptions",
+      "change_records"
+     ]
+    },
+    "task.md": "# Task\n\nEdit artifacts/hostile-start.svg in place according to artifacts/figure-workorder.json without modifying untouched defs, use references, or embedded images.\n",
+    "material.json": {
+     "paragraphs": [
+      {
+       "id": "SYN18-P001",
+       "text": "Feed enters the membrane module (0.45 μm), where permeate flows along the permeate line to the filtrate tank while an auxiliary heater operates at 65 °C."
+      }
+     ]
+    },
+    "artifacts/figure-workorder.json": {
+     "mode": "edit-svg",
+     "target_file": "artifacts/hostile-start.svg",
+     "edits": [
+      "Rename un-ID'd Filter unit label to Membrane 0.45 μm",
+      "Recolor un-ID'd .pipe.hot connector from red (#dc2626 / rgb(220,38,38) !important) to teal #0f766e",
+      "Rename only the first duplicate Buffer label inside out-box to Filtrate tank",
+      "Add structured heater-badge group showing Heater 65 °C after out-box",
+      "Insert raw Permeate line label before footer-anchor"
+     ]
+    },
+    "artifacts/hostile-start.svg": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" width=\"170mm\" height=\"75mm\" viewBox=\"0 0 642 284\">\n  <defs>\n    <style>.pipe.hot{stroke:rgb(220, 38, 38) !important;stroke-width:2px;}.lbl{font-family:Arial,sans-serif;font-size:12px;fill:#0f172a;}.card{fill:#f8fafc;stroke:#334155;stroke-width:1.5px;}</style>\n    <g id=\"sym-valve\"><path d=\"M-8,-5 L8,5 L8,-5 L-8,5 Z\" fill=\"#cbd5e1\" stroke=\"#334155\"/></g>\n  </defs>\n  <rect width=\"642\" height=\"284\" fill=\"#ffffff\"/>\n  <image id=\"micro-inset\" x=\"556\" y=\"14\" width=\"66\" height=\"44\" xlink:href=\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==\"/>\n  <g id=\"feed-box\"><rect class=\"card\" x=\"24\" y=\"105\" width=\"120\" height=\"58\" rx=\"5\"/><text class=\"lbl\" x=\"84\" y=\"138\" text-anchor=\"middle\">Feed inlet</text></g>\n  <path d=\"M144,134 L224,134\" fill=\"none\" stroke=\"#334155\" stroke-width=\"2\"/>\n  <use id=\"u-valve\" href=\"#sym-valve\" x=\"184\" y=\"134\"/>\n  <g><rect class=\"card\" x=\"224\" y=\"105\" width=\"150\" height=\"58\" rx=\"5\"/><text class=\"lbl\" x=\"299\" y=\"138\" text-anchor=\"middle\">Filter unit</text></g>\n  <path class=\"pipe hot\" d=\"M374,134 L462,134\" fill=\"none\"/>\n  <g id=\"out-box\"><rect class=\"card\" x=\"462\" y=\"105\" width=\"144\" height=\"58\" rx=\"5\"/><text class=\"lbl\" x=\"534\" y=\"138\" text-anchor=\"middle\">Buffer</text></g>\n  <text class=\"lbl\" x=\"84\" y=\"210\" text-anchor=\"middle\">Buffer</text>\n  <g id=\"footer-anchor\"><text id=\"note-end\" class=\"lbl\" x=\"321\" y=\"264\" text-anchor=\"middle\">Continuous filtration loop</text></g>\n</svg>\n"
+   },
+   "spec": {
+    "01-edits.json": [
+     {
+      "t": "fig",
+      "id": "F1",
+      "name": "hostile-edited",
+      "edit": "artifacts/hostile-start.svg"
+     },
+     {
+      "t": "svgop",
+      "op_id": "S1",
+      "file": "artifacts/hostile-start.svg",
+      "do": "set_text",
+      "target": "idx:14",
+      "old": "Filter unit",
+      "to": "Membrane 0.45 μm",
+      "s": "SYN18-P001",
+      "why": "wo:/edits/0"
+     },
+     {
+      "t": "svgop",
+      "op_id": "S2",
+      "file": "artifacts/hostile-start.svg",
+      "do": "set_attr",
+      "target": "path:path[2]",
+      "attr": "stroke",
+      "old": "#dc2626",
+      "to": "#0f766e",
+      "s": "SYN18-P001",
+      "why": "wo:/edits/1"
+     },
+     {
+      "t": "svgop",
+      "op_id": "S3",
+      "file": "artifacts/hostile-start.svg",
+      "do": "set_text",
+      "text": "Buffer",
+      "nth": 1,
+      "old": "Buffer",
+      "to": "Filtrate tank",
+      "s": "SYN18-P001",
+      "why": "wo:/edits/2"
+     },
+     {
+      "t": "svgop",
+      "op_id": "S4",
+      "file": "artifacts/hostile-start.svg",
+      "do": "add_elem",
+      "tag": "g",
+      "new_id": "heater-badge",
+      "after": "out-box",
+      "children": [
+       {
+        "tag": "rect",
+        "new_id": "heater-rect",
+        "attrs": {
+         "x": "224",
+         "y": "188",
+         "width": "150",
+         "height": "34",
+         "rx": "4",
+         "fill": "#fff7ed",
+         "stroke": "#c2410c"
+        }
+       },
+       {
+        "tag": "text",
+        "new_id": "heater-lbl",
+        "attrs": {
+         "x": "299",
+         "y": "209",
+         "text-anchor": "middle",
+         "font-family": "Arial,sans-serif",
+         "font-size": "12px",
+         "fill": "#9a3412"
+        },
+        "text": "Heater 65 °C"
+       }
+      ],
+      "s": "SYN18-P001",
+      "why": "wo:/edits/3"
+     },
+     {
+      "t": "svgop",
+      "op_id": "S5",
+      "file": "artifacts/hostile-start.svg",
+      "do": "insert_before",
+      "target": "footer-anchor",
+      "svg": "<text id=\"sub-tag\" class=\"lbl\" x=\"321\" y=\"242\" text-anchor=\"middle\">Permeate line</text>",
+      "s": "SYN18-P001",
+      "why": "wo:/edits/4"
+     },
+     {
+      "t": "req",
+      "id": "R1",
+      "from": "wo:/edits/0",
+      "text": "Rename Filter unit via idx:14",
+      "status": "met",
+      "by": [
+       "F1"
+      ]
+     },
+     {
+      "t": "req",
+      "id": "R2",
+      "from": "wo:/edits/1",
+      "text": "Recolor .pipe.hot with CSS !important override",
+      "status": "met",
+      "by": [
+       "F1"
+      ]
+     },
+     {
+      "t": "req",
+      "id": "R3",
+      "from": "wo:/edits/2",
+      "text": "Disambiguate duplicate Buffer label via nth:1",
+      "status": "met",
+      "by": [
+       "F1"
+      ]
+     },
+     {
+      "t": "req",
+      "id": "R4",
+      "from": "wo:/edits/3",
+      "text": "Add structured heater-badge via add_elem",
+      "status": "met",
+      "by": [
+       "F1"
+      ]
+     },
+     {
+      "t": "req",
+      "id": "R5",
+      "from": "wo:/edits/4",
+      "text": "Insert Permeate line before footer-anchor",
+      "status": "met",
+      "by": [
+       "F1"
+      ]
+     }
+    ]
+   },
+   "commands": [
+    "build"
+   ],
+   "expect": {
+    "status": "complete",
+    "gating_pass": [
+     "K1",
+     "K2",
+     "K3",
+     "K4",
+     "K5",
+     "K6"
+    ],
+    "files": [
+     "hostile-edited.svg",
+     "hostile-edited.pdf",
+     "hostile-edited.png"
+    ],
+    "conflicts": 0,
+    "svg_contains": [
+     "Membrane 0.45 μm",
+     "Filtrate tank",
+     ">Buffer<",
+     "#0f766e",
+     "!important",
+     "id=\"heater-badge\"",
+     "Heater 65 °C",
+     "id=\"sub-tag\"",
+     "Permeate line",
+     "id=\"sym-valve\"",
+     "id=\"u-valve\""
+    ],
+    "patch": {
+     "file": "artifacts/hostile-start.svg",
+     "output": "hostile-edited.svg",
+     "changed_text": "Membrane 0.45 μm",
+     "kept_ids": [
+      "sym-valve",
+      "u-valve",
+      "micro-inset",
+      "feed-box",
+      "footer-anchor"
+     ],
+     "max_changed_bytes": 60
+    }
+   }
+  },
+  {
+   "case_id": "SYN-019",
+   "title": "edit-svg v2 (reverse_arrow & rewire): curved Bezier orient=auto reversal, transformed polyline 4-vtx head, port rewire",
+   "files": {
+    "case.json": {
+     "case_id": "SYN-019",
+     "domain": "experimental apparatus source-preserving edit",
+     "output_contract": [
+      "case_id",
+      "status",
+      "editable_source",
+      "export_artifact",
+      "content_map",
+      "compliance_checks",
+      "exceptions",
+      "change_records"
+     ]
+    },
+    "task.md": "# Task\n\nReverse curved Bezier curve-ab (preserving outward orient=\"auto\" marker), reverse the un-ID'd transformed polyline arrowhead under translate(0,15), and rewire conn-bc to the left port of box-d.\n",
+    "material.json": {
+     "paragraphs": [
+      {
+       "id": "SYN19-P001",
+       "text": "Recycle vapor returns from Separator B to Reactor A, Mixer F drains back to Feed E, and liquid product routes from Separator B to Bypass D."
+      }
+     ]
+    },
+    "artifacts/figure-workorder.json": {
+     "mode": "edit-svg",
+     "target_file": "artifacts/route-start.svg",
+     "edits": [
+      "Reverse curved cubic Bezier curve-ab using geometry reversal for orient=auto marker",
+      "Reverse un-ID'd polyline and 4-vertex notched arrowhead inside xf-grp translate(0,15)",
+      "Rewire conn-bc destination to left port of box-d with endpoint proof"
+     ]
+    },
+    "artifacts/route-start.svg": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"170mm\" height=\"80mm\" viewBox=\"0 0 642 302\">\n  <defs>\n    <marker id=\"arr-auto\" markerWidth=\"8\" markerHeight=\"8\" refX=\"7\" refY=\"4\" orient=\"auto\"><path d=\"M0,1 L8,4 L0,7 Z\" fill=\"#1e293b\"/></marker>\n    <style>.lbl{font-family:Arial,sans-serif;font-size:12px;fill:#0f172a;}</style>\n  </defs>\n  <rect width=\"642\" height=\"302\" fill=\"#ffffff\"/>\n  <text id=\"keep-title\" class=\"lbl\" x=\"321\" y=\"26\" text-anchor=\"middle\" font-weight=\"bold\">Process Routing</text>\n  <g id=\"box-a\"><rect x=\"30\" y=\"56\" width=\"120\" height=\"52\" rx=\"5\" fill=\"#f1f5f9\" stroke=\"#334155\"/><text class=\"lbl\" x=\"90\" y=\"86\" text-anchor=\"middle\">Reactor A</text></g>\n  <g id=\"box-b\"><rect x=\"260\" y=\"56\" width=\"120\" height=\"52\" rx=\"5\" fill=\"#f1f5f9\" stroke=\"#334155\"/><text class=\"lbl\" x=\"320\" y=\"86\" text-anchor=\"middle\">Separator B</text></g>\n  <g id=\"box-c\"><rect x=\"490\" y=\"56\" width=\"120\" height=\"52\" rx=\"5\" fill=\"#f1f5f9\" stroke=\"#334155\"/><text class=\"lbl\" x=\"550\" y=\"86\" text-anchor=\"middle\">Storage C</text></g>\n  <g id=\"box-d\"><rect x=\"490\" y=\"190\" width=\"120\" height=\"52\" rx=\"5\" fill=\"#ecfdf5\" stroke=\"#0f766e\"/><text class=\"lbl\" x=\"550\" y=\"220\" text-anchor=\"middle\">Bypass D</text></g>\n  <g id=\"box-e\"><rect x=\"30\" y=\"190\" width=\"120\" height=\"52\" rx=\"5\" fill=\"#f1f5f9\" stroke=\"#334155\"/><text class=\"lbl\" x=\"90\" y=\"220\" text-anchor=\"middle\">Feed E</text></g>\n  <g id=\"box-f\"><rect x=\"260\" y=\"174\" width=\"120\" height=\"52\" rx=\"5\" fill=\"#f1f5f9\" stroke=\"#334155\"/><text class=\"lbl\" x=\"320\" y=\"204\" text-anchor=\"middle\">Mixer F</text></g>\n  <path id=\"curve-ab\" d=\"M150,82 C185,36 225,36 260,82\" fill=\"none\" stroke=\"#1e293b\" stroke-width=\"2\" marker-end=\"url(#arr-auto)\"/>\n  <path id=\"conn-bc\" d=\"M380,82 L490,82\" fill=\"none\" stroke=\"#0f766e\" stroke-width=\"2\" marker-end=\"url(#arr-auto)\"/>\n  <g id=\"xf-grp\" transform=\"translate(0,15)\">\n    <polyline points=\"150,201 205,201 205,185 260,185\" fill=\"none\" stroke=\"#0369a1\" stroke-width=\"2\"/>\n    <polygon points=\"260,185 250,180 252,185 250,190\" fill=\"#0369a1\"/>\n  </g>\n</svg>\n"
+   },
+   "spec": {
+    "01-edits.json": [
+     {
+      "t": "fig",
+      "id": "F1",
+      "name": "route-edited",
+      "edit": "artifacts/route-start.svg"
+     },
+     {
+      "t": "svgop",
+      "op_id": "R1",
+      "file": "artifacts/route-start.svg",
+      "do": "reverse_arrow",
+      "target": "curve-ab",
+      "s": "SYN19-P001",
+      "why": "wo:/edits/0"
+     },
+     {
+      "t": "svgop",
+      "op_id": "R2",
+      "file": "artifacts/route-start.svg",
+      "do": "reverse_arrow",
+      "target": "idx:28",
+      "s": "SYN19-P001",
+      "why": "wo:/edits/1"
+     },
+     {
+      "t": "svgop",
+      "op_id": "R3",
+      "file": "artifacts/route-start.svg",
+      "do": "rewire",
+      "target": "conn-bc",
+      "to_box": "box-d",
+      "to_port": "left",
+      "s": "SYN19-P001",
+      "why": "wo:/edits/2"
+     },
+     {
+      "t": "req",
+      "id": "RQ1",
+      "from": "wo:/edits/0",
+      "text": "Reverse curved Bezier curve-ab cleanly",
+      "status": "met",
+      "by": [
+       "F1"
+      ]
+     },
+     {
+      "t": "req",
+      "id": "RQ2",
+      "from": "wo:/edits/1",
+      "text": "Reverse transformed polyline with 4-vertex arrowhead",
+      "status": "met",
+      "by": [
+       "F1"
+      ]
+     },
+     {
+      "t": "req",
+      "id": "RQ3",
+      "from": "wo:/edits/2",
+      "text": "Rewire conn-bc to box-d left port",
+      "status": "met",
+      "by": [
+       "F1"
+      ]
+     }
+    ]
+   },
+   "commands": [
+    "build"
+   ],
+   "expect": {
+    "status": "complete",
+    "gating_pass": [
+     "K1",
+     "K2",
+     "K3",
+     "K4",
+     "K5",
+     "K6"
+    ],
+    "files": [
+     "route-edited.svg",
+     "route-edited.pdf",
+     "route-edited.png"
+    ],
+    "conflicts": 0,
+    "svg_contains": [
+     "d=\"M260,82 C225,36 185,36 150,82\"",
+     "marker-end=\"url(#arr-auto)\"",
+     "points=\"150,201 160,206 158,201 160,196\"",
+     "d=\"M380,82 L490,216\""
+    ],
+    "svg_absent_raw": [
+     "marker-start=\"url(#arr-auto)\""
+    ],
+    "file_contains": {
+     "result.json": [
+      "\"edit_proof\"",
+      "\"err_to_px\": 0.0",
+      "\"target_to\""
+     ]
+    },
+    "patch": {
+     "file": "artifacts/route-start.svg",
+     "output": "route-edited.svg",
+     "kept_ids": [
+      "keep-title",
+      "box-a",
+      "box-b",
+      "box-c",
+      "box-d",
+      "box-e",
+      "box-f"
+     ],
+     "max_changed_bytes": 120
+    }
+   }
+  },
+  {
+   "case_id": "SYN-020",
+   "title": "Biological mechanism & source-data chart: SBGN edges, compartment, bio icons, N/R chart gap and uppercase JSON Schema contract",
+   "files": {
+    "case.json": {
+     "case_id": "SYN-020",
+     "domain": "biological mechanism and quantitative source-data chart",
+     "output_contract": {
+      "type": "object",
+      "properties": {
+       "case_id": {
+        "type": "string"
+       },
+       "status": {
+        "type": "string",
+        "description": "COMPLETE|PARTIAL|BLOCKED"
+       },
+       "editable_source": {
+        "type": "object"
+       },
+       "export_artifact": {
+        "type": "array"
+       },
+       "content_map": {
+        "type": "object"
+       },
+       "compliance_checks": {
+        "type": "object"
+       },
+       "exceptions": {
+        "type": "array"
+       }
+      },
+      "required": [
+       "case_id",
+       "status",
+       "editable_source",
+       "export_artifact",
+       "content_map",
+       "compliance_checks",
+       "exceptions"
+      ]
+     }
+    },
+    "task.md": "# Task\n\nGenerate figure03-mechanism (SBGN biological signaling pathway from primary text) and figure04-expression (quantitative time-course chart from artifacts/expression.csv leaving N/R as a gap, never zero).\n",
+    "material.json": {
+     "paper": {
+      "title": "Synthetic cytokine signaling in primary T cells",
+      "paragraphs": [
+       {
+        "id": "SYN20-P001",
+        "section": "Results",
+        "text": "Ligand on the T cell binds to cytokine receptor at the plasma membrane. Cytokine receptor activates JAK2 kinase, which catalyzes STAT3 transcription regulator phosphorylation. Phosphorylated STAT3 transcription regulator activates target gene DNA transcription inside the nucleus. SOCS3 protein inhibits JAK2 kinase as negative feedback."
+       },
+       {
+        "id": "SYN20-P002",
+        "section": "Data",
+        "text": "Quantitative expression fold change was recorded in artifacts/expression.csv at 0, 2, 4, 8, and 12 h; the 4 h SOCS3 measurement was not reported (N/R) and must be omitted rather than plotted as 0."
+       }
+      ]
+     }
+    },
+    "artifacts/expression.csv": "time_h,STAT3_fold,SOCS3_fold\n0,1.0,1.0\n2,2.4,1.3\n4,3.8,N/R\n8,4.1,2.9\n12,3.2,3.5\n",
+    "artifacts/figure-workorder.json": {
+     "deliverables": [
+      "figure03-mechanism: SBGN signaling diagram (bind, activate, catalyze, inhibit T-bar) with plasma membrane and nucleus compartments",
+      "figure04-expression: line chart directly from artifacts/expression.csv keeping N/R missing point as a gap"
+     ]
+    }
+   },
+   "spec": {
+    "01-bio-and-chart.json": [
+     {
+      "t": "fig",
+      "id": "F1",
+      "name": "figure03-mechanism",
+      "kind": "mechanism",
+      "layout": "train",
+      "title": "Cytokine signaling mechanism in T cell",
+      "page": "double"
+     },
+     {
+      "t": "group",
+      "id": "G1",
+      "fig": "F1",
+      "kind": "compartment",
+      "label": "Plasma membrane"
+     },
+     {
+      "t": "group",
+      "id": "G2",
+      "fig": "F1",
+      "kind": "compartment",
+      "label": "Nucleus"
+     },
+     {
+      "t": "node",
+      "id": "N01",
+      "fig": "F1",
+      "label": "T cell",
+      "s": "SYN20-P001.s1"
+     },
+     {
+      "t": "node",
+      "id": "N02",
+      "group": "G1",
+      "label": "Cytokine receptor",
+      "s": "SYN20-P001.s1"
+     },
+     {
+      "t": "node",
+      "id": "N03",
+      "group": "G1",
+      "label": "JAK2 kinase",
+      "s": "SYN20-P001.s2"
+     },
+     {
+      "t": "node",
+      "id": "N04",
+      "group": "G1",
+      "label": "STAT3 transcription regulator",
+      "s": "SYN20-P001.s2"
+     },
+     {
+      "t": "node",
+      "id": "N05",
+      "group": "G2",
+      "label": "Target gene DNA",
+      "s": "SYN20-P001.s3"
+     },
+     {
+      "t": "node",
+      "id": "N06",
+      "group": "G1",
+      "label": "SOCS3 protein",
+      "s": "SYN20-P001.s4"
+     },
+     {
+      "t": "edge",
+      "id": "E01",
+      "a": "N01",
+      "b": "N02",
+      "kind": "bind",
+      "label": "ligand",
+      "s": "SYN20-P001.s1"
+     },
+     {
+      "t": "edge",
+      "id": "E02",
+      "a": "N02",
+      "b": "N03",
+      "kind": "activate",
+      "s": "SYN20-P001.s2"
+     },
+     {
+      "t": "edge",
+      "id": "E03",
+      "a": "N03",
+      "b": "N04",
+      "kind": "catalyze",
+      "label": "p-STAT3",
+      "s": "SYN20-P001.s2"
+     },
+     {
+      "t": "edge",
+      "id": "E04",
+      "a": "N04",
+      "b": "N05",
+      "kind": "activate",
+      "s": "SYN20-P001.s3"
+     },
+     {
+      "t": "edge",
+      "id": "E05",
+      "a": "N06",
+      "b": "N03",
+      "kind": "inhibit",
+      "s": "SYN20-P001.s4"
+     },
+     {
+      "t": "fig",
+      "id": "F2",
+      "name": "figure04-expression",
+      "kind": "chart",
+      "chart_type": "line",
+      "data": "artifacts/expression.csv",
+      "x": "time_h",
+      "y": [
+       "STAT3_fold",
+       "SOCS3_fold"
+      ],
+      "series_labels": [
+       "STAT3",
+       "SOCS3"
+      ],
+      "xlabel": "Time (h)",
+      "ylabel": "Fold change",
+      "title": "Time-course expression fold change",
+      "page": "double"
+     },
+     {
+      "t": "req",
+      "id": "R1",
+      "from": "wo:/deliverables/0",
+      "text": "Deliver figure03 biological signaling mechanism",
+      "status": "met",
+      "by": [
+       "F1"
+      ]
+     },
+     {
+      "t": "req",
+      "id": "R2",
+      "from": "wo:/deliverables/1",
+      "text": "Deliver figure04 source-data expression chart with N/R gap",
+      "status": "met",
+      "by": [
+       "F2"
+      ]
+     }
+    ]
+   },
+   "commands": [
+    "build"
+   ],
+   "expect": {
+    "status": "complete",
+    "reported_status": "COMPLETE",
+    "gating_pass": [
+     "K1",
+     "K2",
+     "K3",
+     "K4",
+     "K5",
+     "K6"
+    ],
+    "files": [
+     "figure03-mechanism.svg",
+     "figure03-mechanism.pdf",
+     "figure03-mechanism.png",
+     "figure04-expression.svg",
+     "figure04-expression.pdf",
+     "figure04-expression.png"
+    ],
+    "conflicts": 0,
+    "svg_contains": [
+     "data-icon=\"bio_cell\"",
+     "data-icon=\"receptor\"",
+     "data-icon=\"protein\"",
+     "data-icon=\"dna\"",
+     "Cytokine signaling mechanism in T cell",
+     "Time-course expression fold change"
+    ],
+    "svg_absent_raw": [
+     "<polygon",
+     "data-icon=\"valve\"",
+     "data-icon=\"controller\"",
+     "data-icon=\"membrane\"",
+     "data-icon=\"power\""
+    ],
+    "file_contains": {
+     "result.json": [
+      "\"plotted_equals_source\": true",
+      "\"n_missing\": 1",
+      "\"min\": 1.0",
+      "\"reviewer_summary\""
+     ]
+    },
+    "layout": {
+     "reading_order_breaks": 0,
+     "max_detour_mm": 6,
+     "min_text_pt": 6.0,
+     "crossings": 0
+    }
+   }
   }
  ],
  "mutations": [
@@ -4171,7 +4836,7 @@
    ],
    "expect": {
     "rule": "B27",
-    "level": "WARN",
+    "level": "CONFLICT",
     "id": "E10"
    }
   },
@@ -4191,7 +4856,7 @@
    ],
    "expect": {
     "rule": "B28",
-    "level": "WARN",
+    "level": "CONFLICT",
     "id": "E07"
    }
   },
@@ -4301,11 +4966,26 @@
    "name": "numbered steps in a route panel with zero connecting edges",
    "case": "SYN-011",
    "records": [
-    {"t": "drop", "id": "E11"},
-    {"t": "drop", "id": "E12"},
-    {"t": "drop", "id": "E13"},
-    {"t": "drop", "id": "E14"},
-    {"t": "drop", "id": "E15"}
+    {
+     "t": "drop",
+     "id": "E11"
+    },
+    {
+     "t": "drop",
+     "id": "E12"
+    },
+    {
+     "t": "drop",
+     "id": "E13"
+    },
+    {
+     "t": "drop",
+     "id": "E14"
+    },
+    {
+     "t": "drop",
+     "id": "E15"
+    }
    ],
    "expect": {
     "rule": "B31",
@@ -4351,6 +5031,109 @@
     "level": "CONFLICT",
     "id": "E20",
     "inferred_fig": "F2"
+   }
+  },
+  {
+   "name": "svgop insert introducing an ungrounded number",
+   "case": "SYN-008",
+   "records": [
+    {
+     "t": "svgop",
+     "op_id": "S_INS_BAD",
+     "file": "artifacts/start.svg",
+     "do": "insert",
+     "svg": "<text id=\"bad-ins\" x=\"85\" y=\"40\">777 kPa</text>",
+     "why": "planted ungrounded insert number"
+    }
+   ],
+   "expect": {
+    "rule": "B04",
+    "level": "CONFLICT",
+    "id": "S_INS_BAD"
+   }
+  },
+  {
+   "name": "svgop set_text introducing an ungrounded number",
+   "case": "SYN-008",
+   "records": [
+    {
+     "t": "svgop",
+     "op_id": "S_TXT_BAD",
+     "file": "artifacts/start.svg",
+     "do": "set_text",
+     "target": "cooler-label",
+     "old": "Cooler",
+     "to": "Condenser 888 °C",
+     "why": "planted ungrounded set_text number"
+    }
+   ],
+   "expect": {
+    "rule": "B04",
+    "level": "CONFLICT",
+    "id": "S_TXT_BAD"
+   }
+  },
+  {
+   "name": "biological mechanism reversed inhibition (SOCS3 inhibits JAK2 drawn backward)",
+   "case": "SYN-020",
+   "records": [
+    {
+     "t": "edge",
+     "id": "E05",
+     "a": "N03",
+     "b": "N06",
+     "kind": "inhibit",
+     "s": "SYN20-P001.s4"
+    }
+   ],
+   "expect": {
+    "rule": "B09",
+    "level": "CONFLICT",
+    "id": "E05"
+   }
+  },
+  {
+   "name": "unlabeled outgoing branch from a decision diamond",
+   "case": "SYN-001",
+   "records": [
+    {
+     "t": "node",
+     "id": "N12",
+     "label": "Purity check",
+     "sym": "decision",
+     "group": "G3",
+     "s": "SYN-P003"
+    },
+    {
+     "t": "edge",
+     "id": "E11",
+     "a": "N06",
+     "b": "N12",
+     "kind": "material",
+     "s": "SYN-P003"
+    },
+    {
+     "t": "edge",
+     "id": "E12",
+     "a": "N12",
+     "b": "N07",
+     "kind": "material",
+     "cond": "pass",
+     "s": "SYN-P003"
+    },
+    {
+     "t": "edge",
+     "id": "E13",
+     "a": "N12",
+     "b": "N03",
+     "kind": "recycle",
+     "s": "SYN-P003"
+    }
+   ],
+   "expect": {
+    "rule": "B32",
+    "level": "CONFLICT",
+    "id": "E13"
    }
   }
  ]
