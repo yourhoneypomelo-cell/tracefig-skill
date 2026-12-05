@@ -14,54 +14,17 @@ PX_PER_MM = 96.0 / 25.4
 PX_PER_PT = 96.0 / 72.0
 
 DEFAULT_STYLE = {
-    "version": "0.1.4",
-    "license": "MIT",
+    "version": "0.1.6",
     "pages": {"single": 85, "double": 180, "slide": 254},
     "max_height_mm": 240,
     "margin_mm": 4,
-    "font_pt": {"label": 8, "param": 7, "edge": 7, "group": 8, "title": 10, "legend": 8.5, "min": 6.0},
+    "font_pt": {"label": 8, "param": 7, "edge": 7, "group": 8, "title": 10, "legend": 8.5, "min": 6.5},
     "font_family": "Arial, Helvetica, 'Liberation Sans', 'Nimbus Sans', 'Noto Sans', 'Noto Sans CJK SC', "
                    "'Source Han Sans SC', 'WenQuanYi Micro Hei', 'Microsoft YaHei', 'SimHei', 'DejaVu Sans', sans-serif",
     "text": "#0f172a",
     "param_text": "#334155",
     "node": {"fill": "#ffffff", "stroke": "#475569", "width": 1.05},
-    "group": {"fill": "#f8fafc", "stroke": "#b8c5d6", "width": 0.95, "panel_stroke": "#64748b", "panel_width": 1.15},
-    "group_palettes": {
-        "feed": {"fill": "#f4f8fb", "header": "#e4eef7", "bar": "#1e4b7a", "border": "#b6cbe0"},
-        "reaction": {"fill": "#fbf8f3", "header": "#f4eadb", "bar": "#9a4a12", "border": "#decbb0"},
-        "separation": {"fill": "#f3f9f8", "header": "#e0f0ed", "bar": "#0f6b63", "border": "#b2d3cd"},
-        "analysis": {"fill": "#f6f5fb", "header": "#e9e6f6", "bar": "#43389b", "border": "#c5c0de"},
-        "waste": {"fill": "#f8f6f5", "header": "#ede6e3", "bar": "#6d3221", "border": "#cfbfba"},
-    },
-    "node_roles": {
-        "core_apparatus": {"fill": "#ffffff", "stroke": "#1e293b", "width": 1.35, "accent": "#1e3a5f",
-                           "accent_thermal": "#9a4a12", "accent_bio": "#0f6b63",
-                           "well_fill": "#f1f5f9", "well_stroke": "#cbd5e1", "icon_fill": "#dbe4ee"},
-        "aux_apparatus": {"fill": "#ffffff", "stroke": "#475569", "width": 1.05,
-                          "well_fill": "#f8fafc", "well_stroke": "#cbd5e1", "icon_fill": "#e2e8f0"},
-        "reagent": {"fill": "#f4f7f4", "stroke": "#3f6212", "width": 0.95, "bar": "#4d7c0f", "chamfer": 5.5,
-                    "well_fill": "#e9f0e7", "well_stroke": "#bfd1ba", "icon_fill": "#d9e6d5"},
-        "assay": {"fill": "#f5f6ff", "stroke": "#3730a3", "width": 1.05, "bar": "#43389b",
-                  "well_fill": "#eaecff", "well_stroke": "#c7cbef", "icon_fill": "#dcdef9"},
-        "control": {"fill": "#f2f7fc", "stroke": "#0369a1", "width": 1.0, "bar": "#0284c7", "bar_dash": "3 2",
-                    "well_fill": "#e4f0fa", "well_stroke": "#b9d7ee", "icon_fill": "#cfe6f6"},
-        "waste": {"fill": "#faf6f4", "stroke": "#7c2d12", "width": 0.95, "bevel": 4.5,
-                  "well_fill": "#f2e9e4", "well_stroke": "#d8c3b8", "icon_fill": "#e7d5cb"},
-        "milestone": {"fill": "#f0f9ff", "stroke": "#0f172a", "width": 1.35, "inner_stroke": "#0284c7",
-                      "well_fill": "#e0f2fe", "well_stroke": "#bae6fd", "icon_fill": "#cbe8fc"},
-        "decision": {"fill": "#fffbeb", "stroke": "#b45309", "width": 1.25,
-                     "well_fill": "#fef3c7", "well_stroke": "#fcd34d", "icon_fill": "#fde68a"},
-        "protein": {"fill": "#f5f3ff", "stroke": "#6d28d9", "width": 1.05, "rx": 10.0, "bar": "#6d28d9",
-                    "well_fill": "#ede9fe", "well_stroke": "#c4b5fd", "icon_fill": "#ddd6fe"},
-        "gene": {"fill": "#ecfeff", "stroke": "#0e7490", "width": 1.05, "bar": "#0e7490",
-                 "well_fill": "#cffafe", "well_stroke": "#a5f3fc", "icon_fill": "#baeef7"},
-        "cell": {"fill": "#f0fdf4", "stroke": "#166534", "width": 1.1, "inner_stroke": "#22c55e", "double": True,
-                 "well_fill": "#dcfce7", "well_stroke": "#86efac", "icon_fill": "#bbf7d0"},
-        "organelle": {"fill": "#f0fdfa", "stroke": "#0f766e", "width": 1.05, "inner_stroke": "#14b8a6", "double": True,
-                      "well_fill": "#ccfbf1", "well_stroke": "#5eead4", "icon_fill": "#99f6e4"},
-        "metabolite": {"fill": "#fff7ed", "stroke": "#9a3412", "width": 0.95, "bar": "#c2410c", "chamfer": 5.5,
-                       "well_fill": "#ffedd5", "well_stroke": "#fdba74", "icon_fill": "#fed7aa"},
-    },
+    "group": {"fill": "#f8fafc", "stroke": "#b8c5d6", "width": 0.95, "panel_stroke": "#94a3b8", "panel_width": 1.0},
     "edges": {
         "material": {"stroke": "#0f172a", "dash": "", "width": 1.65, "label": "material flow"},
         "energy": {"stroke": "#c2410c", "dash": "6 3", "width": 1.15, "label": "energy"},
@@ -72,26 +35,15 @@ DEFAULT_STYLE = {
         "waste": {"stroke": "#7c2d12", "dash": "1.5 3", "width": 1.15, "label": "waste / outlet"},
         "activate": {"stroke": "#166534", "dash": "", "width": 1.35, "label": "activation", "marker": "arrow"},
         "inhibit": {"stroke": "#b91c1c", "dash": "", "width": 1.35, "label": "inhibition", "marker": "tbar"},
-        "catalyze": {"stroke": "#6d28d9", "dash": "4 2.5", "width": 1.20, "label": "catalysis", "marker": "circle"},
+        "catalyze": {"stroke": "#6d28d9", "dash": "4 2.5", "width": 1.2, "label": "catalysis", "marker": "circle"},
         "bind": {"stroke": "#0369a1", "dash": "3 2", "width": 1.15, "label": "binding", "marker": "diamond"},
     },
-    "rel": {"stroke": "#64748b", "dash": "2.2 2.2", "width": 0.95, "label": "spatial relation"},
+    "rel": {"stroke": "#64748b", "dash": "2.2 2.2", "width": 0.95},
     "assumed": {"dash": "3 3", "label": "assumed, to be confirmed"},
-    "legend_zh": {
-        "material": u"\u7269\u6599\u6d41",
-        "energy": u"\u80fd\u91cf",
-        "signal": u"\u4fe1\u53f7/\u63a7\u5236",
-        "sequence": u"\u987a\u5e8f",
-        "dependency": u"\u4f9d\u8d56",
-        "recycle": u"\u5faa\u73af",
-        "waste": u"\u5e9f\u6599/\u6392\u51fa",
-        "activate": u"\u6fc0\u6d3b",
-        "inhibit": u"\u6291\u5236",
-        "catalyze": u"\u50ac\u5316",
-        "bind": u"\u7ed3\u5408",
-        "rel": u"\u7a7a\u95f4\u5173\u7cfb",
-        "assumed": u"\u5047\u5b9a\uff0c\u5f85\u786e\u8ba4",
-    },
+    "legend_zh": {"material": u"\u7269\u6599\u6d41", "energy": u"\u80fd\u91cf", "signal": u"\u4fe1\u53f7/\u63a7\u5236",
+                  "sequence": u"\u987a\u5e8f", "dependency": u"\u4f9d\u8d56", "recycle": u"\u5faa\u73af",
+                  "waste": u"\u5e9f\u6599/\u6392\u51fa", "activate": u"\u6fc0\u6d3b", "inhibit": u"\u6291\u5236",
+                  "catalyze": u"\u50ac\u5316", "bind": u"\u7ed3\u5408", "assumed": u"\u5047\u5b9a\uff0c\u5f85\u786e\u8ba4"},
 }
 
 GAP_LAYER = 44.0
@@ -107,104 +59,29 @@ MIN_ENTRY_STUB = 13.0
 
 # ----------------------------------------------------------------------------------------------- symbols
 
-ICON_W = 28.0
+ICON_W = 24.0
 _CANONICAL_ICONS = (
     "vessel", "column", "pump", "valve", "exchanger", "tank", "cylinder", "furnace",
     "analyzer", "controller", "sensor", "filter", "mixer", "syringe",
-    "centrifuge", "light", "optics_lens", "echem", "electrode", "bioreactor", "membrane", "chip",
-    "compressor", "detector", "power", "tube_reactor", "microscope", "dna", "plasmid",
-    "antibody", "small_molecule", "protein", "receptor", "vesicle", "bio_cell",
-    "microplate", "gel", "pipette",
+    "centrifuge", "light", "echem", "bioreactor", "membrane", "compressor", "detector", "power",
+    "vesicle", "small_molecule", "antibody", "receptor", "kinase", "dna", "cell",
+    "electrode", "chip", "optics_lens",
 )
-_CANONICAL_ICON_SET = set(_CANONICAL_ICONS)
-ICON_NAMES = set(tf_core.SYMBOL_NAMES) | _CANONICAL_ICON_SET
-
-_EXTRA_ICON_ALIASES = (
-    ("tube_reactor", ("tube reactor", "tubular reactor", "fixed-bed", "fixed bed", "plug flow",
-                      "pfr", "packed bed", "quartz tube", u"\u7ba1\u5f0f\u53cd\u5e94\u5668",
-                      u"\u56fa\u5b9a\u5e8a", u"\u77f3\u82f1\u7ba1")),
-    ("microscope", ("microscope", "confocal", "fluorescence imaging", "tem", "sem", "afm",
-                    u"\u663e\u5fae\u955c", u"\u5171\u805a\u7126")),
-    ("plasmid", ("plasmid", "vector", "construct", "replicon", u"\u8d28\u7c92", u"\u8f7d\u4f53")),
-    ("dna", ("dna", "rna", "mrna", "cdna", "gene", "genome", "pcr", "amplicon", "oligo",
-             "primer", "crispr", "sgrna", u"\u57fa\u56e0", u"\u6838\u9178", u"\u5f15\u7269")),
-    ("receptor", ("receptor", "gpcr", "rtk", "ion channel", "transporter", "integrin",
-                  u"\u53d7\u4f53", u"\u8f6c\u8fd0\u4f53")),
-    ("antibody", ("antibody", "igg", "mab", "nanobody", u"\u6297\u4f53")),
-    ("protein", ("protein", "enzyme", "kinase", "peptide", "protease", "polymerase",
-                 "transcription factor", u"\u86cb\u767d", u"\u9176")),
-    ("microplate", ("microplate", "96-well", "384-well", "elisa", "plate reader", "well plate",
-                    u"\u5fae\u5b54\u677f", u"\u9176\u6807\u677f", u"\u5b54\u677f")),
-    ("gel", ("sds-page", "western blot", "agarose gel", "electrophoresis", "gel blot",
-             u"\u7535\u6cf3", u"\u51dd\u80f6", u"\u86cb\u767d\u5370\u8ff9")),
-    ("pipette", ("pipette", "pipettor", "dispense", "aliquot", "liquid handler", "micropipette",
-                 u"\u79fb\u6db2\u5668", u"\u79fb\u6db2")),
-    ("bio_cell", ("bio_cell", "bio cell", "cell", "cells", "yeast", "bacteria", "e. coli",
-                  "k. phaffii", "s. cerevisiae", "macrophage", "hepatocyte", "neuron", "strain",
-                  u"\u7ec6\u80de", u"\u83cc\u682a", u"\u9175\u6bcd")),
-)
-_EXTRA_SYMBOL_PORTS = {
-    "tube_reactor": {"feed": "left", "inlet": "left", "in": "left", "outlet": "right",
-                     "out": "right", "product": "right", "gas_out": "right", "top": "top", "bottom": "bottom"},
-    "microplate": {"sample_in": "top", "signal": "right", "readout": "right"},
-    "microscope": {"sample": "left", "sample_in": "left", "beam_in": "top", "signal": "right", "image": "right"},
-    "receptor": {"ligand": "top", "signal": "bottom"},
-    "electrode": {"lead": "top", "tip": "bottom"}, "vesicle": {"cargo_in": "left", "fuse": "right", "surface": "top"},
-    "small_molecule": {"bind": "right"}, "antibody": {"fab": "top", "fc": "bottom"},
-    "chip": {"feed": "left", "side_in": "top", "outlet": "right"}, "optics_lens": {"beam_in": "left", "beam_out": "right"},
-}
+ICON_NAMES = set(tf_core.SYMBOL_NAMES) | set(_CANONICAL_ICONS)
 
 
-def _is_decision(record):
-    if not isinstance(record, dict):
-        return False
-    return (str(record.get("sym", "")).strip().lower() == "decision"
-            or str(record.get("kind", "")).strip().lower() == "decision")
+_ICON_PATTERNS = None
+_ICON_MATCH_CACHE = {}
 
 
-_EXTRA_ICON_PATTERNS = None
-_CORE_ICON_PATTERNS = (None, None)
-_ICON_CACHE = {}
-
-
-def _compile_word_table(word_pairs):
+def _compile_icon_patterns():
+    global _ICON_PATTERNS
+    if _ICON_PATTERNS is not None:
+        return _ICON_PATTERNS
     compiled = []
-    for name, terms in word_pairs:
-        parts = []
-        for term in terms:
-            nw = tf_core.norm(term)
-            if not nw:
-                continue
-            left = r"(?<![a-z])" if "a" <= nw[0] <= "z" else ""
-            if "a" <= nw[-1] <= "z":
-                if len(nw) >= 4:
-                    suffix = r"(?:es)?" if nw.endswith("s") else r"(?:e?s)?"
-                else:
-                    suffix = ""
-                right = suffix + r"(?![a-z])"
-            else:
-                right = ""
-            parts.append(left + re.escape(nw) + right)
-        compiled.append((name, re.compile("|".join(parts)) if parts else None))
-    return tuple(compiled)
-
-
-def _compile_extra_icon_patterns():
-    global _EXTRA_ICON_PATTERNS
-    if _EXTRA_ICON_PATTERNS is None:
-        _EXTRA_ICON_PATTERNS = _compile_word_table(_EXTRA_ICON_ALIASES)
-    return _EXTRA_ICON_PATTERNS
-
-
-def _compile_core_icon_patterns():
-    global _CORE_ICON_PATTERNS
-    sw = tf_core.SYMBOL_WORDS
-    if _CORE_ICON_PATTERNS[0] is sw:
-        return _CORE_ICON_PATTERNS[1]
-    compiled = []
-    for name, terms in sw:
-        wpats, parts = [], []
-        for term in terms:
+    for name, words in tf_core.SYMBOL_WORDS:
+        branches = []
+        for term in words:
             nw = tf_core.norm(term)
             if not nw:
                 continue
@@ -217,107 +94,51 @@ def _compile_core_icon_patterns():
                 right = suffix + u"(?![a-z0-9\u03b1-\u03c9])"
             else:
                 right = ""
-            pat_s = left + re.escape(nw) + right
-            parts.append(pat_s)
-            wpats.append((term, re.compile(pat_s)))
-        compiled.append((name, re.compile("|".join(parts)) if parts else None, tuple(wpats)))
-    res = tuple(compiled)
-    _CORE_ICON_PATTERNS = (sw, res)
-    return res
+            branches.append(left + re.escape(nw) + right)
+        if branches:
+            compiled.append((name, re.compile("|".join(branches))))
+    _ICON_PATTERNS = tuple(compiled)
+    return _ICON_PATTERNS
 
 
-def _match_core_icon_fast(text_norm, raw_text="", strict_led=True):
-    """Precompiled symbol matcher with exact tf_core._match_symbol_text + _alias_allowed semantics."""
+def _match_icon_text(text_norm):
     if not text_norm:
         return None
-    cr = raw_text or text_norm
-    for name, sym_re, wpats in _compile_core_icon_patterns():
-        if sym_re is None or not sym_re.search(text_norm):
-            continue
-        for w, w_re in wpats:
-            if w_re.search(text_norm) and tf_core._alias_allowed(name, w, text_norm, cr, strict_led):
-                return name
-    return None
-
-
-def _match_extra_icon(text_norm):
-    if not text_norm:
-        return None
-    for name, pat in _compile_extra_icon_patterns():
-        if pat is not None and pat.search(text_norm):
-            return name
-    return None
+    cached = _ICON_MATCH_CACHE.get(text_norm)
+    if cached is not None:
+        return cached if cached != "" else None
+    found = None
+    for name, pat in _compile_icon_patterns():
+        if pat.search(text_norm):
+            found = name
+            break
+    if len(_ICON_MATCH_CACHE) < 4096:
+        _ICON_MATCH_CACHE[text_norm] = found or ""
+    return found
 
 
 def icon_for(node, apparatus):
-    """Resolve pictogram name for a node. Honors explicit node.sym on every figure kind (including route),
-    suppresses pictograms on decision diamonds, and auto-matches apparatus/bio keywords when apparatus=True."""
-    if not isinstance(node, dict) or _is_decision(node):
+    symbol = tf_core.norm(node.get("sym", ""))
+    if symbol:
+        if symbol in ICON_NAMES:
+            return symbol
+        if symbol in tf_core.FLOWCHART_SHAPES:
+            return None
+        return _match_icon_text(symbol)
+    if not apparatus or str(node.get("kind", "")).lower() in ("step", "milestone", "stage", "material"):
         return None
-    raw_sym = str(node.get("sym", "") or "").strip().lower()
-    kind_low = str(node.get("kind", "") or "").strip().lower()
     raw_label = str(node.get("label", ""))
-    aliases = tuple(str(a) for a in tf_core.as_list(node.get("alias")))
-    ckey = (raw_sym, kind_low, raw_label, aliases, bool(apparatus))
-    if ckey in _ICON_CACHE:
-        return _ICON_CACHE[ckey]
-    res = None
-    if raw_sym:
-        sym_key = re.sub(r"[\s\-]+", "_", raw_sym)
-        if sym_key in _CANONICAL_ICON_SET:
-            res = sym_key
-        elif raw_sym in ("box", "milestone", "terminal", "start", "end", "none") or tf_core.norm(raw_sym) in tf_core.FLOWCHART_SHAPES:
-            res = None
-        else:
-            ns = tf_core.norm(raw_sym)
-            matched = ns if ns in tf_core.SYMBOL_NAMES else _match_core_icon_fast(ns, raw_sym, strict_led=False)
-            if matched and matched in _CANONICAL_ICON_SET:
-                res = matched
-            else:
-                res = _match_extra_icon(tf_core.norm(raw_sym.replace("_", " ")))
-    elif apparatus and kind_low not in ("step", "milestone", "stage", "material"):
-        raw_outside = re.sub(u"[\uff08(][^\uff09)]*[\uff09)]", " ", raw_label)
-        outside = tf_core.norm(raw_outside)
-        raw_full = " ".join((raw_label,) + aliases) if aliases else raw_label
-        full_txt = tf_core.norm(raw_full)
-        tube_pat = _compile_extra_icon_patterns()[0][1]
-        if tube_pat is not None and (tube_pat.search(outside) or tube_pat.search(full_txt)):
-            res = "tube_reactor"
-        else:
-            core_sym = _match_core_icon_fast(outside, raw_outside, strict_led=True) or _match_core_icon_fast(full_txt, raw_full, strict_led=True)
-            if core_sym == "optics_lens" and tf_core._BIO_LENS_RE.search(full_txt) and not (
-                    tf_core._OPT_LENS_CTX.search(full_txt) or re.search(r"\b(?:mirror|beam\s?splitter|dichroic|polarizer|grating|prism|collimator)\b", full_txt)):
-                core_sym = None
-            if core_sym and core_sym in _CANONICAL_ICON_SET:
-                res = core_sym
-            else:
-                kind_map = {
-                    "enzyme": "protein", "kinase": "protein", "drug": "small_molecule", "inhibitor": "small_molecule",
-                    "metabolite": "small_molecule", "organelle": "vesicle", "gene": "dna", "rna": "dna", "mrna": "dna",
-                    "vector": "plasmid", "cell": "bio_cell", "strain": "bio_cell", "organism": "bio_cell",
-                }
-                if kind_low in _CANONICAL_ICON_SET:
-                    res = kind_low
-                elif kind_low in kind_map:
-                    res = kind_map[kind_low]
-                elif raw_label.strip() in ("WE", "CE", "RE"):
-                    res = "electrode"
-                else:
-                    hit = _match_extra_icon(outside) or _match_extra_icon(full_txt)
-                    if hit == "bio_cell" and tf_core._NON_BIO_CELL_RE.search(full_txt):
-                        res = None
-                    elif hit == "gel" and tf_core._NON_BIO_GEL_RE.search(full_txt):
-                        res = None
-                    else:
-                        res = hit
-    if len(_ICON_CACHE) < 4096:
-        _ICON_CACHE[ckey] = res
-    return res
+    outside = re.sub(u"[\uff08(][^\uff09)]*[\uff09)]", " ", raw_label)
+    matched = _match_icon_text(tf_core.norm(outside))
+    if matched:
+        return matched
+    text = tf_core.norm(" ".join([raw_label] + [str(a) for a in tf_core.as_list(node.get("alias"))]))
+    return _match_icon_text(text)
 
 
-def icon_svg(kind, x, y, size, stroke, width=1.0, fill_tint="#e2e8f0"):
-    """A two-tone pictogram in a size x size box at (x, y) on the 0..20 grid: plain primitives only,
-    zero <polygon> (PyMuPDF omits closing strokes on stroked <polygon>, so closed shapes use <path ... Z/>)
+def icon_svg(kind, x, y, size, stroke, width=1.0):
+    """A pictogram in a size x size box at (x, y) on the 0..20 grid: plain primitives only, zero <polygon>
+    (PyMuPDF omits the closing stroke segment on stroked <polygon>, so every closed shape uses <path ... Z/>)
     and zero SVG elliptical 'A' arcs (cubic C / quadratic Q Beziers only)."""
     k = size / 20.0
 
@@ -340,16 +161,16 @@ def icon_svg(kind, x, y, size, stroke, width=1.0, fill_tint="#e2e8f0"):
     def path(d, style_str):
         return '<path d="%s" %s/>' % (d, style_str)
 
-    def pl(pts, st, z=False):
-        return path("M" + " L".join(p(*q) for q in pts) + (" Z" if z else ""), st)
+    def pl(pts, style_str, closed=False):
+        return path("M" + " L".join(p(qx, qy) for qx, qy in pts) + (" Z" if closed else ""), style_str)
 
     caps = 'stroke-linecap="round" stroke-linejoin="round"'
     s = 'fill="none" stroke="%s" stroke-width="%s" %s' % (stroke, fmt(width), caps)
-    s_thin = 'fill="none" stroke="%s" stroke-width="%s" %s' % (stroke, fmt(width * 0.72), caps)
-    s_thick = 'fill="none" stroke="%s" stroke-width="%s" %s' % (stroke, fmt(width * 1.38), caps)
+    s_thin = 'fill="none" stroke="%s" stroke-width="%s" %s' % (stroke, fmt(width * 0.75), caps)
+    s_thick = 'fill="none" stroke="%s" stroke-width="%s" %s' % (stroke, fmt(width * 1.4), caps)
     f = 'fill="#ffffff" stroke="%s" stroke-width="%s" %s' % (stroke, fmt(width), caps)
-    ft = 'fill="%s" stroke="%s" stroke-width="%s" %s' % (fill_tint, stroke, fmt(width), caps)
-    ft_flat = 'fill="%s" stroke="none"' % fill_tint
+    ft = 'fill="#f1f5f9" stroke="%s" stroke-width="%s" %s' % (stroke, fmt(width), caps)
+    ft_flat = 'fill="#e2e8f0" stroke="none"'
     dot = 'fill="%s" stroke="none"' % stroke
 
     if kind == "vessel":
@@ -357,7 +178,7 @@ def icon_svg(kind, x, y, size, stroke, width=1.0, fill_tint="#e2e8f0"):
             rect(4, 3.5, 12, 15, f, 3.5),
             path("M%s L%s L%s Q%s %s L%s Q%s %s Z" % (
                 p(4.5, 11.5), p(15.5, 11.5), p(15.5, 15), p(15.5, 18), p(12.5, 18),
-                p(7.5, 18), p(4.5, 18), p(4.5, 15)), ft_flat),
+                p(7.5, 18), p(4.5, 18), p(4.5, 15)), 'fill="#e2e8f0" stroke="none"'),
             rect(4, 3.5, 12, 15, s, 3.5),
             path("M%s L%s M%s L%s M%s L%s M%s L%s M%s L%s" % (
                 p(4.2, 11.5), p(15.8, 11.5), p(8, 1.5), p(12, 1.5), p(10, 1.5), p(10, 3.5),
@@ -366,8 +187,6 @@ def icon_svg(kind, x, y, size, stroke, width=1.0, fill_tint="#e2e8f0"):
     elif kind == "column":
         parts = [
             rect(6, 2, 8, 16, f, 2.2),
-            rect(6.4, 6.2, 7.2, 7.6, ft_flat),
-            rect(6, 2, 8, 16, s, 2.2),
             path("M%s L%s M%s L%s M%s L%s M%s L%s M%s L%s" % (
                 p(10, 0.6), p(10, 2), p(10, 18), p(10, 19.4),
                 p(6, 6), p(12.2, 6), p(7.8, 10), p(14, 10), p(6, 14), p(12.2, 14)), s),
@@ -382,12 +201,12 @@ def icon_svg(kind, x, y, size, stroke, width=1.0, fill_tint="#e2e8f0"):
         parts = [
             path("M%s L%s L%s Z M%s L%s L%s Z" % (
                 p(2.5, 6.5), p(2.5, 16.5), p(10, 11.5),
-                p(17.5, 6.5), p(17.5, 16.5), p(10, 11.5)), ft),
+                p(17.5, 6.5), p(17.5, 16.5), p(10, 11.5)), f),
             path("M%s L%s M%s L%s" % (p(10, 11.5), p(10, 4), p(6.2, 4), p(13.8, 4)), s),
         ]
     elif kind == "exchanger":
         parts = [
-            circ(10, 10, 7.6, ft),
+            circ(10, 10, 7.6, f),
             path("M%s L%s L%s L%s L%s L%s L%s L%s" % (
                 p(0.8, 10), p(3.8, 10), p(6, 6.2), p(8.6, 13.8),
                 p(11.4, 6.2), p(14, 13.8), p(16.2, 10), p(19.2, 10)), s),
@@ -409,12 +228,6 @@ def icon_svg(kind, x, y, size, stroke, width=1.0, fill_tint="#e2e8f0"):
                 p(6, 4.92), p(7.79, 3.4), p(10, 3.4),
                 p(12.21, 3.4), p(14, 4.92), p(14, 6.8),
                 p(14, 18.5), p(6, 18.5)), f),
-            rect(6.4, 7.9, 7.2, 10.2, ft_flat),
-            path("M%s C%s %s %s C%s %s %s L%s L%s Z" % (
-                p(6, 6.8),
-                p(6, 4.92), p(7.79, 3.4), p(10, 3.4),
-                p(12.21, 3.4), p(14, 4.92), p(14, 6.8),
-                p(14, 18.5), p(6, 18.5)), s),
             rect(8.7, 1.8, 2.6, 1.8, ft),
             path("M%s L%s M%s L%s" % (p(7.2, 1.8), p(12.8, 1.8), p(6, 7.6), p(14, 7.6)), s),
         ]
@@ -442,7 +255,7 @@ def icon_svg(kind, x, y, size, stroke, width=1.0, fill_tint="#e2e8f0"):
         ]
     elif kind == "controller":
         parts = [
-            rect(2, 2.5, 16, 11, ft, 1.8),
+            rect(2, 2.5, 16, 11, f, 1.8),
             path("M%s L%s M%s L%s M%s L%s" % (
                 p(4.2, 6.2), p(6.2, 6.2), p(8, 6.2), p(10, 6.2), p(11.8, 6.2), p(13.8, 6.2)), s_thin),
             path("M%s L%s Q%s %s L%s" % (
@@ -453,7 +266,7 @@ def icon_svg(kind, x, y, size, stroke, width=1.0, fill_tint="#e2e8f0"):
         ]
     elif kind == "sensor":
         parts = [
-            circ(10, 6.5, 4.6, ft),
+            circ(10, 6.5, 4.6, f),
             path("M%s L%s M%s L%s" % (p(10, 6.5), p(12.6, 4.2), p(10, 11.1), p(10, 17.2)), s),
             circ(10, 6.5, 0.9, dot),
             circ(10, 17.8, 1.2, dot),
@@ -462,7 +275,6 @@ def icon_svg(kind, x, y, size, stroke, width=1.0, fill_tint="#e2e8f0"):
         parts = [
             path("M%s L%s L%s L%s L%s L%s Z" % (
                 p(2.5, 3.5), p(17.5, 3.5), p(11.5, 11.2), p(11.5, 17.5), p(8.5, 16), p(8.5, 11.2)), f),
-            path("M%s L%s L%s L%s Z" % (p(3.6, 4.2), p(16.4, 4.2), p(14.4, 6.8), p(5.6, 6.8)), ft_flat),
             path("M%s L%s M%s L%s M%s L%s" % (
                 p(5.4, 7.2), p(7.4, 7.2), p(9, 7.2), p(11, 7.2), p(12.6, 7.2), p(14.6, 7.2)), s),
         ]
@@ -478,8 +290,6 @@ def icon_svg(kind, x, y, size, stroke, width=1.0, fill_tint="#e2e8f0"):
     elif kind == "syringe":
         parts = [
             rect(4.5, 6.8, 9.5, 6.4, f, 0.6),
-            rect(8.5, 7.2, 5.1, 5.6, ft_flat),
-            rect(4.5, 6.8, 9.5, 6.4, s, 0.6),
             path("M%s L%s M%s L%s M%s L%s M%s L%s L%s L%s M%s L%s" % (
                 p(4.5, 5.2), p(4.5, 14.8), p(1.2, 10), p(4.5, 10), p(1.2, 7.2), p(1.2, 12.8),
                 p(14, 8.6), p(15.6, 9.4), p(15.6, 10.6), p(14, 11.4), p(15.6, 10), p(19.2, 10)), s),
@@ -517,10 +327,6 @@ def icon_svg(kind, x, y, size, stroke, width=1.0, fill_tint="#e2e8f0"):
     elif kind == "bioreactor":
         parts = [
             rect(3.8, 3.8, 12.4, 14.6, f, 3.4),
-            path("M%s L%s L%s Q%s %s L%s Q%s %s Z" % (
-                p(4.3, 9.4), p(15.7, 9.4), p(15.7, 15), p(15.7, 17.9), p(12.8, 17.9),
-                p(7.2, 17.9), p(4.3, 17.9), p(4.3, 15)), ft_flat),
-            rect(3.8, 3.8, 12.4, 14.6, s, 3.4),
             path("M%s L%s" % (p(4.2, 9.2), p(15.8, 9.2)), s_thin),
             path("M%s L%s M%s L%s M%s L%s M%s L%s" % (
                 p(10, 1.4), p(10, 14.2), p(6.6, 11.6), p(13.4, 11.6),
@@ -532,8 +338,6 @@ def icon_svg(kind, x, y, size, stroke, width=1.0, fill_tint="#e2e8f0"):
     elif kind == "membrane":
         parts = [
             rect(2.2, 4, 15.6, 12, f, 1.5),
-            path("M%s L%s L%s Z" % (p(2.6, 15.5), p(17.4, 4.5), p(17.4, 15.5)), ft_flat),
-            rect(2.2, 4, 15.6, 12, s, 1.5),
             path("M%s L%s M%s L%s M%s L%s M%s L%s" % (
                 p(3.5, 14.8), p(5.5, 13.2), p(7.2, 11.9), p(9.2, 10.3),
                 p(10.8, 9), p(12.8, 7.4), p(14.5, 6.1), p(16.5, 4.8)), s),
@@ -542,7 +346,7 @@ def icon_svg(kind, x, y, size, stroke, width=1.0, fill_tint="#e2e8f0"):
         ]
     elif kind == "compressor":
         parts = [
-            circ(10, 10, 7.8, ft),
+            circ(10, 10, 7.8, f),
             path("M%s L%s M%s L%s M%s L%s M%s L%s" % (
                 p(5.2, 4.4), p(16.2, 7.6), p(5.2, 15.6), p(16.2, 12.4),
                 p(0.8, 10), p(2.2, 10), p(17.8, 10), p(19.2, 10)), s),
@@ -561,38 +365,62 @@ def icon_svg(kind, x, y, size, stroke, width=1.0, fill_tint="#e2e8f0"):
         ]
     elif kind == "power":
         parts = [
-            rect(2.5, 2.5, 15, 15, ft, 2.5),
+            rect(2.5, 2.5, 15, 15, f, 2.5),
             path("M%s L%s L%s L%s L%s L%s Z" % (
                 p(11.4, 4.2), p(6.8, 10.6), p(10.2, 10.6), p(8.6, 15.8), p(13.2, 9.4), p(9.8, 9.4)), dot),
         ]
-    elif kind == "tube_reactor":
+    elif kind == "vesicle":
         parts = [
-            rect(2.4, 6.6, 15.2, 6.8, f, 1.1),
-            rect(6.2, 6.9, 7.6, 6.2, ft_flat),
-            rect(2.4, 6.6, 15.2, 6.8, s, 1.1),
-            path("M%s L%s M%s L%s M%s L%s M%s L%s M%s L%s M%s L%s M%s L%s M%s L%s" % (
-                p(2.4, 4.6), p(2.4, 15.4), p(17.6, 4.6), p(17.6, 15.4),
-                p(0.6, 10), p(2.4, 10), p(17.6, 10), p(19.4, 10),
-                p(6.2, 6.6), p(6.2, 13.4), p(13.8, 6.6), p(13.8, 13.4),
-                p(5.2, 4.2), p(14.8, 4.2), p(5.2, 15.8), p(14.8, 15.8)), s),
-            circ(8.1, 8.9, 0.75, dot),
-            circ(10.0, 11.1, 0.75, dot),
-            circ(11.9, 8.9, 0.75, dot),
-            circ(8.1, 11.2, 0.65, dot),
-            circ(11.9, 11.2, 0.65, dot),
+            circ(10, 10, 7.9, ft),
+            circ(10, 10, 5.6, f),
+            circ(8.1, 8.7, 1.25, ft),
+            circ(12.1, 9.6, 0.9, dot),
+            circ(9.7, 12.2, 1.05, ft),
+            circ(10, 2.1, 0.75, dot),
+            circ(17.9, 10, 0.75, dot),
         ]
-    elif kind == "microscope":
+    elif kind == "small_molecule":
         parts = [
-            rect(3.4, 16.0, 13.2, 2.2, ft, 1.0),
-            path("M%s L%s L%s L%s Z" % (
-                p(8.2, 2.4), p(10.8, 1.8), p(12.8, 9.2), p(10.2, 9.8)), ft),
-            path("M%s L%s L%s L%s Z" % (
-                p(9.6, 9.6), p(11.6, 9.2), p(11.9, 11.2), p(10.1, 11.5)), f),
-            path("M%s C%s %s %s" % (
-                p(12.2, 6.2), p(16.6, 6.8), p(16.6, 14.2), p(12.8, 16.0)), s_thick),
-            path("M%s L%s M%s L%s" % (
-                p(4.2, 12.9), p(12.6, 12.9), p(7.6, 1.8), p(11.2, 1.0)), s),
-            circ(8.6, 14.4, 1.0, dot),
+            pl(((8.5, 5.1), (12.8, 7.6), (12.8, 12.6), (8.5, 15.1), (4.2, 12.6), (4.2, 7.6)), ft, True),
+            circ(8.5, 10.1, 2.6, s_thin),
+            path("M%s L%s M%s L%s M%s L%s" % (
+                p(12.8, 7.6), p(15.8, 5.9), p(12.8, 12.6), p(16, 14.5), p(4.2, 7.6), p(1.8, 6.2)), s),
+            circ(16.8, 5.3, 1.35, f),
+            circ(16.9, 15.0, 1.1, dot),
+        ]
+    elif kind == "antibody":
+        parts = [
+            rect(7.8, 14.8, 4.4, 3.4, ft, 0.7),
+            pl(((8.7, 15.0), (8.7, 10.2), (4.2, 4.6)), s_thick),
+            pl(((11.3, 15.0), (11.3, 10.2), (15.8, 4.6)), s_thick),
+            path("M%s L%s M%s L%s" % (p(6.0, 9.4), p(2.6, 5.6), p(14.0, 9.4), p(17.4, 5.6)), s),
+            path("M%s L%s M%s L%s" % (p(8.7, 11.4), p(11.3, 11.4), p(8.7, 13.0), p(11.3, 13.0)), s_thin),
+            circ(3.5, 4.4, 1.35, ft),
+            circ(16.5, 4.4, 1.35, ft),
+        ]
+    elif kind == "receptor":
+        parts = [
+            rect(1.4, 11.4, 17.2, 3.0, ft_flat),
+            path("M%s L%s M%s L%s" % (p(1.4, 11.4), p(18.6, 11.4), p(1.4, 14.4), p(18.6, 14.4)), s_thin),
+            path("M%s L%s M%s C%s %s %s M%s C%s %s %s" % (
+                p(10, 8.6), p(10, 17.8),
+                p(10, 8.6), p(6.4, 8.0), p(4.8, 5.4), p(5.0, 2.6),
+                p(10, 8.6), p(13.6, 8.0), p(15.2, 5.4), p(15.0, 2.6)), s_thick),
+            circ(10, 4.3, 2.0, ft),
+            path("M%s L%s" % (p(8.0, 17.8), p(12.0, 17.8)), s),
+        ]
+    elif kind == "kinase":
+        parts = [
+            path("M%s C%s %s %s C%s %s %s C%s %s %s C%s %s %s Z" % (
+                p(5.2, 4.4), p(8.4, 1.6), p(14.4, 2.2), p(16.6, 5.6),
+                p(18.6, 8.8), p(16.8, 15.2), p(12.8, 16.8),
+                p(9.2, 18.2), p(4.0, 16.8), p(3.0, 12.6),
+                p(2.2, 9.2), p(3.0, 6.2), p(5.2, 4.4)), ft),
+            path("M%s C%s %s %s C%s %s %s" % (
+                p(5.4, 9.6), p(6.8, 5.2), p(10.0, 5.2), p(10.2, 10.0),
+                p(10.4, 14.6), p(13.6, 14.4), p(14.8, 9.6)), s_thick),
+            circ(6.4, 12.6, 1.1, f),
+            circ(13.6, 6.8, 1.1, f),
         ]
     elif kind == "dna":
         parts = [
@@ -609,42 +437,7 @@ def icon_svg(kind, x, y, size, stroke, width=1.0, fill_tint="#e2e8f0"):
             circ(10.0, 3.6, 0.85, dot),
             circ(10.0, 16.4, 0.85, dot),
         ]
-    elif kind == "plasmid":
-        parts = [
-            circ(10, 10, 7.1, f),
-            circ(10, 10, 4.6, ft),
-            circ(10, 10, 4.6, 'fill="#ffffff" stroke="%s" stroke-width="%s"' % (stroke, fmt(width * 0.72))),
-            path("M%s C%s %s %s" % (p(10, 2.9), p(13.9, 2.9), p(17.1, 6.1), p(17.1, 10)),
-                 'fill="none" stroke="%s" stroke-width="%s" stroke-linecap="butt"' % (stroke, fmt(width * 2.2))),
-            path("M%s C%s %s %s" % (p(10, 17.1), p(6.1, 17.1), p(2.9, 13.9), p(2.9, 10)),
-                 'fill="none" stroke="%s" stroke-width="%s" stroke-linecap="butt"' % (stroke, fmt(width * 1.9))),
-            path("M%s L%s L%s" % (p(10, 2.9), p(10, 0.9), p(12.2, 0.9)), s_thin),
-        ]
-    elif kind == "protein":
-        parts = [
-            path("M%s C%s %s %s C%s %s %s C%s %s %s C%s %s %s Z" % (
-                p(5.2, 4.4), p(8.4, 1.6), p(14.4, 2.2), p(16.6, 5.6),
-                p(18.6, 8.8), p(16.8, 15.2), p(12.8, 16.8),
-                p(9.2, 18.2), p(4.0, 16.8), p(3.0, 12.6),
-                p(2.2, 9.2), p(3.0, 6.2), p(5.2, 4.4)), ft),
-            path("M%s C%s %s %s C%s %s %s" % (
-                p(5.4, 9.6), p(6.8, 5.2), p(10.0, 5.2), p(10.2, 10.0),
-                p(10.4, 14.6), p(13.6, 14.4), p(14.8, 9.6)), s_thick),
-            circ(6.4, 12.6, 1.1, f),
-            circ(13.6, 6.8, 1.1, f),
-        ]
-    elif kind == "receptor":
-        parts = [
-            rect(1.4, 11.4, 17.2, 3.0, ft_flat),
-            path("M%s L%s M%s L%s" % (p(1.4, 11.4), p(18.6, 11.4), p(1.4, 14.4), p(18.6, 14.4)), s_thin),
-            path("M%s L%s M%s C%s %s %s M%s C%s %s %s" % (
-                p(10, 8.6), p(10, 17.8),
-                p(10, 8.6), p(6.4, 8.0), p(4.8, 5.4), p(5.0, 2.6),
-                p(10, 8.6), p(13.6, 8.0), p(15.2, 5.4), p(15.0, 2.6)), s_thick),
-            circ(10, 4.3, 2.0, ft),
-            path("M%s L%s" % (p(8.0, 17.8), p(12.0, 17.8)), s),
-        ]
-    elif kind == "bio_cell":
+    elif kind == "cell":
         parts = [
             ell(10, 10, 8.4, 6.3, f),
             ell(10, 10, 6.9, 4.9, s_thin),
@@ -653,71 +446,35 @@ def icon_svg(kind, x, y, size, stroke, width=1.0, fill_tint="#e2e8f0"):
             ell(13.6, 10.9, 1.8, 1.0, s_thin),
             circ(12.6, 7.6, 0.7, dot),
         ]
-    elif kind == "microplate":
-        parts = [
-            path("M%s L%s L%s L%s L%s Z" % (
-                p(3.2, 3.6), p(18.2, 3.6), p(18.2, 16.4), p(1.8, 16.4), p(1.8, 5.2)), f),
-        ]
-        for row_i, wy in enumerate((6.6, 10.0, 13.4)):
-            for col_i, wx in enumerate((5.0, 8.35, 11.65, 15.0)):
-                filled = (row_i + col_i) % 2 == 0
-                parts.append(circ(wx, wy, 1.15, ft if filled else s_thin))
-    elif kind == "gel":
-        parts = [
-            rect(2.8, 2.2, 14.4, 15.6, f, 1.2),
-            rect(3.3, 2.7, 13.4, 2.6, ft_flat),
-            rect(4.2, 3.1, 2.0, 1.3, dot, 0.2),
-            rect(7.3, 3.1, 2.0, 1.3, dot, 0.2),
-            rect(10.5, 3.1, 2.0, 1.3, dot, 0.2),
-            rect(13.6, 3.1, 2.0, 1.3, dot, 0.2),
-            path("M%s L%s M%s L%s M%s L%s M%s L%s M%s L%s M%s L%s M%s L%s" % (
-                p(4.2, 7.2), p(6.2, 7.2), p(4.2, 10.0), p(6.2, 10.0), p(4.2, 13.0), p(6.2, 13.0),
-                p(4.2, 15.4), p(6.2, 15.4), p(7.3, 8.8), p(9.3, 8.8), p(10.5, 11.4), p(12.5, 11.4),
-                p(13.6, 9.2), p(15.6, 9.2)), s),
-            path("M%s L%s M%s L%s" % (p(7.3, 12.6), p(9.3, 12.6), p(13.6, 13.2), p(15.6, 13.2)), s_thick),
-        ]
-    elif kind == "pipette":
-        parts = [
-            rect(8.2, 1.2, 3.6, 1.5, ft, 0.4),
-            path("M%s L%s M%s L%s" % (p(10, 2.7), p(10, 4.0), p(7.4, 4.6), p(6.2, 5.2)), s),
-            path("M%s L%s L%s L%s L%s L%s Z" % (
-                p(7.6, 4.0), p(12.4, 4.0), p(12.4, 10.2), p(11.1, 12.0), p(8.9, 12.0), p(7.6, 10.2)), f),
-            path("M%s L%s L%s L%s Z" % (
-                p(8.9, 12.0), p(11.1, 12.0), p(10.4, 16.0), p(9.6, 16.0)), ft),
-            path("M%s C%s %s %s C%s %s %s Z" % (
-                p(10.0, 16.6), p(11.5, 18.0), p(11.2, 19.2), p(10.0, 19.2),
-                p(8.8, 19.2), p(8.5, 18.0), p(10.0, 16.6)), dot),
-        ]
     elif kind == "electrode":
         parts = [
-            path("M%s L%s M%s L%s M%s L%s" % (p(10, .8), p(10, 2.5), p(4, 16), p(6.1, 16), p(13.9, 16), p(16, 16)), s_thin),
-            circ(10, 3.6, 1.25, f), rect(6.8, 4.9, 6.4, 2.8, ft, .8), rect(8.1, 7.7, 3.8, 6.6, f, .4),
-            pl(((7.2, 14.3), (12.8, 14.3), (12.8, 16.7), (10, 19), (7.2, 16.7)), ft, 1)]
-    elif kind == "vesicle":
-        parts = [circ(*c) for c in ((10, 10, 7.9, ft), (10, 10, 5.6, f), (8.1, 8.7, 1.25, ft),
-                                    (12.1, 9.6, .9, dot), (9.7, 12.2, 1.05, ft), (10, 2.1, .75, dot), (17.9, 10, .75, dot))]
-    elif kind == "small_molecule":
-        parts = [
-            pl(((8.5, 5.1), (12.8, 7.6), (12.8, 12.6), (8.5, 15.1), (4.2, 12.6), (4.2, 7.6)), ft, 1), circ(8.5, 10.1, 2.6, s_thin),
-            path("M%s L%s M%s L%s M%s L%s" % (p(12.8, 7.6), p(15.8, 5.9), p(12.8, 12.6), p(16, 14.5), p(4.2, 7.6), p(1.8, 6.2)), s),
-            circ(16.8, 5.3, 1.35, f), circ(16.9, 15, 1.1, dot)]
-    elif kind == "antibody":
-        parts = [
-            rect(7.8, 14.8, 4.4, 3.4, ft, .7), pl(((8.7, 15), (8.7, 10.2), (4.2, 4.6)), s_thick), pl(((11.3, 15), (11.3, 10.2), (15.8, 4.6)), s_thick),
-            path("M%s L%s M%s L%s" % (p(6, 9.4), p(2.6, 5.6), p(14, 9.4), p(17.4, 5.6)), s),
-            path("M%s L%s M%s L%s" % (p(8.7, 11.4), p(11.3, 11.4), p(8.7, 13), p(11.3, 13)), s_thin),
-            circ(3.5, 4.4, 1.35, ft), circ(16.5, 4.4, 1.35, ft)]
+            path("M%s L%s M%s L%s M%s L%s" % (
+                p(10, 0.8), p(10, 2.5), p(4.0, 16.0), p(6.1, 16.0), p(13.9, 16.0), p(16.0, 16.0)), s_thin),
+            circ(10, 3.6, 1.25, f),
+            rect(6.8, 4.9, 6.4, 2.8, ft, 0.8),
+            rect(8.1, 7.7, 3.8, 6.6, f, 0.4),
+            pl(((7.2, 14.3), (12.8, 14.3), (12.8, 16.7), (10.0, 19.0), (7.2, 16.7)), ft, True),
+        ]
     elif kind == "chip":
         parts = [
-            rect(1.8, 4, 16.4, 12, f, 1.6), rect(3, 5.2, 14, 9.6, ft_flat, .8),
-            pl(((4.2, 11), (11, 11), (11, 9.1), (12.6, 9.1), (12.6, 12.7), (14.2, 12.7), (14.2, 11), (15.8, 11)), s),
-            path("M%s L%s M%s L%s M%s L%s M%s L%s" % (p(.6, 11), p(1.8, 11), p(8.5, 2.6), p(8.5, 4), p(18.2, 11), p(19.4, 11), p(8.5, 6.5), p(8.5, 11)), s),
-        ] + [circ(cx, cy, r, st) for cx, cy in ((4.2, 11), (8.5, 6.5), (15.8, 11)) for r, st in ((1.3, f), (.55, dot))]
+            rect(1.8, 4.0, 16.4, 12.0, f, 1.6),
+            rect(3.0, 5.2, 14.0, 9.6, ft_flat, 0.8),
+            pl(((4.2, 11.0), (11.0, 11.0), (11.0, 9.1), (12.6, 9.1),
+                (12.6, 12.7), (14.2, 12.7), (14.2, 11.0), (15.8, 11.0)), s),
+            path("M%s L%s M%s L%s M%s L%s M%s L%s" % (
+                p(0.6, 11.0), p(1.8, 11.0), p(8.5, 2.6), p(8.5, 4.0),
+                p(18.2, 11.0), p(19.4, 11.0), p(8.5, 6.5), p(8.5, 11.0)), s),
+        ] + [circ(cx, cy, r, st) for cx, cy in ((4.2, 11.0), (8.5, 6.5), (15.8, 11.0)) for r, st in ((1.3, f), (0.55, dot))]
     elif kind == "optics_lens":
         parts = [
-            path("M%s Q%s %s Q%s %s Z" % (p(10, 2.2), p(15.4, 10), p(10, 17.8), p(4.6, 10), p(10, 2.2)), ft),
-            path("M%s Q%s %s M%s L%s" % (p(8.8, 5.2), p(7, 10), p(8.8, 14.8), p(1.2, 10), p(18.8, 10)), s_thin),
-            pl(((1.4, 6.2), (10, 6.2), (18, 10)), s_thin), pl(((1.4, 13.8), (10, 13.8), (18, 10)), s_thin), circ(18, 10, .95, dot)]
+            path("M%s Q%s %s Q%s %s Z" % (
+                p(10, 2.2), p(15.4, 10), p(10, 17.8), p(4.6, 10), p(10, 2.2)), ft),
+            path("M%s Q%s %s M%s L%s" % (
+                p(8.8, 5.2), p(7.0, 10), p(8.8, 14.8), p(1.2, 10), p(18.8, 10)), s_thin),
+            pl(((1.4, 6.2), (10.0, 6.2), (18.0, 10.0)), s_thin),
+            pl(((1.4, 13.8), (10.0, 13.8), (18.0, 10.0)), s_thin),
+            circ(18.0, 10.0, 0.95, dot),
+        ]
     else:
         parts = []
     return '<g class="icon" data-icon="%s">%s</g>' % (escape(str(kind)), "".join(parts))
@@ -962,39 +719,10 @@ def _score_multiline(lines, font_px, spans, full_text, bold=False):
 
 
 _WRAP_CACHE = {}
-_LONG_TOK_SPLIT_RE = re.compile(r"(?<=[/\-:,])|(?=\()")
-
-
-def _split_long_cluster(tok, font_px, max_width, bold=False):
-    """Split an unbroken ASCII token wider than max_width at -, /, :, ,, ( without dropping characters."""
-    stripped = tok.rstrip()
-    if len(stripped) < 8 or text_width(stripped, font_px, bold=bold) <= max_width:
-        return [tok]
-    if any(ord(c) >= 0x2e80 for c in stripped):
-        return [tok]
-    trail = tok[len(stripped):]
-    raw_parts = [p for p in _LONG_TOK_SPLIT_RE.split(stripped) if p]
-    if len(raw_parts) <= 1:
-        return [tok]
-    # Avoid leaving a bare 1-char delimiter/sign like '-' or '(' detached from the next chunk
-    parts = []
-    for p in raw_parts:
-        if parts and parts[-1] in ("-", "(", "/", ":", ","):
-            parts[-1] += p
-        elif parts and p in ("-", "/", ":", ",") and len(parts[-1]) <= 2:
-            parts[-1] += p
-        else:
-            parts.append(p)
-    if len(parts) <= 1:
-        return [tok]
-    if trail:
-        parts[-1] += trail
-    return parts
 
 
 def wrap(text, font_px, max_width, max_lines=None, bold=False):
     """Break a label into balanced, kinsoku-safe lines preserving spaces after CJK.
-    Breaks overly long unbroken ASCII tokens (IUPAC names, DOIs/URLs) at -, /, :, ,, (.
     Never drops text (max_lines is accepted for caller compatibility without silent truncation)."""
     text = re.sub(r"\s+", " ", str(text or "")).strip()
     ckey = (text, round(font_px, 4), round(max_width, 4), bool(bold))
@@ -1006,10 +734,7 @@ def wrap(text, font_px, max_width, max_lines=None, bold=False):
         if len(_WRAP_CACHE) < 8192:
             _WRAP_CACHE[ckey] = tuple(res)
         return res
-    raw_clusters = _wrap_clusters(text)
-    clusters = []
-    for tok in raw_clusters:
-        clusters.extend(_split_long_cluster(tok, font_px, max_width, bold=bold))
+    clusters = _wrap_clusters(text)
     if len(clusters) <= 1:
         res = [text] if text else []
         if len(_WRAP_CACHE) < 8192:
@@ -1647,35 +1372,13 @@ CHEM_EXACT = {
     "C3H6", "C3H8", "H2", "NH3", "NO2", "NO3", "N2O", "NOx", "SOx", "H2S", "H3PO4", "HNO3", "NaOH",
     "CeO2", "MnO2", "TiO2", "SiO2", "Al2O3", "Fe2O3", "Fe3O4", "CaCO3", "Na2CO3", "Na2SO4", "K2CO3",
     "KH2PO4", "K2HPO4", "MgSO4", "CaCl2", "C6H12O6", "OD600", "IC50", "EC50", "LD50", "PM2.5",
-    "BiVO4", "Bi2WO6", "Bi2O3", "V2O5", "WO3", "ZnO", "Co3O4", "Cu2O", "Nb2O5", "Ta2O5", "Ga2O3", "In2O3",
-    "Li2CO3", "LiCoO2", "CsPbBr3", "CH3COONa",
-    "FeOOH", "FeSO4", "CuSO4", "ZnSO4", "BaSO4", "K2SO4", "AgNO3", "NaNO3", "KNO3",
+    "BiVO4", "FeOOH", "FeSO4", "CuSO4", "ZnSO4", "BaSO4", "K2SO4", "AgNO3", "NaNO3", "KNO3",
     "NaCl", "KCl", "FeCl2", "FeCl3", "CoCl2", "NiCl2", "Ni(NO3)2", "Co(NO3)2", "Fe(NO3)3", "Cu(NO3)2",
     "HCl", "NaHCO3", "NH4Cl", "Na2HPO4", "NaH2PO4",
     "CH3OH", "C2H5OH", "CH3COOH", "Ca(OH)2", "Al2(SO4)3", "(NH4)2SO4",
     "LiPF6", "LiFePO4", "ZrO2", "SnO2", "RuO2", "IrO2", "MoS2", "WS2", "g-C3N4", "Si3N4", "Ti3C2",
     "Cl2", "Br2", "I2", "KMnO4", "K2Cr2O7", "NaBH4", "D2O", "CDCl3",
 }
-_ITALIC_LATIN_RE = re.compile(
-    r"(?<![A-Za-z])(in vitro|in vivo|in situ|in silico|ex vivo|de novo)(?![A-Za-z])",
-    re.IGNORECASE,
-)
-_ITALIC_BIO_RE = re.compile(
-    r"(?<![A-Za-z])("
-    r"Pichia pastoris|Komagataella phaffii|Escherichia coli|Saccharomyces cerevisiae|Bacillus subtilis|"
-    r"Arabidopsis thaliana|Drosophila melanogaster|Caenorhabditis elegans|Homo sapiens|Mus musculus|"
-    r"Staphylococcus aureus|Pseudomonas aeruginosa|"
-    r"E\.\s?coli|K\.\s?phaffii|S\.\s?cerevisiae|M\.\s?musculus|B\.\s?subtilis|P\.\s?pastoris|"
-    r"A\.\s?thaliana|D\.\s?melanogaster|C\.\s?elegans|H\.\s?sapiens|S\.\s?aureus|P\.\s?aeruginosa"
-    r")(?![A-Za-z])"
-)
-_RICH_FAST_RE = re.compile(r"[\d+\-\^]")
-_RICH_ITALIC_FAST_RE = re.compile(
-    r"\b(?:in\s+(?:vitro|vivo|situ|silico)|ex\s+vivo|de\s+novo|"
-    r"[EKSMBAPDCH]\.\s?(?:coli|phaffii|cerevisiae|musculus|subtilis|pastoris|thaliana|melanogaster|elegans|sapiens|aureus|aeruginosa)|"
-    r"Pichia|Komagataella|Escherichia|Saccharomyces|Bacillus|Arabidopsis|Drosophila|Caenorhabditis|Homo|Mus|Staphylococcus|Pseudomonas)\b",
-    re.IGNORECASE,
-)
 _ION_TABLE = {
     "Fe2+": ("Fe", "2+"), "Fe^2+": ("Fe", "2+"), "Fe3+": ("Fe", "3+"), "Fe^3+": ("Fe", "3+"),
     "Cu2+": ("Cu", "2+"), "Cu^2+": ("Cu", "2+"), "Cu+": ("Cu", "+"),
@@ -1748,40 +1451,15 @@ def _format_chem_token(tok):
     return _sub_digits(tok)
 
 
-def _format_plain_italics(seg):
-    """Escape plain text while wrapping curated binomial/Latin scientific terms in <tspan font-style="italic">.
-    Preserves exact ElementTree itertext() and inherits parent font-size (K1/K2/K3 safe)."""
-    if not seg or not _RICH_ITALIC_FAST_RE.search(seg):
-        return escape(seg)
-    hits = []
-    for pat in (_ITALIC_LATIN_RE, _ITALIC_BIO_RE):
-        for m in pat.finditer(seg):
-            hits.append((m.start(), m.end(), m.group(1)))
-    if not hits:
-        return escape(seg)
-    hits.sort(key=lambda item: (item[0], -(item[1] - item[0])))
-    out, pos = [], 0
-    for st, en, tok in hits:
-        if st < pos:
-            continue
-        if st > pos:
-            out.append(escape(seg[pos:st]))
-        out.append('<tspan font-style="italic">%s</tspan>' % escape(tok))
-        pos = en
-    if pos < len(seg):
-        out.append(escape(seg[pos:]))
-    return "".join(out)
-
-
-def _format_isotopes_and_units(seg, prev_char=" ", prev_tail=" "):
+def _format_isotopes_and_units(seg, prev_char=" "):
     if not seg or not re.search(r"[\d\^]", seg):
-        return _format_plain_italics(seg)
+        return escape(seg)
     matches = []
     for pat in (_ISO_RE, _ISO_CTX_RE):
         for m in pat.finditer(seg):
             matches.append((m.start(), m.end(), m.group(1)))
     if not matches:
-        return _format_sci_and_units(seg, prev_char, prev_tail)
+        return _format_sci_and_units(seg, prev_char)
     matches.sort(key=lambda item: (item[0], -(item[1] - item[0])))
     out, pos = [], 0
     for st, en, tok in matches:
@@ -1789,8 +1467,7 @@ def _format_isotopes_and_units(seg, prev_char=" ", prev_tail=" "):
             continue
         if st > pos:
             p_ch = seg[pos - 1] if pos > 0 else prev_char
-            p_tail = (prev_tail + seg[:pos])[-8:] if pos > 0 else prev_tail
-            out.append(_format_sci_and_units(seg[pos:st], p_ch, p_tail))
+            out.append(_format_sci_and_units(seg[pos:st], p_ch))
         dm = re.match(r"^(\d+)([A-Za-z]+)$", tok)
         if dm:
             out.append(_sup_tspan(dm.group(1)) + escape(dm.group(2)))
@@ -1799,21 +1476,20 @@ def _format_isotopes_and_units(seg, prev_char=" ", prev_tail=" "):
         pos = en
     if pos < len(seg):
         p_ch = seg[pos - 1] if pos > 0 else prev_char
-        p_tail = (prev_tail + seg[:pos])[-8:] if pos > 0 else prev_tail
-        out.append(_format_sci_and_units(seg[pos:], p_ch, p_tail))
+        out.append(_format_sci_and_units(seg[pos:], p_ch))
     return "".join(out)
 
 
-def _format_sci_and_units(seg, prev_char=" ", prev_tail=" "):
+def _format_sci_and_units(seg, prev_char=" "):
     if not seg or not re.search(r"[0-9]", seg):
-        return _format_plain_italics(seg)
+        return escape(seg)
     sci_hits = []
     for m in _SCI_CARET_RE.finditer(seg):
         sci_hits.append((m.start(), m.end(), "", m.group(1), m.group(2)))
     for m in _SCI_PLAIN_RE.finditer(seg):
         sci_hits.append((m.start(), m.end(), m.group(1), m.group(2), m.group(3)))
     if not sci_hits:
-        return _format_units(seg, prev_char, prev_tail)
+        return _format_units(seg, prev_char)
     sci_hits.sort(key=lambda item: (item[0], -(item[1] - item[0])))
     out, pos = [], 0
     for st, en, lead, base, exp in sci_hits:
@@ -1821,57 +1497,49 @@ def _format_sci_and_units(seg, prev_char=" ", prev_tail=" "):
             continue
         if st > pos:
             p_ch = seg[pos - 1] if pos > 0 else prev_char
-            p_tail = (prev_tail + seg[:pos])[-8:] if pos > 0 else prev_tail
-            out.append(_format_units(seg[pos:st], p_ch, p_tail))
+            out.append(_format_units(seg[pos:st], p_ch))
         out.append(escape(lead) + escape(base) + _sup_tspan(exp))
         pos = en
     if pos < len(seg):
         p_ch = seg[pos - 1] if pos > 0 else prev_char
-        p_tail = (prev_tail + seg[:pos])[-8:] if pos > 0 else prev_tail
-        out.append(_format_units(seg[pos:], p_ch, p_tail))
+        out.append(_format_units(seg[pos:], p_ch))
     return "".join(out)
 
 
-def _format_chem_and_rest(seg, prev_char=" ", prev_tail=" "):
+def _format_chem_and_rest(seg, prev_char=" "):
     if not seg or not re.search(r"[\d\^]", seg):
-        return _format_plain_italics(seg)
+        return escape(seg)
     out, pos = [], 0
     for m in _CHEM_RE.finditer(seg):
         if m.start() > pos:
             p_ch = seg[pos - 1] if pos > 0 else prev_char
-            p_tail = (prev_tail + seg[:pos])[-8:] if pos > 0 else prev_tail
-            out.append(_format_isotopes_and_units(seg[pos:m.start()], p_ch, p_tail))
+            out.append(_format_isotopes_and_units(seg[pos:m.start()], p_ch))
         out.append(_format_chem_token(m.group(1)))
         pos = m.end()
     if pos < len(seg):
         p_ch = seg[pos - 1] if pos > 0 else prev_char
-        p_tail = (prev_tail + seg[:pos])[-8:] if pos > 0 else prev_tail
-        out.append(_format_isotopes_and_units(seg[pos:], p_ch, p_tail))
+        out.append(_format_isotopes_and_units(seg[pos:], p_ch))
     return "".join(out)
 
 
 def rich_text(text, font_px=None):
     """Format chemical formulas, hydrates, ions, curated isotopes, scientific notation, caret exponents,
-    unit exponents (<tspan baseline-shift='-20%|28%'>), and binomial/Latin italics (<tspan font-style='italic'>)
-    while staying K1/K2/K3-invariant under tf_core.squeeze()."""
+    and unit exponents with real SVG <tspan baseline-shift='-20%|28%'> while staying K1/K2-invariant under
+    tf_core.squeeze() (including ^-stripped exponents such as 10^-3, SO4^2-, cm^2)."""
     s = str(text or "")
-    if not s:
-        return ""
-    if not _RICH_FAST_RE.search(s):
-        return _format_plain_italics(s)
+    if not s or not re.search(r"[\d+\-\^]", s):
+        return escape(s)
     out, pos = [], 0
     for m in _ION_RE.finditer(s):
         if m.start() > pos:
             p_ch = s[pos - 1] if pos > 0 else " "
-            p_tail = s[max(0, pos - 8):pos] if pos > 0 else " "
-            out.append(_format_chem_and_rest(s[pos:m.start()], p_ch, p_tail))
+            out.append(_format_chem_and_rest(s[pos:m.start()], p_ch))
         base, charge = _ION_TABLE[m.group(1)]
         out.append(_sub_digits(base) + _sup_tspan(charge))
         pos = m.end()
     if pos < len(s):
         p_ch = s[pos - 1] if pos > 0 else " "
-        p_tail = s[max(0, pos - 8):pos] if pos > 0 else " "
-        out.append(_format_chem_and_rest(s[pos:], p_ch, p_tail))
+        out.append(_format_chem_and_rest(s[pos:], p_ch))
     return "".join(out)
 
 
@@ -1881,92 +1549,33 @@ def has_sub_sup(text):
     return ('baseline-shift="-20%"' in rt, 'baseline-shift="28%"' in rt)
 
 
-def _format_units(seg, prev_char=" ", prev_tail=" "):
+def _format_units(seg, prev_char=" "):
     if not seg or not re.search(r"[0-9]", seg):
-        return _format_plain_italics(seg)
+        return escape(seg)
     out, pos = [], 0
     for m in _UNIT_SUP_RE.finditer(seg):
         unit, caret, exp = m.group(1), m.group(2), m.group(3)
         before = seg[m.start() - 1] if m.start() > 0 else prev_char
-        after = seg[m.end()] if m.end() < len(seg) else ""
         if before not in (" ", "/", "(", u"\u00b7", u"\u2022", u"\u00d7", "="):
             continue
         if not caret:
-            prefix_ctx = (prev_tail + seg[:m.start()])[-12:]
-            has_num_before = bool(re.search(r"\d\s*$", prefix_ctx))
-            unit_sep_ctx = (
-                before in ("/", u"\u00b7", u"\u2022", u"\u00d7")
-                or after in ("/", u"\u00b7", u"\u2022")
-                or has_num_before
+            allow_bare = (
+                exp.startswith("-")
+                or unit in ("m", "cm", "mm")
+                or (before == "/" and unit == "s" and exp == "2")
             )
-            if exp.startswith("-"):
-                allow_bare = True
-            elif unit in ("cm", "mm") and exp in ("2", "3"):
-                allow_bare = True
-            elif unit == "m" and exp == "2":
-                allow_bare = unit_sep_ctx
-            elif unit == "m" and exp == "3":
-                allow_bare = unit_sep_ctx or (seg.strip() == "m3" and prev_tail.strip() == "")
-            elif before == "/" and unit == "s" and exp == "2":
-                allow_bare = True
-            else:
-                allow_bare = False
             if not allow_bare:
                 continue
         if m.start() > pos:
-            out.append(_format_plain_italics(seg[pos:m.start()]))
+            out.append(escape(seg[pos:m.start()]))
         out.append(escape(unit) + _sup_tspan(exp))
         pos = m.end()
     if pos < len(seg):
-        out.append(_format_plain_italics(seg[pos:]))
+        out.append(escape(seg[pos:]))
     return "".join(out)
 
 
-def _unrelated_group_hits(points, unrel_groups):
-    """Fast count of unrelated group rectangles whose interior any segment of points enters."""
-    if not unrel_groups or len(points) < 2:
-        return 0
-    hits = 0
-    for gx0, gx1, gy0, gy1 in unrel_groups:
-        for i in range(len(points) - 1):
-            px, py = points[i]
-            qx, qy = points[i + 1]
-            sx0, sx1 = (px, qx) if px <= qx else (qx, px)
-            if sx1 <= gx0 or sx0 >= gx1:
-                continue
-            sy0, sy1 = (py, qy) if py <= qy else (qy, py)
-            if sy1 <= gy0 or sy0 >= gy1:
-                continue
-            hits += 1
-            break
-    return hits
-
-
-def _clean_ortho_pts(points):
-    """Drop zero-length duplicates and merge monotonic collinear intermediate vertices on orthogonal routes."""
-    if not points or len(points) < 2:
-        return list(points or ())
-    dedup = [points[0]]
-    for p in points[1:]:
-        if abs(p[0] - dedup[-1][0]) + abs(p[1] - dedup[-1][1]) > 0.01:
-            dedup.append(p)
-    if len(dedup) < 3:
-        return dedup
-    out = [dedup[0]]
-    for p in dedup[1:]:
-        while len(out) >= 2:
-            a, b = out[-2], out[-1]
-            if abs(a[0] - b[0]) <= 0.05 and abs(b[0] - p[0]) <= 0.05 and (b[1] - a[1]) * (p[1] - b[1]) >= -1e-6:
-                out.pop()
-            elif abs(a[1] - b[1]) <= 0.05 and abs(b[1] - p[1]) <= 0.05 and (b[0] - a[0]) * (p[0] - b[0]) >= -1e-6:
-                out.pop()
-            else:
-                break
-        out.append(p)
-    return out
-
-
-def channel_route(start, end, boxes, skip, axis, along=(), frames=(), group_boxes=(), along_tol=6.5, padded=None, unrel_groups=()):
+def channel_route(start, end, boxes, skip, axis, along=(), frames=(), group_boxes=(), along_tol=6.5, padded=None):
     """A three-bend route through the nearest free channel between boxes. Validates terminal stubs with `skip`
     and interior segments with `skip=()`, rejects 180-deg hairpin reversals, and keeps >= 12 px entry stems
     whenever possible. None when every channel is blocked."""
@@ -1992,15 +1601,12 @@ def channel_route(start, end, boxes, skip, axis, along=(), frames=(), group_boxe
     ex, ey = end
     ok_a, ok_b = {}, {}
     found = []
-    axis_span = abs(ex - sx) if axis == "x" else abs(ey - sy)
     jog_tiers = (
         ((14.0, 14.0), (22.0, 22.0), (14.0, 22.0), (22.0, 14.0), (14.0, 32.0), (32.0, 14.0)),
-        ((12.5, 12.5), (12.0, 12.0), (12.0, 14.0), (14.0, 12.0)),
-        ((10.0, 12.0), (12.0, 10.0), (10.0, 10.0)),
+        ((12.0, 12.0), (10.0, 12.0), (12.0, 14.0), (14.0, 12.0)),
+        ((10.0, 10.0),),
     )
-    for t_idx, jog_list in enumerate(jog_tiers):
-        if t_idx == 2 and axis_span >= 24.0 and any(ok_a.values()) and any(ok_b.values()):
-            continue
+    for jog_list in jog_tiers:
         # Terminal stubs depend only on (jog_a, jog_b), never on lane: validate each distinct jog ONCE
         valid_jogs = []
         for jog_a, jog_b in jog_list:
@@ -2039,17 +1645,15 @@ def channel_route(start, end, boxes, skip, axis, along=(), frames=(), group_boxe
                 if path_hits([p1, p2, p3, p4], pboxes, (), along, frames, along_tol=along_tol):
                     continue
                 candidate = [start, p1, p2, p3, p4, end]
-                dedup = [p for i, p in enumerate(candidate) if i == 0 or abs(p[0] - candidate[i - 1][0]) + abs(p[1] - candidate[i - 1][1]) > 0.01]
-                if _has_reversal(dedup):
+                cleaned = [p for i, p in enumerate(candidate) if i == 0 or abs(p[0] - candidate[i - 1][0]) + abs(p[1] - candidate[i - 1][1]) > 0.01]
+                if _has_reversal(cleaned):
                     continue
-                cleaned = _clean_ortho_pts(dedup)
                 if raw_along and along_tol >= 5.0 and bends_too_close(cleaned, raw_along, min_gap=min(along_tol, 6.0)):
                     continue
                 fstub = final_stub_len(cleaned)
-                if fstub >= 12.5 or t_idx >= 1:
+                if fstub >= 12.5 or jog_list[0][1] <= 12.0:
                     tier_rank = 0 if fstub >= 12.5 else (1 if fstub >= 11.5 else 2)
-                    uh = _unrelated_group_hits(cleaned, unrel_groups)
-                    found.append((tier_rank, path_crossings(cleaned, along), uh, path_len(cleaned), cleaned))
+                    found.append((tier_rank, path_crossings(cleaned, along), path_len(cleaned), cleaned))
                 if found and found[-1][0] == 0 and found[-1][1] == 0 and len(found) >= 2:
                     break
             if len(found) >= 6:
@@ -2057,8 +1661,8 @@ def channel_route(start, end, boxes, skip, axis, along=(), frames=(), group_boxe
         if found:
             break
     if found:
-        found.sort(key=lambda item: (item[0], item[1], item[2], item[3]))
-        return found[0][4]
+        found.sort(key=lambda item: (item[0], item[1], item[2]))
+        return found[0][3]
     return None
 
 
@@ -2136,7 +1740,7 @@ def _valid_entry(pts, a_box, b_box):
     return True
 
 
-def port_route(start, side_a, end, side_b, boxes, along=(), skip=(), frames=(), along_tol=6.5, padded=None, unrel_groups=()):
+def port_route(start, side_a, end, side_b, boxes, along=(), skip=(), frames=(), along_tol=6.5, padded=None):
     """A route that leaves and enters through the given sides: a clean stub out of each port (>= 13 px on the
     arrow end whenever possible), then the best L- or Z-shaped run touching no box, title, line or group border."""
     pboxes = padded if padded is not None else _pad_boxes(boxes)
@@ -2144,23 +1748,12 @@ def port_route(start, side_a, end, side_b, boxes, along=(), skip=(), frames=(), 
     ob_x, ob_y = OUTWARD[side_b]
     ok_a, ok_b = {}, {}
     found = []
-    if oa_x == -ob_x and oa_x != 0.0:
-        port_span = abs(end[0] - start[0])
-    elif oa_y == -ob_y and oa_y != 0.0:
-        port_span = abs(end[1] - start[1])
-    else:
-        port_span = max(abs(end[0] - start[0]), abs(end[1] - start[1]))
-    stub_tiers = (
-        ((14.0, 14.0), (22.0, 22.0), (14.0, 22.0), (22.0, 14.0),
-         (24.0, 24.0), (22.0, 30.0), (30.0, 22.0), (14.0, 32.0), (32.0, 14.0),
-         (24.0, 38.0), (38.0, 24.0), (38.0, 22.0), (22.0, 38.0),
-         (14.0, 44.0), (44.0, 14.0), (44.0, 22.0), (22.0, 44.0), (50.0, 22.0), (22.0, 50.0)),
-        ((12.5, 12.5), (12.0, 12.0), (12.0, 26.0), (26.0, 12.0)),
-        ((10.0, 12.0), (12.0, 10.0), (8.0, 10.0), (8.0, 22.0), (22.0, 8.0)),
-    )
-    for t_idx, stub_pairs in enumerate(stub_tiers):
-        if t_idx == 2 and port_span >= 24.0 and any(v is not None for v in ok_a.values()) and any(v is not None for v in ok_b.values()):
-            continue
+    for stub_pairs in (((14.0, 14.0), (22.0, 22.0), (14.0, 22.0), (22.0, 14.0),
+                        (24.0, 24.0), (22.0, 30.0), (30.0, 22.0), (14.0, 32.0), (32.0, 14.0),
+                        (24.0, 38.0), (38.0, 24.0), (38.0, 22.0), (22.0, 38.0),
+                        (14.0, 44.0), (44.0, 14.0), (44.0, 22.0), (22.0, 44.0), (50.0, 22.0), (22.0, 50.0)),
+                       ((12.0, 12.0), (10.0, 12.0), (12.0, 26.0), (26.0, 12.0)),
+                       ((8.0, 10.0), (8.0, 22.0), (22.0, 8.0))):
         for stub_a, stub_b in stub_pairs:
             if stub_a not in ok_a:
                 s1 = (start[0] + oa_x * stub_a, start[1] + oa_y * stub_a)
@@ -2178,33 +1771,21 @@ def port_route(start, side_a, end, side_b, boxes, along=(), skip=(), frames=(), 
             for t in (0.5, 0.25, 0.75):
                 mx, my = s1[0] + (e1[0] - s1[0]) * t, s1[1] + (e1[1] - s1[1]) * t
                 middles += [[(mx, s1[1]), (mx, e1[1])], [(s1[0], my), (e1[0], my)]]
-            n_before = len(found)
-            for mid_pass in (0, 1):
-                if mid_pass == 1:
-                    if len(found) > n_before:
-                        break
-                    middles = []
-                    for t in (0.38, 0.62, 0.32, 0.68):
-                        mx, my = s1[0] + (e1[0] - s1[0]) * t, s1[1] + (e1[1] - s1[1]) * t
-                        middles += [[(mx, s1[1]), (mx, e1[1])], [(s1[0], my), (e1[0], my)]]
-                for middle in middles:
-                    run = [s1] + middle + [e1]
-                    if not path_hits(run, pboxes, (), along, frames, along_tol=along_tol):
-                        points = [start] + run + [end]
-                        dedup = [p for i, p in enumerate(points) if i == 0 or abs(p[0] - points[i - 1][0]) + abs(p[1] - points[i - 1][1]) > 0.01]
-                        if _has_reversal(dedup):
-                            continue
-                        cleaned = _clean_ortho_pts(dedup)
-                        uh = _unrelated_group_hits(cleaned, unrel_groups)
-                        found.append((0 if final_stub_len(cleaned) >= 12.5 else (1 if final_stub_len(cleaned) >= 11.5 else 2),
-                                      path_crossings(cleaned, along), uh, path_len(cleaned), cleaned))
+            for middle in middles:
+                run = [s1] + middle + [e1]
+                if not path_hits(run, pboxes, (), along, frames, along_tol=along_tol):
+                    points = [start] + run + [end]
+                    cleaned = [p for i, p in enumerate(points) if i == 0 or abs(p[0] - points[i - 1][0]) + abs(p[1] - points[i - 1][1]) > 0.01]
+                    if _has_reversal(cleaned):
+                        continue
+                    found.append((0 if final_stub_len(cleaned) >= 12.5 else 1, path_crossings(cleaned, along), path_len(cleaned), cleaned))
             if found and found[0][0] == 0 and found[0][1] == 0:
                 break
         if found:
             break
     if found:
-        found.sort(key=lambda item: (item[0], item[1], item[2], item[3]))
-        return _clean_ortho_pts(found[0][4])
+        found.sort(key=lambda item: (item[0], item[1], item[2]))
+        return found[0][3]
     return None
 
 
@@ -2217,68 +1798,6 @@ def side_point(box, side, offset=0.0):
     if side == "top":
         return (x + w / 2.0 + offset, y)
     return (x + w / 2.0 + offset, y + h)
-
-
-def _diamond_side_point(box, side, offset=0.0):
-    """Exact anchor on the slanted boundary of a decision diamond inscribed in box (x, y, w, h).
-    When offset == 0, returns the exact vertex (cx, y), (cx, y+h), (x, cy), or (x+w, cy).
-    When offset != 0 (multi-edge spread), clamps offset and projects onto |dx|/hw + |dy|/hh == 1."""
-    x, y, w, h = box
-    hw, hh = max(w / 2.0, 1e-4), max(h / 2.0, 1e-4)
-    cx, cy = x + hw, y + hh
-    if side in ("top", "bottom"):
-        dx = max(-0.45 * hw, min(0.45 * hw, offset))
-        inset = (abs(dx) / hw) * hh
-        return (cx + dx, (y + inset) if side == "top" else (y + h - inset))
-    dy = max(-0.45 * hh, min(0.45 * hh, offset))
-    inset = (abs(dy) / hh) * hw
-    return ((x + inset) if side == "left" else (x + w - inset), cy + dy)
-
-
-def _snap_endpoint_to_diamond(pts, box, is_start):
-    """Pull a terminal orthogonal endpoint on a diamond node's outer bbox onto its exact slanted wall
-    so arrows never float in empty corner air outside the diamond."""
-    if not pts or len(pts) < 2 or box is None:
-        return pts
-    x, y, w, h = box
-    hw, hh = max(w / 2.0, 1e-4), max(h / 2.0, 1e-4)
-    cx, cy = x + hw, y + hh
-    pt = pts[0] if is_start else pts[-1]
-    adj = pts[1] if is_start else pts[-2]
-    px, py = pt
-    # Already strictly on diamond boundary?
-    if abs(abs(px - cx) / hw + abs(py - cy) / hh - 1.0) <= 0.015:
-        return pts
-    dx, dy = adj[0] - px, adj[1] - py
-    out = list(pts)
-    if abs(dx) >= abs(dy):
-        # Horizontal stub entering left or right side
-        if abs(py - cy) < hh - 1e-3:
-            inset = (abs(py - cy) / hh) * hw
-            nx = (x + w - inset) if (dx > 0 or (dx == 0 and px >= cx)) else (x + inset)
-            if is_start:
-                out[0] = (nx, py)
-            else:
-                out[-1] = (nx, py)
-    else:
-        # Vertical stub entering top or bottom side
-        if abs(px - cx) < hw - 1e-3:
-            inset = (abs(px - cx) / hw) * hh
-            ny = (y + h - inset) if (dy > 0 or (dy == 0 and py >= cy)) else (y + inset)
-            if is_start:
-                out[0] = (px, ny)
-            else:
-                out[-1] = (px, ny)
-    return out
-
-
-def _edge_display_label(edge):
-    """Compose visible edge label including edge.cond ('label [cond]', or 'cond' when label absent)."""
-    lbl = str(edge.get("label", "") or "").strip()
-    cond = str(edge.get("cond", "") or "").strip()
-    if lbl and cond:
-        return "%s [%s]" % (lbl, cond)
-    return lbl or cond
 
 
 def arrow_head(tip, before, length=7.2, half=2.55, notch_ratio=0.78):
@@ -2297,14 +1816,11 @@ class Figure(object):
     """Geometry of one figure in CSS pixels before the page scale is applied."""
 
     def __init__(self):
-        self.nodes = {}        # id -> dict(box, lines, record, params, param_wrapped, icon, uses_rows)
+        self.nodes = {}        # id -> dict(box, lines, record, param_lines)
         self.groups = {}       # id -> dict(box, record)
         self.edges = []        # dicts: record, points, label, label_at
         self.rel_edges = []    # dicts: record, points, label, label_at (spatial rel connectors)
         self.notes = []
-        self.panel_dirs = {}   # panel gid -> (own_outer, own_inner)
-        self.rail_chevrons = []  # [(a_id, b_id), ...] adjacent pairs inside a rail ribbon
-        self.rail_inline_edges = set()  # edge ids drawn as crisp inline rail chevrons
         self.width = 0.0
         self.height = 0.0
 
@@ -2314,13 +1830,12 @@ def is_panel(group):
 
 
 def in_route_panel(node, groups):
-    """Whether a node stands in a panel laid out as a route (bands, columns, lanes, or rail),
-    where no automatic pictogram is suggested (explicit node.sym is still honored)."""
+    """Whether a node stands in a panel laid out as a route (bands or columns), where no pictogram is suggested."""
     gid, seen = node.get("group"), set()
     while gid in groups and gid not in seen:
         seen.add(gid)
         if is_panel(groups[gid]):
-            return str(groups[gid].get("layout", "")).lower() in ("bands", "columns", "lanes", "rail")
+            return str(groups[gid].get("layout", "")).lower() in ("bands", "columns")
         gid = groups[gid].get("parent")
     return False
 
@@ -2341,27 +1856,15 @@ _DEFAULT_LAYOUTS = {
     "columns": ("LR", "TB"),
     "lanes": ("TB", "LR"),
     "hub": ("LR", "TB"),
-    "rail": ("LR", "LR"),
-}
-_DEFAULT_LAYOUT_SPECS = {
-    "train": {"outer": "LR", "inner": "LR", "wrap_bias": 1.0, "return_track": False, "ribbon": False, "center_hub": False, "swimlanes": False},
-    "loop": {"outer": "LR", "inner": "LR", "wrap_bias": 1.12, "return_track": True, "ribbon": False, "center_hub": False, "swimlanes": False},
-    "bands": {"outer": "TB", "inner": "LR", "wrap_bias": 1.0, "return_track": False, "ribbon": False, "center_hub": False, "swimlanes": False},
-    "columns": {"outer": "LR", "inner": "TB", "wrap_bias": 0.95, "return_track": False, "ribbon": False, "center_hub": False, "swimlanes": False},
-    "lanes": {"outer": "TB", "inner": "LR", "wrap_bias": 1.25, "return_track": False, "ribbon": False, "center_hub": False, "swimlanes": True},
-    "hub": {"outer": "LR", "inner": "TB", "wrap_bias": 0.88, "return_track": False, "ribbon": False, "center_hub": True, "swimlanes": False},
-    "rail": {"outer": "LR", "inner": "LR", "wrap_bias": 1.35, "return_track": False, "ribbon": True, "center_hub": False, "swimlanes": False, "max_per_row": 6, "gap_px": 22},
 }
 _LAYOUT_TEMPLATES = None
-_LAYOUT_SPECS = None
 
 
-def _load_layout_specs():
-    """Load full layout template configs from resources/layouts.json (with built-in fallback)."""
-    global _LAYOUT_SPECS, _LAYOUT_TEMPLATES
-    if _LAYOUT_SPECS is not None:
-        return _LAYOUT_SPECS
-    specs = dict((k, dict(v)) for k, v in _DEFAULT_LAYOUT_SPECS.items())
+def _load_layout_templates():
+    """Load layout templates from resources/layouts.json (with built-in fallback)."""
+    global _LAYOUT_TEMPLATES
+    if _LAYOUT_TEMPLATES is not None:
+        return _LAYOUT_TEMPLATES
     templates = dict(_DEFAULT_LAYOUTS)
     res_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "resources", "layouts.json")
     data = tf_core.load_json(res_path, {}) or {}
@@ -2369,25 +1872,11 @@ def _load_layout_specs():
     if isinstance(raw, dict):
         for name, spec in raw.items():
             if isinstance(spec, dict):
-                key = str(name).lower()
                 outer = str(spec.get("outer", "")).upper()
                 inner = str(spec.get("inner", "")).upper()
                 if outer in ("LR", "TB") and inner in ("LR", "TB"):
-                    templates[key] = (outer, inner)
-                    merged = dict(specs.get(key, {}))
-                    merged.update(spec)
-                    merged["outer"] = outer
-                    merged["inner"] = inner
-                    specs[key] = merged
-    _LAYOUT_SPECS = specs
+                    templates[str(name).lower()] = (outer, inner)
     _LAYOUT_TEMPLATES = templates
-    return _LAYOUT_SPECS
-
-
-def _load_layout_templates():
-    """Load layout templates from resources/layouts.json (with built-in fallback)."""
-    if _LAYOUT_TEMPLATES is None:
-        _load_layout_specs()
     return _LAYOUT_TEMPLATES
 
 
@@ -2403,7 +1892,7 @@ def figure_direction(fig, nodes=None, edges=None):
         outer, inner = templates.get("bands", ("TB", "LR"))
     else:
         outer, inner = ("LR", "LR")
-    if explicit in ("LR", "TB") and layout not in ("bands", "columns", "lanes", "rail"):
+    if explicit in ("LR", "TB") and layout not in ("bands", "columns", "lanes"):
         outer = inner = explicit          # a named layout keeps its own directions; dir only steers the others
     return outer, inner
 
@@ -2461,33 +1950,10 @@ def _prepare_chrome(figure, fig, style, ledger=None):
     _chrome_extents() and render_figure()."""
     fonts = style["font_pt"]
     node_labels = [str(i["record"].get("label", "")) for i in figure.nodes.values()]
-    explicit_lang = str(fig.get("lang", "") or "").strip().lower()
-    if explicit_lang in ("zh", "zh-cn", "zh-hans", "zh-tw", "cn", "chinese"):
-        lang_mode = "zh"
-    elif explicit_lang in ("en", "en-us", "en-gb", "english"):
-        lang_mode = "en"
-    elif explicit_lang in ("bi", "bilingual", "zh-en", "en-zh", "both"):
-        lang_mode = "bi"
-    elif explicit_lang.startswith("zh"):
-        lang_mode = "zh"
-    elif explicit_lang.startswith("en"):
-        lang_mode = "en"
+    if node_labels:
+        lang_zh = 2 * sum(1 for l in node_labels if tf_core.has_cjk(l)) >= len(node_labels)
     else:
-        if node_labels:
-            is_zh = 2 * sum(1 for l in node_labels if tf_core.has_cjk(l)) >= len(node_labels)
-        else:
-            is_zh = tf_core.has_cjk(str(fig.get("title", "")))
-        lang_mode = "zh" if is_zh else "en"
-    lang_zh = (lang_mode == "zh")
-
-    def _leg_label(key, en_text):
-        zh_text = (style.get("legend_zh") or {}).get(key) or en_text
-        if lang_mode == "zh":
-            return zh_text
-        if lang_mode == "bi":
-            return ("%s / %s" % (zh_text, en_text)) if zh_text != en_text else en_text
-        return en_text
-
+        lang_zh = str(fig.get("lang", "")).lower().startswith("zh") or tf_core.has_cjk(str(fig.get("title", "")))
     title = str(fig.get("title", "")).strip()
     title_px = fonts["title"] * PX_PER_PT
     legend_px = fonts["legend"] * PX_PER_PT
@@ -2496,22 +1962,13 @@ def _prepare_chrome(figure, fig, style, ledger=None):
         kind = item["record"].get("kind") if item["record"].get("kind") in style["edges"] else "sequence"
         if kind not in kinds:
             kinds.append(kind)
-    # Scope 'assumed' legend swatch strictly to records drawn inside THIS figure (no cross-figure leak)
-    drawn_recs = (
-        [i["record"] for i in figure.nodes.values()]
-        + [i["record"] for i in figure.groups.values()]
-        + [i["record"] for i in figure.edges]
-        + [i["record"] for i in figure.rel_edges]
-        + [i["record"] for i in figure.notes]
-        + [p for i in figure.nodes.values() for p, _ in i.get("params", ())]
-    )
-    any_assumed = any(r.get("_tier") == "assumed" for r in drawn_recs)
-    legend_items = [(k, _leg_label(k, style["edges"][k]["label"])) for k in kinds] if kinds else []
+    any_assumed = any(r.get("_tier") == "assumed" for r in ledger.records if not r.get("_skip")) if ledger else False
+    legend_zh = style.get("legend_zh") or {}
+    legend_items = [(k, legend_zh.get(k, style["edges"][k]["label"]) if lang_zh else style["edges"][k]["label"]) for k in kinds] if kinds else []
     if figure.rel_edges:
-        rel_en = (style.get("rel") or {}).get("label", "spatial relation")
-        legend_items.append(("rel", _leg_label("rel", rel_en)))
+        legend_items.append(("rel", u"\u7a7a\u95f4\u5173\u7cfb" if lang_zh else "spatial relation"))
     if any_assumed:
-        legend_items.append(("assumed", _leg_label("assumed", style["assumed"]["label"])))
+        legend_items.append(("assumed", legend_zh.get("assumed", style["assumed"]["label"]) if lang_zh else style["assumed"]["label"]))
     leg_max_w = max(figure.width, 320.0)
     legend_rows, legend_row_widths, legend_w, legend_h = _legend_layout(legend_items, legend_px, leg_max_w)
     title_max_w = max(figure.width, legend_w, 360.0)
@@ -2581,7 +2038,7 @@ def fit(figure, fig, style, ledger=None):
 
 def _layout_aesthetic(option, fig, style, ledger=None):
     """Rank candidate (outer, inner) arrangements by hard geometry cleanliness, K3 readability (>= 6 pt),
-    detour <= 6 mm, readable scale, canvas fill density, zero polish flaws, and low edge crossings (P7/D37/D38/D51)."""
+    monotonic reading order, zero edge-label touches, zero frame hugs/along, readable scale, fill, and low crossings."""
     fonts = style["font_pt"]
     scale = fit(option, fig, style, ledger)
     k3_ok = 1 if (min(fonts["param"], fonts["edge"], fonts["legend"]) * scale >= tf_core.MIN_TEXT_PT - 0.02) else 0
@@ -2589,10 +2046,11 @@ def _layout_aesthetic(option, fig, style, ledger=None):
     det_bad = 1 if (detour(option) * scale / PX_PER_MM > 5.8) else 0
     hard_bad = (len(iss.get("overlaps", [])) + len(iss.get("crossings", []))
                 + len(iss.get("title_crossings", [])) + len(iss.get("labels", []))
-                + len(iss.get("label_edges", [])) + len(iss.get("bad_entries", [])) + det_bad)
+                + len(iss.get("bad_entries", [])) + det_bad)
     ro_bad = len(reading_order_breaks(option))
+    le_bad = len(iss.get("label_edges", []))
     soft_bad = len(iss.get("frame_hugs", [])) + len(iss.get("along", []))
-    polish_pen = len(iss.get("short_stubs", [])) * 0.06 + len(iss.get("label_frames", [])) * 0.03
+    polish_pen = len(iss.get("short_stubs", [])) * 0.06
     ec = int(iss.get("edge_crossings", 0))
     # Fill density of top-level blocks (top groups + ungrouped nodes) over bounding canvas area
     top_area = 0.0
@@ -2606,9 +2064,9 @@ def _layout_aesthetic(option, fig, style, ledger=None):
     fill = min(1.0, top_area / canvas)
     ratio = option.width / max(option.height, 1.0)
     aspect_pen = max(0.0, ratio - 1.8) * 0.08 + max(0.0, 0.55 - ratio) * 0.12
-    # Clean hard geometry first, then K3 readable font size (>= 6 pt), then monotonic reading order (ro_bad == 0), then zero frame_hugs/along, then scale + fill + low crossings
     score = scale * 1.25 + fill * 0.35 - min(ec, 24) * 0.025 - aspect_pen - polish_pen
-    return (0 if hard_bad == 0 else -hard_bad, k3_ok, 0 if ro_bad == 0 else -ro_bad, 0 if soft_bad == 0 else -soft_bad, round(score, 4), round(scale, 4))
+    return (0 if hard_bad == 0 else -hard_bad, k3_ok, 0 if ro_bad == 0 else -ro_bad,
+            0 if le_bad == 0 else -le_bad, 0 if soft_bad == 0 else -soft_bad, round(score, 4), round(scale, 4))
 
 
 def best_layout(ledger, fig, style):
@@ -2622,7 +2080,7 @@ def best_layout(ledger, fig, style):
     for o, i in ((flip[outer], inner), (outer, flip[inner]), (flip[outer], flip[inner])):
         if (o, i) not in seen:
             seen.add((o, i))
-            candidates.append((False, layout_figure(ledger, fig, style, o, i, _gc=geom_cache)))
+            candidates.append((False, layout_figure(ledger, fig, style, outer_override=o, inner_override=i, _gc=geom_cache)))
 
     def _rank(pair):
         is_def, opt = pair
@@ -2631,55 +2089,47 @@ def best_layout(ledger, fig, style):
         clean_polish = (not iss.get("short_stubs") and not iss.get("label_edges")
                         and not iss.get("frame_hugs") and int(iss.get("edge_crossings", 0)) == 0)
         # Honor the spec's declared layout directions when they already achieve full scale, zero defects, monotonic reading order, and zero crossings
-        if base[0] == 0 and base[1] == 1 and base[2] == 0 and base[3] == 0 and base[5] >= 0.99 and clean_polish:
+        if base[:5] == (0, 1, 0, 0, 0) and base[6] >= 0.99 and clean_polish:
             bonus = 0.12 if is_def else (0.05 if getattr(opt, "directions", (None, None))[1] == inner else 0.0)
             if bonus:
-                return (base[0], base[1], base[2], base[3], round(base[4] + bonus, 4), base[5])
+                return base[:5] + (round(base[5] + bonus, 4), base[6])
         return base
 
-    ranked_init = sorted((( _rank(c), c) for c in candidates), key=lambda it: it[0], reverse=True)
-    best_score, best_pair = ranked_init[0]
-    best_iss = getattr(best_pair[1], "issues", {}) or {}
-    best_ec = int(best_iss.get("edge_crossings", 0))
-    best_fh = len(best_iss.get("frame_hugs", []))
-    best_ss = len(best_iss.get("short_stubs", []))
-    best_al = len(best_iss.get("along", []))
-    n_nodes, n_edges = len(getattr(best_pair[1], "nodes", {})), len(getattr(best_pair[1], "edges", []))
-    mid_fig = (n_nodes >= 12 or n_edges >= 16)
-    large_fig = (n_nodes > 24 or n_edges > 36)
-    # Try wider/compact wraps if text fell under 6 pt, defects/frame hugs remain, or crossing density is high (D50/D51)
-    if (best_score[1] == 0 or best_score[0] < 0 or best_score[2] < 0 or best_score[3] < 0
-            or best_ec > 8 or best_fh > 0 or (best_ss > 0 and not mid_fig)) and not fig.get("page_fixed"):
+    best_pair = max(candidates, key=_rank)
+    best_score = _rank(best_pair)
+    best_ec = int((getattr(best_pair[1], "issues", {}) or {}).get("edge_crossings", 0))
+    best_fh = len((getattr(best_pair[1], "issues", {}) or {}).get("frame_hugs", []))
+    # Try wider/compact wraps if text fell under 6 pt, any defect/reading-order/label-edge/frame-hug remained, or crossing density is high (D50/D51)
+    if (best_score[:5] != (0, 1, 0, 0, 0) or best_ec > 8 or best_fh > 0) and not fig.get("page_fixed"):
         k3_rescue = (best_score[1] == 0)
-        need_gap = (not mid_fig and (best_ss > 0 or best_al > 0))
         pre_floor, skip_top = 0.0, []
-        base_dirs = (("TB", "LR"), ("LR", "LR"), ("LR", "TB"), ("TB", "TB"))
         if k3_rescue:
             attempts = ((0.50, 1.0), (1.35, 1.0), (1.65, 1.0), (1.0, 0.78), (0.72, 0.78), (0.50, 0.78), (1.35, 0.78), (0.65, 0.68), (0.85, 0.68), (0.46, 0.62))
-            dirs = base_dirs
+            dirs = (("TB", "LR"), ("LR", "LR"), ("LR", "TB"), ("TB", "TB"))
             if best_score[0] == 0 and best_score[2] == 0:
                 fpt = style["font_pt"]
                 pre_floor = max(0.0, max(fpt["min"] / float(fpt["label"]), (tf_core.MIN_TEXT_PT - 0.02) / float(min(fpt["param"], fpt["edge"], fpt["legend"]))) - 0.03)
         else:
-            attempts = ((1.0, 1.14), (1.15, 1.0), (1.28, 1.0)) if need_gap else (((1.15, 1.0),) if large_fig else ((1.15, 1.0), (1.28, 1.0)))
-            ordered = list(dict.fromkeys([tuple(getattr(o, "directions", ("TB", "LR"))) for _, (_, o) in ranked_init if tuple(getattr(o, "directions", ())) in base_dirs] + list(base_dirs)))
-            dirs = tuple(ordered[:2] if (mid_fig and best_score[0] == 0 and best_score[2] == 0) else ordered)
+            attempts = ((1.15, 1.0), (1.28, 1.0))
+            dirs = (("TB", "LR"), ("LR", "LR"), ("LR", "TB"))
         done = False
         for wmult, gscale in attempts:
             for o, i in dirs:
-                opt = layout_figure(ledger, fig, style, o, i, wmult, gscale, geom_cache, pre_floor, skip_top)
+                opt = layout_figure(ledger, fig, style, outer_override=o, inner_override=i, wrap_mult=wmult, gap_scale=gscale, _gc=geom_cache, _mps=pre_floor, _sb=skip_top)
                 if opt is None:
                     continue
-                c_score = _rank((False, opt))
+                cand = (False, opt)
+                c_score = _rank(cand)
                 if c_score > best_score:
-                    best_pair, best_score = (False, opt), c_score
+                    best_pair, best_score = cand, c_score
                 b_iss = getattr(best_pair[1], "issues", {}) or {}
-                if best_score[:4] == (0, 1, 0, 0) and not b_iss.get("frame_hugs") and (mid_fig or not b_iss.get("short_stubs")) and (k3_rescue or int(b_iss.get("edge_crossings", 0)) <= 6):
-                    done = True
-                    break
+                if best_score[:5] == (0, 1, 0, 0, 0) and not b_iss.get("frame_hugs"):
+                    if k3_rescue or int(b_iss.get("edge_crossings", 0)) <= 6:
+                        done = True
+                        break
             if done:
                 break
-        if k3_rescue and best_score[1] == 0 and skip_top and skip_top[0][0] > best_score[5] + 0.02:
+        if k3_rescue and best_score[1] == 0 and skip_top and skip_top[0][0] > best_score[6] + 0.02:
             opt = layout_figure(ledger, fig, style, *skip_top[0][1:], _gc=geom_cache)
             cs = _rank((False, opt))
             if cs > best_score:
@@ -2716,86 +2166,31 @@ def layout_figure(ledger, fig, style, outer_override=None, inner_override=None, 
         unit = (" " + str(param["u"])) if param.get("u") not in (None, "") else ""
         params.setdefault(param["of"], []).append((param, "%s = %s%s" % (param.get("k"), param.get("v"), unit)))
 
-    fig_kind_low = str(fig.get("kind", "")).strip().lower()
-    auto_icon_fig = fig_kind_low in ("apparatus", "mechanism")
-    param_max_w = MAX_LABEL_W * 1.45
     sizes = {}
     for node in nodes:
-        is_dec = _is_decision(node)
         label = str(node.get("label", node["id"]))
         if node.get("tag"):
             label = "%s  %s" % (label, node["tag"])
         if node.get("count") not in (None, "", 1, "1") and not node.get("_invalid_count"):
             label = u"%s \u00d7%s" % (label, node["count"])
-        lbl_wrap_w = min(MAX_LABEL_W, 118.0) if is_dec else MAX_LABEL_W
-        lines = wrap(label, label_px, lbl_wrap_w, max_lines=None, bold=True)
+        lines = wrap(label, label_px, MAX_LABEL_W, max_lines=None, bold=True)
         plines = [(p, text) for p, text in params.get(node["id"], [])]
-        p_wrapped = []
-        for p, text in plines:
-            if text_width(text, param_px) > param_max_w:
-                subs = wrap(text, param_px, param_max_w, max_lines=None)
-                for si, sub in enumerate(subs):
-                    p_wrapped.append((p, sub, si == 0, text))
-            else:
-                p_wrapped.append((p, text, True, text))
-        # Optional cross-reference chips (uses: ["N01", ...]) — rendered at param_px (>= 6.0 pt K3-safe)
-        uses_tokens = [str(u).strip() for u in tf_core.as_list(node.get("uses")) if str(u).strip()]
-        head_text = lines[0] if lines else (p_wrapped[0][1] if p_wrapped else "")
+        head_text = lines[0] if lines else (plines[0][1] if plines else "")
         _, has_head_sup = has_sub_sup(head_text)
-        tail_text = p_wrapped[-1][1] if p_wrapped else (lines[-1] if lines else "")
+        tail_text = plines[-1][1] if plines else (lines[-1] if lines else "")
         has_tail_sub, _ = has_sub_sup(tail_text)
-        text_max_w = max([text_width(l, label_px, bold=True) for l in lines]
-                         + [text_width(sub, param_px) for _, sub, _, _ in p_wrapped] or [0.0])
-        uses_rows = []
-        uses_h = 0.0
-        uses_max_w = 0.0
-        if uses_tokens and not is_dec:
-            chip_row_lim = max(text_max_w, 116.0)
-            chip_h = param_px * 1.24 + 2.5
-            chip_gap = 4.0
-            cur_row, cur_w = [], 0.0
-            for tok in uses_tokens:
-                cw = text_width(tok, param_px) + 8.0
-                add_w = cw if not cur_row else (chip_gap + cw)
-                if cur_row and cur_w + add_w > chip_row_lim:
-                    uses_rows.append((cur_row, cur_w))
-                    uses_max_w = max(uses_max_w, cur_w)
-                    cur_row, cur_w = [(tok, cw)], cw
-                else:
-                    cur_row.append((tok, cw))
-                    cur_w += add_w
-            if cur_row:
-                uses_rows.append((cur_row, cur_w))
-                uses_max_w = max(uses_max_w, cur_w)
-            uses_h = 4.5 + len(uses_rows) * chip_h + max(0, len(uses_rows) - 1) * 3.0
-        content_txt_w = max(text_max_w, uses_max_w)
-        text_block_h = (len(lines) * label_px * 1.28 + len(p_wrapped) * param_px * 1.32
-                        + (5.0 if p_wrapped else 0.0) + uses_h)
-        width = content_txt_w + 2 * PAD_X
-        height = (text_block_h + 2 * PAD_Y
-                  + (3.5 if has_tail_sub else 0.0) + (2.5 if has_head_sup else 0.0))
+        width = max([text_width(l, label_px, bold=True) for l in lines] + [text_width(t, param_px) for p, t in plines]) + 2 * PAD_X
+        height = (len(lines) * label_px * 1.28 + len(plines) * param_px * 1.32 + 2 * PAD_Y
+                  + (5 if plines else 0) + (3.5 if has_tail_sub else 0.0) + (2.5 if has_head_sup else 0.0))
         width, height = max(width, 64.0), max(height, 32.0)
-        if is_dec:
-            # Guarantee inscribed text box (w0, h0) strictly fits inside diamond (w0/W + h0/H <= 0.92)
-            w0 = max(text_max_w + 10.0, 38.0)
-            h0 = max(text_block_h + 6.0 + (3.5 if has_tail_sub else 0.0) + (2.5 if has_head_sup else 0.0), 18.0)
-            dw = max(w0 * 1.65, w0 + h0 * 0.95)
-            dh = max(h0 * 1.65, h0 + w0 * 0.55)
-            inscr = w0 / max(dw, 1.0) + h0 / max(dh, 1.0)
-            if inscr > 0.90:
-                boost = inscr / 0.90
-                dw *= boost
-                dh *= boost
-            width, height = max(dw, 84.0), max(dh, 48.0)
-        icon = icon_for(node, auto_icon_fig and not in_route_panel(node, groups))
+        if str(node.get("sym", "")).lower() == "decision":
+            width, height = width * 1.35, height * 1.5
+        icon = icon_for(node, str(fig.get("kind", "")).lower() == "apparatus" and not in_route_panel(node, groups))
         if icon:
-            width, height = width + ICON_W, max(height, 38.0)
+            width, height = width + ICON_W, max(height, 36.0)
         sizes[node["id"]] = (width, height)
-        figure.nodes[node["id"]] = {
-            "record": node, "lines": lines, "params": plines, "param_wrapped": p_wrapped,
-            "icon": icon, "uses_rows": uses_rows, "uses_h": uses_h,
-            "has_tail_sub": has_tail_sub, "has_head_sup": has_head_sup,
-        }
+        figure.nodes[node["id"]] = {"record": node, "lines": lines, "params": plines, "icon": icon,
+                                    "has_tail_sub": has_tail_sub, "has_head_sup": has_head_sup}
 
     def top_group(node):
         gid = node.get("group")
@@ -2816,9 +2211,7 @@ def layout_figure(ledger, fig, style, outer_override=None, inner_override=None, 
         if key not in block_of.values():
             blocks.append(key)
         block_of[node["id"]] = key
-    group_order = dict((gid, idx) for idx, gid in enumerate(groups))
     panels = [key for key in blocks if key.startswith("g:") and is_panel(groups[key[2:]])]
-    panels.sort(key=lambda k: group_order.get(k[2:], 999999))
     figure.letters = dict((key[2:], "abcdefghijklmnopqrstuvwxyz"[i % 26]) for i, key in enumerate(panels))
     outer_dir, inner_dir = figure_direction(fig)
     if outer_override:
@@ -2831,19 +2224,14 @@ def layout_figure(ledger, fig, style, outer_override=None, inner_override=None, 
     base_w_mm = page_width_mm(fig, style)
     if wrap_mult > 1.0 and not fig.get("page_fixed") and isinstance(fig.get("page", "double"), str) and str(fig.get("page", "double")).lower() in style["pages"]:
         base_w_mm = max(base_w_mm, float(style["pages"]["slide"]))
-    layout_specs = _load_layout_specs()
-    fig_layout_key = str(fig.get("layout", "") or "").strip().lower()
-    fig_spec = layout_specs.get(fig_layout_key, {})
-    wrap_bias = float(fig_spec.get("wrap_bias", 1.0)) if (wrap_mult == 1.0 and fig_spec) else 1.0
-    avail_w = (base_w_mm * PX_PER_MM - 2 * margin) * wrap_mult * wrap_bias
+    avail_w = (base_w_mm * PX_PER_MM - 2 * margin) * wrap_mult
     h_mm_lim = page_height_mm(fig) or (tf_core.MAX_PAGE_HEIGHT_MM if wrap_mult > 1.0 else style["max_height_mm"])
     avail_h = h_mm_lim * PX_PER_MM - 2 * margin - 40.0
     label_w = {}
     for edge in edges:
-        disp = _edge_display_label(edge)
-        if disp:
+        if edge.get("label"):
             key = (edge["a"], edge["b"])
-            label_w[key] = max(label_w.get(key, 0.0), text_width(disp, edge_px))
+            label_w[key] = max(label_w.get(key, 0.0), text_width(str(edge["label"]), edge_px))
     step = {}
     for node in nodes:
         try:
@@ -2892,77 +2280,15 @@ def layout_figure(ledger, fig, style, outer_override=None, inner_override=None, 
     g_pad = GROUP_PAD * gap_scale
     c_pad = CHILD_PAD * gap_scale
 
-    def _layout_rail(pool):
-        """Pack step cards into 1 compact horizontal ribbon (or 2+ balanced rows when > max_per_row)
-        with equal-height cards, crisp 22 px gaps (widened if a direct edge carries a label), and
-        centered stealth chevrons."""
-        rail_spec = layout_specs.get("rail", {})
-        max_per_row = max(2, int(rail_spec.get("max_per_row", 6)))
-        base_gap = float(rail_spec.get("gap_px", 22.0)) * gap_scale
-        row_gap_r = 32.0 * gap_scale
-        ordered = sorted(pool, key=lambda m: (step.get(m, float("inf")), pool.index(m)))
-        if not ordered:
-            return {}, (0.0, 0.0)
-        eq_h = max(sizes[m][1] for m in ordered)
-        for m in ordered:
-            sizes[m] = (sizes[m][0], eq_h)
-        n_items = len(ordered)
-        if n_items <= max_per_row:
-            r_rows = [ordered]
-        elif n_items <= max_per_row * 2:
-            mid = (n_items + 1) // 2
-            r_rows = [ordered[:mid], ordered[mid:]]
-        else:
-            n_r = int(math.ceil(n_items / float(max_per_row)))
-            base_sz, rem = divmod(n_items, n_r)
-            r_rows, idx_c = [], 0
-            for ri in range(n_r):
-                take = base_sz + (1 if ri < rem else 0)
-                r_rows.append(ordered[idx_c:idx_c + take])
-                idx_c += take
-
-        def _rail_gap(u, v):
-            lw = max(label_w.get((u, v), 0.0), label_w.get((v, u), 0.0))
-            return max(base_gap, lw + 28.0) if lw > 0.0 else base_gap
-
-        row_widths = []
-        for row in r_rows:
-            rw = sum(sizes[m][0] for m in row) + sum(_rail_gap(row[i], row[i + 1]) for i in range(len(row) - 1))
-            row_widths.append(rw)
-        max_rw = max(row_widths) if row_widths else 0.0
-        pos_r = {}
-        y_cur = 0.0
-        for row, rw in zip(r_rows, row_widths):
-            x_cur = (max_rw - rw) / 2.0
-            for i, m in enumerate(row):
-                pos_r[m] = (x_cur, y_cur)
-                if i + 1 < len(row):
-                    nxt = row[i + 1]
-                    figure.rail_chevrons.append((m, nxt))
-                    x_cur += sizes[m][0] + _rail_gap(m, nxt)
-            y_cur += eq_h + row_gap_r
-        tot_h = max(0.0, y_cur - row_gap_r)
-        return pos_r, (max_rw, tot_h)
-
-    def compose(gid, members, links, limit, depth=0, inherited_dir=None, panel_avail_w=None):
+    def compose(gid, members, links, limit, depth=0):
         """Layout inside a group (supports recursive nesting up to depth 4 for 3-level panel->zone->subgroup
-        hierarchies, direction inheritance across nested subgroups, and compact 'rail' step ribbons).
+        hierarchies while keeping 1- and 2-level layouts identical).
         Returns (positions of the members, size, frames of nested descendant groups), relative to content."""
         hint = dict((m, step[m]) for m in members if m in step)
         member_set = set(members)
         ext_members = set(m for e in edges for m in (e["a"], e["b"]) if m in member_set and (e["a"] not in member_set or e["b"] not in member_set))
-        g_rec = groups[gid]
-        g_layout_low = str(g_rec.get("layout", "") or "").strip().lower()
-        p_aw = avail_w if panel_avail_w is None else panel_avail_w
-        # Panels (or subgroups with an explicit layout) set their own directions; nested subgroups inherit parent's inner direction
-        if g_layout_low and ("g:" + gid in panels or depth >= 1):
-            own_outer, own_inner = figure_direction(g_rec)
-        elif inherited_dir is not None:
-            own_outer, own_inner = inherited_dir, inherited_dir
-        else:
-            own_outer, own_inner = inner_dir, inner_dir
-        if "g:" + gid in panels:
-            figure.panel_dirs[gid] = (own_outer, own_inner)
+        # a panel with its own layout arranges its groups and their boxes by it (an apparatus train beside a route in bands)
+        own_outer, own_inner = figure_direction(groups[gid]) if "g:" + gid in panels and groups[gid].get("layout") else (inner_dir, inner_dir)
 
         def child_of(member, root_gid=gid):
             current, previous, seen = node_by_id[member].get("group"), None, set()
@@ -2977,9 +2303,6 @@ def layout_figure(ledger, fig, style, outer_override=None, inner_override=None, 
             if item_of[m] != m and item_of[m] not in children:
                 children.append(item_of[m])
         if not children:
-            if g_layout_low == "rail":
-                positions, size = _layout_rail(members)
-                return positions, size, {}
             positions, size, _ = layered(members, links, sizes, own_inner, gap_layer=g_layer, gap_item=g_item,
                                          wrap=max(limit, 160.0), label_w=label_w, hint=hint,
                                          attach=rel_attachments(members), spread_loose="g:" + gid not in attach,
@@ -3007,28 +2330,18 @@ def layout_figure(ledger, fig, style, outer_override=None, inner_override=None, 
             parallel = not child_links or len(feeding) * 2 > len(child_members)
             inputs = not incoming and parallel and len(targets) == 1 and not any(m in step for m in child_members)
             has_grand = depth < 4 and any(child_of(m, child) is not None for m in child_members)
-            child_layout_low = str(groups[child].get("layout", "") or "").strip().lower()
             if has_grand:
-                pos, size, grand_frames = compose(
-                    child, child_members, child_links, max(limit - 2 * c_pad, 160.0),
-                    depth=depth + 1, inherited_dir=own_inner, panel_avail_w=max(p_aw - 2 * c_pad, 180.0))
-            elif child_layout_low == "rail":
-                pos, size = _layout_rail(child_members)
-                grand_frames = {}
+                pos, size, grand_frames = compose(child, child_members, child_links, max(limit - 2 * c_pad, 160.0), depth=depth + 1)
             else:
                 direction = ("TB" if own_inner == "LR" else "LR") if inputs else own_inner      # inputs form a row
-                if child_layout_low in layout_specs:
-                    direction = figure_direction(groups[child])[1]
-                c_lim = (p_aw if direction == "LR" else avail_h) - 2 * g_pad - 2 * c_pad
                 pos, size, _ = layered(child_members, child_links, sizes, direction, gap_layer=g_layer, gap_item=g_item,
-                                       wrap=max(min(limit, c_lim) if direction == own_inner else c_lim, 160.0),
+                                       wrap=max(limit - 2 * g_pad, 160.0),
                                        label_w=label_w, hint=dict((m, step[m]) for m in child_members if m in step),
                                        attach=rel_attachments(child_members), spread_loose=True, ext_linked=ext_child,
                                        row_gap=r_gap, gap_scale=gap_scale)
                 grand_frames = {}
             title = str(groups[child].get("label", ""))
-            is_ins_c = str(groups[child].get("kind", "")).strip().lower() == "inset"
-            badge_w = text_width(title, fonts["group"] * PX_PER_PT, bold=True) + 20.0 + (14.0 if is_ins_c else 0.0)
+            badge_w = text_width(title, fonts["group"] * PX_PER_PT, bold=True) + 20.0
             width = max(size[0] + 2 * c_pad, badge_w + 2 * c_pad)
             shift = (width - size[0]) / 2.0
             child_inner[child] = dict((m, (pos[m][0] + shift, pos[m][1] + c_pad + GROUP_BAND)) for m in child_members)
@@ -3048,7 +2361,7 @@ def layout_figure(ledger, fig, style, outer_override=None, inner_override=None, 
             if a in item_of and b in item_of:
                 pair = (item_of[a], item_of[b])
                 item_label_w[pair] = max(item_label_w.get(pair, 0.0), width)
-        outer_limit = (p_aw if own_outer == "LR" else avail_h) - 2 * g_pad
+        outer_limit = limit if own_outer == inner_dir else (avail_w if own_outer == "LR" else avail_h) - 2 * g_pad
         pos, size, _ = layered(items, item_links, item_sizes, own_outer, gap_layer=g_layer, gap_item=g_item,
                                wrap=max(outer_limit, 160.0), label_w=item_label_w,
                                hint=item_hint, attach=nested_attach, row_gap=r_gap, gap_scale=gap_scale)
@@ -3068,32 +2381,17 @@ def layout_figure(ledger, fig, style, outer_override=None, inner_override=None, 
     inner = {}
     subframes = {}
     block_sizes = {}
-    shared_panel_w = avail_w
-    if outer_dir == "LR" and len(panels) >= 2:
-        cols_p = min(len(panels), 2)
-        shared_panel_w = max(220.0, (avail_w - (GAP_LAYER + 8.0) * gap_scale * (cols_p - 1)) / float(cols_p))
     for key in sorted(blocks, key=lambda k: (k not in attach, blocks.index(k))):
         members = [n["id"] for n in nodes if block_of[n["id"]] == key]
         links = [(e["a"], e["b"]) for e in edges if block_of[e["a"]] == key and block_of[e["b"]] == key]
-        if key in panels:
-            p_rec = groups[key[2:]]
-            _, p_inner_dir = figure_direction(p_rec) if p_rec.get("layout") else (inner_dir, inner_dir)
-            p_aw = shared_panel_w
-            limit = (p_aw if p_inner_dir == "LR" else avail_h) - 2 * g_pad
-        else:
-            p_aw = avail_w
-            limit = (avail_w if inner_dir == "LR" else avail_h) - 2 * g_pad
+        limit = (avail_w if inner_dir == "LR" else avail_h) - 2 * g_pad
         beside = [block_sizes[a] for a, t in attach.items() if t == key and a in block_sizes]
         if beside and (outer_dir == "TB") == (inner_dir == "LR"):
             limit -= max(s[0 if inner_dir == "LR" else 1] for s in beside) + g_item + 10
         if key.startswith("g:"):
-            positions, size, frames = compose(key[2:], members, links, limit, panel_avail_w=p_aw)
-            g_top = groups[key[2:]]
-            title = group_title(figure, g_top)
-            is_ins_top = str(g_top.get("kind", "")).strip().lower() == "inset"
-            badge_w = (text_width(title, fonts["group"] * PX_PER_PT, bold=True)
-                       + (24.0 if is_panel(g_top) else 20.0)
-                       + (14.0 if is_ins_top else 0.0))
+            positions, size, frames = compose(key[2:], members, links, limit)
+            title = group_title(figure, groups[key[2:]])
+            badge_w = text_width(title, fonts["group"] * PX_PER_PT, bold=True) + (24.0 if is_panel(groups[key[2:]]) else 20.0)
             min_width = badge_w + 2 * g_pad
             width = max(size[0] + 2 * g_pad, min_width)
             shift_x = (width - size[0]) / 2.0
@@ -3107,46 +2405,22 @@ def layout_figure(ledger, fig, style, outer_override=None, inner_override=None, 
                                          row_gap=r_gap, gap_scale=gap_scale)
             inner[key] = positions
             block_sizes[key] = size
-    # Direct ungrouped figure-level rail ribbon (fig.layout == "rail" with flat top-level nodes)
-    if fig_layout_key == "rail" and blocks and all(k.startswith("n:") for k in blocks):
-        flat_ids = [k[2:] for k in blocks]
-        rail_pos, total = _layout_rail(flat_ids)
-        boxes = {}
-        for nid in flat_ids:
-            bx, by = rail_pos[nid]
-            boxes[nid] = (bx, by, sizes[nid][0], sizes[nid][1])
-            figure.nodes[nid]["box"] = boxes[nid]
-        figure.attached = {}
-        figure.width, figure.height = total
-        route_edges(figure, edges, boxes, block_of, outer_dir, inner_dir, style, rels=rels)
-        for note in ledger.members(fig["id"], "note"):
-            if note.get("_skip") or not note.get("text"):
-                continue
-            target = boxes.get(note.get("at"))
-            figure.notes.append({"record": note, "target": target})
-        return figure
-    panel_rank = dict((pk, idx) for idx, pk in enumerate(panels))
     block_links = []
     block_label_w = {}
     for edge in edges:
         a, b = block_of[edge["a"]], block_of[edge["b"]]
         if a != b:
-            # Always preserve declared (PA, PB, ...) panel order even when a cross-panel edge points PB -> PA
-            if a in panel_rank and b in panel_rank and panel_rank[a] > panel_rank[b]:
-                continue
             block_links.append((a, b))
             width = label_w.get((edge["a"], edge["b"]), 0.0)
             block_label_w[(a, b)] = max(block_label_w.get((a, b), 0.0), width)
     block_step = {}
     for key in blocks:
-        if len(panels) >= 2 and key in panel_rank:
-            continue
         numbers = [step[n["id"]] for n in nodes if block_of[n["id"]] == key and n["id"] in step]
         if numbers:
             block_step[key] = min(numbers)
-    # Panels (a), (b), ... strictly follow their declared order
+    # panels (a), (b), ... follow each other in the order they are declared
     for first, second in zip(panels, panels[1:]):
-        if (first, second) not in block_links:
+        if (first, second) not in block_links and (second, first) not in block_links:
             block_links.append((first, second))
     for key, target in list(attach.items()):
         # the inputs stand on the side of the target group that is nearer to the steps they feed;
@@ -3233,7 +2507,11 @@ def layout_figure(ledger, fig, style, outer_override=None, inner_override=None, 
         for child, (x, y, w, h) in subframes.get(key, {}).items():
             figure.groups[child] = {"record": groups[child], "box": (bx + x, by + y, w, h)}
     figure.width, figure.height = total
-    figure.notes.extend({"record": n, "target": boxes.get(n.get("at"))} for n in ledger.members(fig["id"], "note") if not n.get("_skip") and n.get("text"))
+    for note in ledger.members(fig["id"], "note"):
+        if note.get("_skip") or not note.get("text"):
+            continue
+        target = boxes.get(note.get("at"))
+        figure.notes.append({"record": note, "target": target})
     gsig = None if _gc is None else (outer_dir, inner_dir, round(total[0], 1), round(total[1], 1),
                                      tuple((k, round(b[0], 1), round(b[1], 1)) for k, b in sorted(boxes.items())),
                                      tuple((k, tuple(round(c, 1) for c in g["box"])) for k, g in sorted(figure.groups.items())))
@@ -3251,25 +2529,6 @@ def layout_figure(ledger, fig, style, outer_override=None, inner_override=None, 
     return figure
 
 
-def _resolve_port_side(record, port_name):
-    """Resolve an explicit a_port/b_port name to a concrete box side ('left'|'right'|'top'|'bottom') or None."""
-    pname = str(port_name or "").strip().lower()
-    if not pname:
-        return None
-    pkey = tf_core.port_key(pname)
-    sym = icon_for(record, True)
-    side = tf_core.port_side(sym, pname)[1]
-    if side in OUTWARD:
-        return side
-    if sym in _EXTRA_SYMBOL_PORTS and pkey in _EXTRA_SYMBOL_PORTS[sym]:
-        es = _EXTRA_SYMBOL_PORTS[sym][pkey]
-        if es in OUTWARD:
-            return es
-    if pkey in OUTWARD:
-        return pkey
-    return None
-
-
 def route_edges(figure, edges, boxes, block_of, outer_dir, inner_dir, style, rels=None):
     edge_px = style["font_pt"]["edge"] * PX_PER_PT
     titles = title_boxes(figure, style)
@@ -3280,33 +2539,6 @@ def route_edges(figure, edges, boxes, block_of, outer_dir, inner_dir, style, rel
     _append_hv(frame_segs, frames_h, frames_v)
     frames_pack = (frames_h, frames_v)
     group_boxes = [g["box"] for g in figure.groups.values()]
-    panel_dirs = getattr(figure, "panel_dirs", {}) or {}
-    decision_ids = set(nid for nid, it in figure.nodes.items() if _is_decision(it.get("record")))
-    rail_pairs = set(getattr(figure, "rail_chevrons", ()) or ())
-    figure.rail_inline_edges = set()
-
-    def _node_pt(nid, side, offset=0.0):
-        box = boxes[nid]
-        if nid in decision_ids:
-            return _diamond_side_point(box, side, offset)
-        return side_point(box, side, offset)
-
-    # Precompute ancestor group sets and non-panel interior rects for O(1) unrelated-group crossing penalty
-    group_rects = []
-    for gid, gitem in figure.groups.items():
-        if not is_panel(gitem["record"]):
-            gx, gy, gw, gh = gitem["box"]
-            if gw > 4.0 and gh > 4.0:
-                group_rects.append((gid, gx + 1.5, gx + gw - 1.5, gy + 1.5, gy + gh - 1.5))
-    node_anc = {}
-    for nid, nitem in figure.nodes.items():
-        anc, cur, seen_a = set(), (nitem.get("record") or {}).get("group"), set()
-        while cur in figure.groups and cur not in seen_a:
-            seen_a.add(cur)
-            anc.add(cur)
-            cur = figure.groups[cur]["record"].get("parent")
-        node_anc[nid] = frozenset(anc)
-
     # Pre-detect attached input groups targeting one node where the target sits in another row or its facing side is blocked (D40)
     attached_set = set(getattr(figure, "attached", {}) or {})
     input_group_corner = {}
@@ -3339,27 +2571,16 @@ def route_edges(figure, edges, boxes, block_of, outer_dir, inner_dir, style, rel
     plans = []
     for edge in edges:
         a, b = boxes[edge["a"]], boxes[edge["b"]]
-        blk_a, blk_b = block_of[edge["a"]], block_of[edge["b"]]
-        if blk_a == blk_b:
-            pgid = blk_a[2:] if blk_a.startswith("g:") else None
-            if pgid and pgid in panel_dirs:
-                p_outer, p_inner = panel_dirs[pgid]
-                ga = (figure.nodes.get(edge["a"]) or {}).get("record", {}).get("group")
-                gb = (figure.nodes.get(edge["b"]) or {}).get("record", {}).get("group")
-                flow = p_inner if ga == gb else p_outer
-            else:
-                flow = inner_dir
-        else:
-            flow = outer_dir
+        flow = inner_dir if block_of[edge["a"]] == block_of[edge["b"]] else outer_dir
         right = b[0] >= a[0] + a[2] + 8
         below = b[1] >= a[1] + a[3] + 8
         left = b[0] + b[2] <= a[0] - 8
         above = b[1] + b[3] <= a[1] - 8
-        named = (str(edge.get("a_port", "") or "").strip().lower(), str(edge.get("b_port", "") or "").strip().lower())
+        named = (str(edge.get("a_port", "")).lower(), str(edge.get("b_port", "")).lower())
         far_down = b[1] >= a[1] + a[3] + 30
         far_up = b[1] + b[3] <= a[1] - 30
-        from_inputs = blk_a in attached_set
-        ig_key = (blk_a, edge["b"])
+        from_inputs = block_of[edge["a"]] in attached_set
+        ig_key = (block_of[edge["a"]], edge["b"])
         if ig_key in input_group_corner:
             sides, mode = input_group_corner[ig_key], "corner"
         elif from_inputs and (left or right):
@@ -3385,16 +2606,15 @@ def route_edges(figure, edges, boxes, block_of, outer_dir, inner_dir, style, rel
         forced = []
         for i, nid in ((0, edge["a"]), (1, edge["b"])):
             record = figure.nodes[nid]["record"] if nid in figure.nodes else {}
-            side = _resolve_port_side(record, named[i]) if named[i] else None
+            side = tf_core.port_side(icon_for(record, True), named[i])[1] if named[i] else None
             forced.append(side if side in OUTWARD else None)
-        locked = (bool(forced[0]), bool(forced[1]))
         if any(forced):
-            # Lock any end whose explicit a_port/b_port resolves to a concrete side; unlocked end faces the partner
+            # the end without a named port faces the other part
             chosen = tuple(forced[i] or facing(boxes[end_id], boxes[other_id])
                            for i, end_id, other_id in ((0, edge["a"], edge["b"]), (1, edge["b"], edge["a"])))
             if chosen != sides:
                 sides, mode = chosen, "port"
-        plans.append({"edge": edge, "sides": sides, "mode": mode, "locked": locked, "forced": tuple(forced), "named": named})
+        plans.append({"edge": edge, "sides": sides, "mode": mode})
     # spread ports along each side in concentric planar radial order so fan-ins/fan-outs never X-cross (D40)
     slots = {}
     for plan in plans:
@@ -3420,12 +2640,7 @@ def route_edges(figure, edges, boxes, block_of, outer_dir, inner_dir, style, rel
 
         items.sort(key=_port_key)
         length = box[2] if horizontal else box[3]
-        if node in decision_ids:
-            # Single edge hits exact vertex (offset 0); multiple edges stay tightly on slanted faces near the vertex
-            max_span = length * 0.42
-            step = min(14.0, max_span / max(len(items), 1.0))
-        else:
-            step = min(16.0, length / (len(items) + 1.0))
+        step = min(16.0, length / (len(items) + 1.0))
         for number, (plan, end, other) in enumerate(items):
             plan.setdefault("offsets", {})[end] = (number - (len(items) - 1) / 2.0) * step
     # Track planned port coordinates per (node, side) for collision-free straight-line port snapping (D40)
@@ -3433,7 +2648,7 @@ def route_edges(figure, edges, boxes, block_of, outer_dir, inner_dir, style, rel
     for plan in plans:
         for end, nid in ((0, plan["edge"]["a"]), (1, plan["edge"]["b"])):
             side = plan["sides"][end]
-            pt = _node_pt(nid, side, plan["offsets"][end])
+            pt = side_point(boxes[nid], side, plan["offsets"][end])
             used_ports.setdefault((nid, side), []).append(pt[0] if side in ("top", "bottom") else pt[1])
     # Route steeper vertical fan-out branches first so concentric horizontal turn lanes never X-cross (D50)
     def _plan_route_order(p):
@@ -3465,9 +2680,6 @@ def route_edges(figure, edges, boxes, block_of, outer_dir, inner_dir, style, rel
 
     def _try_snap_straight(a_id, sa, b_id, sb, start, end, a, b, skip):
         """Snap opposite-side ports onto a single clean straight line when their boxes overlap and no obstacle interferes (D40)."""
-        # Keep single edges on decision diamond nodes anchored strictly at their exact vertices
-        a_diam_pin = a_id in decision_ids and len(slots.get((a_id, sa), [])) <= 1
-        b_diam_pin = b_id in decision_ids and len(slots.get((b_id, sb), [])) <= 1
         if (sa, sb) in (("right", "left"), ("left", "right")):
             lo = max(a[1] + 7.0, b[1] + 7.0)
             hi = min(a[1] + a[3] - 7.0, b[1] + b[3] - 7.0)
@@ -3477,8 +2689,8 @@ def route_edges(figure, edges, boxes, block_of, outer_dir, inner_dir, style, rel
             pb_all = used_ports.get((b_id, sb), [])
             pa_other = [v for v in pa_all if abs(v - start[1]) > 0.25]
             pb_other = [v for v in pb_all if abs(v - end[1]) > 0.25]
-            lim_a = 0.2 if a_diam_pin else (999.0 if not pa_other else 16.0)
-            lim_b = 0.2 if b_diam_pin else (999.0 if not pb_other else 16.0)
+            lim_a = 999.0 if not pa_other else 16.0
+            lim_b = 999.0 if not pb_other else 16.0
             raw = [(start[1] + end[1]) / 2.0, start[1], end[1], (lo + hi) / 2.0,
                    lo + (hi - lo) * 0.35, lo + (hi - lo) * 0.65]
             seen_c = []
@@ -3491,9 +2703,7 @@ def route_edges(figure, edges, boxes, block_of, outer_dir, inner_dir, style, rel
                     continue
                 if any(abs(yc - o) < 9.5 for o in pa_other) or any(abs(yc - o) < 9.5 for o in pb_other):
                     continue
-                p_start = _diamond_side_point(a, sa, yc - (a[1] + a[3] / 2.0)) if a_id in decision_ids else (start[0], yc)
-                p_end = _diamond_side_point(b, sb, yc - (b[1] + b[3] / 2.0)) if b_id in decision_ids else (end[0], yc)
-                cand = [p_start, p_end]
+                cand = [(start[0], yc), (end[0], yc)]
                 if not path_hits(cand, padded_obs, skip, drawn_pack, frames_pack) and path_crossings(cand, drawn_pack) == 0:
                     used_ports[(a_id, sa)] = pa_other + [yc]
                     used_ports[(b_id, sb)] = pb_other + [yc]
@@ -3507,8 +2717,8 @@ def route_edges(figure, edges, boxes, block_of, outer_dir, inner_dir, style, rel
             pb_all = used_ports.get((b_id, sb), [])
             pa_other = [v for v in pa_all if abs(v - start[0]) > 0.25]
             pb_other = [v for v in pb_all if abs(v - end[0]) > 0.25]
-            lim_a = 0.2 if a_diam_pin else (999.0 if not pa_other else 18.0)
-            lim_b = 0.2 if b_diam_pin else (999.0 if not pb_other else 18.0)
+            lim_a = 999.0 if not pa_other else 18.0
+            lim_b = 999.0 if not pb_other else 18.0
             raw = [(start[0] + end[0]) / 2.0, start[0], end[0], (lo + hi) / 2.0,
                    lo + (hi - lo) * 0.35, lo + (hi - lo) * 0.65, lo + (hi - lo) * 0.2, lo + (hi - lo) * 0.8]
             seen_c = []
@@ -3521,100 +2731,31 @@ def route_edges(figure, edges, boxes, block_of, outer_dir, inner_dir, style, rel
                     continue
                 if any(abs(xc - o) < 10.0 for o in pa_other) or any(abs(xc - o) < 10.0 for o in pb_other):
                     continue
-                p_start = _diamond_side_point(a, sa, xc - (a[0] + a[2] / 2.0)) if a_id in decision_ids else (xc, start[1])
-                p_end = _diamond_side_point(b, sb, xc - (b[0] + b[2] / 2.0)) if b_id in decision_ids else (xc, end[1])
-                cand = [p_start, p_end]
+                cand = [(xc, start[1]), (xc, end[1])]
                 if not path_hits(cand, padded_obs, skip, drawn_pack, frames_pack) and path_crossings(cand, drawn_pack) == 0:
                     used_ports[(a_id, sa)] = pa_other + [xc]
                     used_ports[(b_id, sb)] = pb_other + [xc]
                     return cand
         return None
 
-    def _free_port_pt(nid, side, orig_side=None, orig_pt=None, min_sep=9.5):
-        """Pick an unoccupied port coordinate along (nid, side) consulting used_ports so parallel
-        fallback edges never collide at offset=0.0 on the same node wall."""
-        box = boxes[nid]
-        horiz = side in ("top", "bottom")
-        center = (box[0] + box[2] / 2.0) if horiz else (box[1] + box[3] / 2.0)
-        span = box[2] if horiz else box[3]
-        if nid in decision_ids:
-            max_off = span * 0.36
-        else:
-            margin_s = min(9.0, span * 0.22)
-            max_off = max(0.0, span / 2.0 - margin_s)
-        taken_vals = list(used_ports.get((nid, side), ()))
-        if side == orig_side and orig_pt is not None:
-            oc = orig_pt[0] if horiz else orig_pt[1]
-            removed, filt = False, []
-            for tv in taken_vals:
-                if not removed and abs(tv - oc) <= 0.25:
-                    removed = True
-                    continue
-                filt.append(tv)
-            taken_vals = filt
-        if not taken_vals or max_off < 1.0:
-            return orig_pt if (side == orig_side and orig_pt is not None) else _node_pt(nid, side, 0.0)
-        cand_offs = []
-        if side == orig_side and orig_pt is not None:
-            cand_offs.append((orig_pt[0] if horiz else orig_pt[1]) - center)
-        cand_offs.append(0.0)
-        step = min(11.0, max(5.5, max_off / 2.5))
-        for k in range(1, 7):
-            off = k * step
-            if off <= max_off + 0.1:
-                clamped = min(off, max_off)
-                cand_offs.append(clamped)
-                cand_offs.append(-clamped)
-        best_off, best_gap = cand_offs[0], -1.0
-        for off in cand_offs:
-            coord = center + off
-            gap = min(abs(coord - tv) for tv in taken_vals)
-            if gap >= min_sep:
-                return _node_pt(nid, side, off)
-            if gap > best_gap:
-                best_gap, best_off = gap, off
-        return _node_pt(nid, side, best_off)
-
-    def _c_frame_hug(cand):
-        if not frame_segs:
-            return 0
-        for k in range(len(cand) - 1):
-            for r, s in frame_segs:
-                if seg_along(cand[k], cand[k + 1], r, s, tol=4.5):
-                    return 1
-        return 0
-
     for plan in plans_order:
         edge = plan["edge"]
         a, b = boxes[edge["a"]], boxes[edge["b"]]
-        lock_a, lock_b = plan["locked"]
-        start = _node_pt(edge["a"], plan["sides"][0], plan["offsets"][0])
-        end = _node_pt(edge["b"], plan["sides"][1], plan["offsets"][1])
+        start = side_point(a, plan["sides"][0], plan["offsets"][0])
+        end = side_point(b, plan["sides"][1], plan["offsets"][1])
         skip = (edge["a"], edge["b"])
-        allowed_g = node_anc.get(edge["a"], frozenset()) | node_anc.get(edge["b"], frozenset())
-        unrel_g = tuple((gx0, gx1, gy0, gy1) for gid, gx0, gx1, gy0, gy1 in group_rects if gid not in allowed_g) if group_rects else ()
-        disp_lbl = _edge_display_label(edge)
         points = None
-        # Adjacent cards in a rail ribbon with an unlabeled unforced edge connect as a clean inline chevron
-        if ((edge["a"], edge["b"]) in rail_pairs and not disp_lbl
-                and (not lock_a or plan["sides"][0] == "right")
-                and (not lock_b or plan["sides"][1] == "left")
-                and b[0] > a[0] + a[2] + 4.0
-                and abs((a[1] + a[3] / 2.0) - (b[1] + b[3] / 2.0)) <= 2.0):
-            cy_r = (a[1] + a[3] / 2.0 + b[1] + b[3] / 2.0) / 2.0
-            points = [(a[0] + a[2], cy_r), (b[0], cy_r)]
-            figure.rail_inline_edges.add(edge["id"])
-        if points is None and plan["mode"] == "corner":
+        if plan["mode"] == "corner":
             candidate = [start, (end[0], start[1]), end]
             if _valid_entry(candidate, a, b) and not path_hits(candidate, padded_obs, skip, drawn_pack, frames_pack) and final_stub_len(candidate) >= 12.5:
                 points = candidate
             elif _valid_entry(candidate, a, b) and not path_hits(candidate, padded_obs, skip, drawn_pack, frames_pack, along_tol=4.0) and final_stub_len(candidate) >= 12.5:
                 points = candidate
             else:
-                points = port_route(start, plan["sides"][0], end, plan["sides"][1], obstacles, drawn_pack, skip, frames_pack, padded=padded_obs, unrel_groups=unrel_g)
-            if points is None and not lock_a and not lock_b:
+                points = port_route(start, plan["sides"][0], end, plan["sides"][1], obstacles, drawn_pack, skip, frames_pack, padded=padded_obs)
+            if points is None:
                 plan["mode"], plan["sides"] = "x", ("right", "left")
-                end = _node_pt(edge["b"], "left", 0.0)
+                end = side_point(b, "left", 0.0)
         if points is None and plan["mode"] == "x" and plan["sides"] in (("right", "left"), ("left", "right")):
             points = _try_snap_straight(edge["a"], plan["sides"][0], edge["b"], plan["sides"][1], start, end, a, b, skip)
         if points is None and plan["mode"] == "x" and plan["sides"] in (("right", "left"), ("left", "right")):
@@ -3640,15 +2781,14 @@ def route_edges(figure, edges, boxes, block_of, outer_dir, inner_dir, style, rel
                 if not path_hits(candidate, padded_obs, skip, drawn_pack, frames_pack):
                     fstub = final_stub_len(candidate)
                     stub_rank = 0 if fstub >= 12.5 else (1 if fstub >= 11.5 else 2)
-                    uh = _unrelated_group_hits(candidate, unrel_g)
-                    best_x.append((stub_rank, path_crossings(candidate, drawn_pack), uh, turn_pref, path_len(candidate), candidate))
+                    best_x.append((stub_rank, path_crossings(candidate, drawn_pack), turn_pref, path_len(candidate), candidate))
                 elif soft is None and not path_hits(candidate, padded_obs, skip, drawn_pack, frames_pack, along_tol=3.5):
                     soft = candidate
             if best_x:
-                best_x.sort(key=lambda item: (item[0], item[1], item[2], item[3], item[4]))
-                points = best_x[0][5]
-            if points is None and not lock_b:
-                # the side of the target is blocked: enter it from just above or just below (only when b_port is NOT locked)
+                best_x.sort(key=lambda item: (item[0], item[1], item[2], item[3]))
+                points = best_x[0][4]
+            if points is None:
+                # the side of the target is blocked: enter it from just above or just below (without hitting titles or hugging group borders)
                 used = taken.get((edge["b"], "top"), []) + taken.get((edge["b"], "bottom"), [])
                 for extra in range(entries.get(edge["b"], 0), entries.get(edge["b"], 0) + 8):
                     centre = b[0] + b[2] / 2.0 + 11.0 * ((extra + 1) // 2) * (1 if extra % 2 else -1)
@@ -3665,10 +2805,10 @@ def route_edges(figure, edges, boxes, block_of, outer_dir, inner_dir, style, rel
                 # Always keep >= 14 px vertical entry stem so the arrowhead is never squashed against the bend (D38)
                 cand_levels = ((b[1] - 15.0 - 7.0 * extra, b[1]), (b[1] + b[3] + 15.0 + 7.0 * extra, b[1] + b[3]),
                                (b[1] - 22.0 - 7.0 * extra, b[1]), (b[1] + b[3] + 22.0 + 7.0 * extra, b[1] + b[3])) + tuple(g_levels) + (
-                               (b[1] - 12.5, b[1]), (b[1] + b[3] + 12.5, b[1] + b[3]))
+                               (b[1] - 12.0, b[1]), (b[1] + b[3] + 12.0, b[1] + b[3]))
                 bypass_cands = []
                 # Prefer exiting source box directly from its bottom/top edge when bypassing an intervening box (D48)
-                if not edge.get("a_port") and not lock_a:
+                if not edge.get("a_port"):
                     for level, tip in cand_levels:
                         alt_side = "bottom" if level > a[1] + a[3] + 6.0 else ("top" if level < a[1] - 6.0 else None)
                         if not alt_side:
@@ -3681,32 +2821,28 @@ def route_edges(figure, edges, boxes, block_of, outer_dir, inner_dir, style, rel
                                 continue
                             candidate = [(ax, ay), (ax, level), (centre, level), (centre, tip)]
                             if _valid_entry(candidate, a, b) and not path_hits(candidate, padded_obs, skip, drawn_pack, frames_pack):
-                                uh = _unrelated_group_hits(candidate, unrel_g)
-                                bypass_cands.append((path_crossings(candidate, drawn_pack), uh, len(candidate), path_len(candidate), alt_side, ax, candidate))
+                                bypass_cands.append((path_crossings(candidate, drawn_pack), len(candidate), path_len(candidate), alt_side, ax, candidate))
                 for level, tip in cand_levels:
-                    for jog in (12.5, 18.0, 26.0, 34.0):
+                    for jog in (12.0, 18.0, 26.0, 34.0):
                         candidate = [start, (start[0] + sgn * jog, start[1]), (start[0] + sgn * jog, level), (centre, level), (centre, tip)]
                         if _valid_entry(candidate, a, b) and not path_hits(candidate, padded_obs, skip, drawn_pack, frames_pack):
-                            uh = _unrelated_group_hits(candidate, unrel_g)
-                            bypass_cands.append((path_crossings(candidate, drawn_pack), uh, len(candidate), path_len(candidate), None, None, candidate))
+                            bypass_cands.append((path_crossings(candidate, drawn_pack), len(candidate), path_len(candidate), None, None, candidate))
                 if bypass_cands:
-                    bypass_cands.sort(key=lambda item: (item[0], item[1], item[2], item[3]))
-                    _, _, _, _, chosen_side, chosen_ax, points = bypass_cands[0]
+                    bypass_cands.sort(key=lambda item: (item[0], item[1], item[2]))
+                    _, _, _, chosen_side, chosen_ax, points = bypass_cands[0]
                     if chosen_side is not None:
                         taken.setdefault((edge["a"], chosen_side), []).append(chosen_ax)
                         used_ports.setdefault((edge["a"], chosen_side), []).append(chosen_ax)
             if points is None:
-                points = channel_route(start, end, obstacles, skip, "x", drawn_pack, frames_pack, group_boxes, padded=padded_obs, unrel_groups=unrel_g) or soft
+                points = channel_route(start, end, obstacles, skip, "x", drawn_pack, frames_pack, group_boxes, padded=padded_obs) or soft
             if points is None:
                 level = top - 11.0 - 5.5 * bus["over"]
-                for j_a, j_b in ((12.5, 14.0), (22.0, 22.0)):
-                    cand = [start, (start[0] + sgn * j_a, start[1]), (start[0] + sgn * j_a, level), (end[0] - sgn * j_b, level),
-                            (end[0] - sgn * j_b, end[1]), end]
-                    if not path_hits(cand, padded_obs, skip, drawn_pack, frames_pack):
-                        bus["over"] += 1
-                        points = cand
-                        break
-        elif points is None and plan["mode"] == "y" and plan["sides"] in (("bottom", "top"), ("top", "bottom")):
+                cand = [start, (start[0] + sgn * 12.0, start[1]), (start[0] + sgn * 12.0, level), (end[0] - sgn * 14.0, level),
+                        (end[0] - sgn * 14.0, end[1]), end]
+                if not path_hits(cand, padded_obs, skip, drawn_pack, frames_pack):
+                    bus["over"] += 1
+                    points = cand
+        elif plan["mode"] == "y" and plan["sides"] in (("bottom", "top"), ("top", "bottom")):
             points = _try_snap_straight(edge["a"], plan["sides"][0], edge["b"], plan["sides"][1], start, end, a, b, skip)
             if points is None:
                 sgn = 1.0 if plan["sides"][0] == "bottom" else -1.0
@@ -3726,23 +2862,22 @@ def route_edges(figure, edges, boxes, block_of, outer_dir, inner_dir, style, rel
                     if not _valid_entry(candidate, a, b):
                         continue
                     if not path_hits(candidate, padded_obs, skip, drawn_pack, frames_pack):
-                        uh = _unrelated_group_hits(candidate, unrel_g)
-                        best_y.append((0 if final_stub_len(candidate) >= 12.5 else 1, path_crossings(candidate, drawn_pack), uh, path_len(candidate), candidate))
+                        best_y.append((0 if final_stub_len(candidate) >= 12.5 else 1, path_crossings(candidate, drawn_pack), path_len(candidate), candidate))
                     elif soft is None and not path_hits(candidate, padded_obs, skip, drawn_pack, frames_pack, along_tol=3.5):
                         soft = candidate
                 if best_y:
-                    best_y.sort(key=lambda item: (item[0], item[1], item[2], item[3]))
-                    points = best_y[0][4]
+                    best_y.sort(key=lambda item: (item[0], item[1], item[2]))
+                    points = best_y[0][3]
             if points is None:
-                points = channel_route(start, end, obstacles, skip, "y", drawn_pack, frames_pack, group_boxes, padded=padded_obs, unrel_groups=unrel_g) or soft
+                points = channel_route(start, end, obstacles, skip, "y", drawn_pack, frames_pack, group_boxes, padded=padded_obs) or soft
             if points is None:
                 # go around only the boxes/titles between the two ends, on the side that is nearer
                 low, high = min(start[1], end[1]), max(start[1], end[1])
                 span = [box for key, box in obstacles.items() if key not in skip and box[1] < high and box[1] + box[3] > low]
                 right_side = max([box[0] + box[2] for box in span] + [a[0] + a[2], b[0] + b[2]]) + 11.0 + 5.5 * bus["beside"]
                 left_side = min([box[0] for box in span] + [a[0], b[0]]) - 11.0 - 5.5 * bus["beside"]
-                for jog_a in (12.5, 22.0):
-                    for jog_b in (14.0, 22.0, 12.5):
+                for jog_a in (12.0, 22.0):
+                    for jog_b in (14.0, 22.0, 11.0):
                         for level in sorted((right_side, left_side), key=lambda x: abs(x - start[0]) + abs(x - end[0])):
                             candidate = [start, (start[0], start[1] + sgn * jog_a), (level, start[1] + sgn * jog_a),
                                          (level, end[1] - sgn * jog_b), (end[0], end[1] - sgn * jog_b), end]
@@ -3756,30 +2891,28 @@ def route_edges(figure, edges, boxes, block_of, outer_dir, inner_dir, style, rel
                         break
             if points is None:
                 level = right_edge + 11.0 + 5.5 * bus["beside"]
-                for j_a, j_b in ((12.5, 14.0), (22.0, 22.0)):
-                    cand = [start, (start[0], start[1] + sgn * j_a), (level, start[1] + sgn * j_a),
-                            (level, end[1] - sgn * j_b), (end[0], end[1] - sgn * j_b), end]
-                    if not path_hits(cand, padded_obs, skip, drawn_pack, frames_pack):
-                        bus["beside"] += 1
-                        points = cand
-                        break
-        elif points is None and plan["mode"] == "under":
+                cand = [start, (start[0], start[1] + sgn * 12.0), (level, start[1] + sgn * 12.0),
+                        (level, end[1] - sgn * 14.0), (end[0], end[1] - sgn * 14.0), end]
+                if not path_hits(cand, padded_obs, skip, drawn_pack, frames_pack):
+                    bus["beside"] += 1
+                    points = cand
+        elif plan["mode"] == "under":
             level = bottom + 11.0 + 5.5 * bus["under"]
             cand = [start, (start[0], level), (end[0], level), end]
             if not path_hits(cand, padded_obs, skip, drawn_pack, frames_pack):
                 bus["under"] += 1
                 points = cand
-        elif points is None and plan["mode"] == "beside":
+        elif plan["mode"] == "beside":
             level = right_edge + 11.0 + 5.5 * bus["beside"]
             cand = [start, (level, start[1]), (level, end[1]), end]
             if not path_hits(cand, padded_obs, skip, drawn_pack, frames_pack):
                 bus["beside"] += 1
                 points = cand
-        elif points is None and plan["mode"] == "port":
-            points = port_route(start, plan["sides"][0], end, plan["sides"][1], obstacles, drawn_pack, skip, frames_pack, padded=padded_obs, unrel_groups=unrel_g)
+        elif plan["mode"] == "port":
+            points = port_route(start, plan["sides"][0], end, plan["sides"][1], obstacles, drawn_pack, skip, frames_pack, padded=padded_obs)
         # Tall upward recycle edges: prefer an outer perimeter bus when center routing incurs > 2 crossings
         if (points is not None and edge.get("kind") == "recycle"
-                and not edge.get("a_port") and not edge.get("b_port") and not lock_a and not lock_b
+                and not edge.get("a_port") and not edge.get("b_port")
                 and (b[1] + b[3] <= a[1] - 8.0)):
             dx_c = (b[0] + b[2] / 2.0) - (a[0] + a[2] / 2.0)
             dy_c = (b[1] + b[3] / 2.0) - (a[1] + a[3] / 2.0)
@@ -3791,19 +2924,18 @@ def route_edges(figure, edges, boxes, block_of, outer_dir, inner_dir, style, rel
                     if (axis_p == "left" and left_edge - level > 22.0) or (axis_p == "beside" and level - right_edge > 22.0):
                         continue
                     side_p = "left" if axis_p == "left" else "right"
-                    sp_s = _free_port_pt(edge["a"], side_p, plan["sides"][0], start)
-                    ep_s = _free_port_pt(edge["b"], side_p, plan["sides"][1], end)
+                    sp_s, ep_s = side_point(a, side_p, 0.0), side_point(b, side_p, 0.0)
                     cands_r = [[sp_s, (level, sp_s[1]), (level, ep_s[1]), ep_s]]
-                    for jog_a in (12.5, 18.0):
+                    for jog_a in (12.0, 18.0):
                         for jog_b in (14.0, 18.0):
                             for sy_side, y_a in (("bottom", a[1] + a[3] + jog_a), ("top", a[1] - jog_a)):
-                                sp = _free_port_pt(edge["a"], sy_side, plan["sides"][0], start)
+                                sp = side_point(a, sy_side, 0.0)
                                 cands_r.append([sp, (sp[0], y_a), (level, y_a), (level, ep_s[1]), ep_s])
                                 for ey_side, y_b in (("top", b[1] - jog_b), ("bottom", b[1] + b[3] + jog_b)):
-                                    ep = _free_port_pt(edge["b"], ey_side, plan["sides"][1], end)
+                                    ep = side_point(b, ey_side, 0.0)
                                     cands_r.append([sp, (sp[0], y_a), (level, y_a), (level, y_b), (ep[0], y_b), ep])
                             for ey_side, y_b in (("top", b[1] - jog_b), ("bottom", b[1] + b[3] + jog_b)):
-                                ep = _free_port_pt(edge["b"], ey_side, plan["sides"][1], end)
+                                ep = side_point(b, ey_side, 0.0)
                                 cands_r.append([sp_s, (level, sp_s[1]), (level, y_b), (ep[0], y_b), ep])
                     for cand_r in cands_r:
                         if (_valid_entry(cand_r, a, b) and final_stub_len(cand_r) >= 12.0
@@ -3818,284 +2950,122 @@ def route_edges(figure, edges, boxes, block_of, outer_dir, inner_dir, style, rel
         # Guard: reject any route with a reversal before leaving primary modes
         if points is not None and not _valid_entry(points, a, b):
             points = None
-        short_fb = None
-        if points is not None and final_stub_len(points) < 12.0 and (not lock_a or not lock_b):
-            short_fb, points = points, None
         # general obstacle-avoiding escape before any raw fallback (try wide separation first, then compact 3.5 px)
         # Never call channel_route on mismatched port orientation, and verify perpendicular box entry (D42)
         if points is None:
             sa0, sb0 = plan["sides"][0], plan["sides"][1]
             for atol in (6.5, 3.5):
-                cand = port_route(start, sa0, end, sb0, obstacles, drawn_pack, skip, frames_pack, along_tol=atol, padded=padded_obs, unrel_groups=unrel_g)
+                cand = port_route(start, sa0, end, sb0, obstacles, drawn_pack, skip, frames_pack, along_tol=atol, padded=padded_obs)
                 if cand is not None and _valid_entry(cand, a, b):
-                    if final_stub_len(cand) >= 12.0 or (lock_a and lock_b):
+                    points = cand
+                    break
+                if sa0 in ("left", "right") and sb0 in ("left", "right"):
+                    cand = channel_route(start, end, obstacles, skip, "x", drawn_pack, frames_pack, group_boxes, along_tol=atol, padded=padded_obs)
+                    if cand is not None and _valid_entry(cand, a, b):
                         points = cand
                         break
-                    if short_fb is None:
-                        short_fb = cand
-                if sa0 in ("left", "right") and sb0 in ("left", "right"):
-                    cand = channel_route(start, end, obstacles, skip, "x", drawn_pack, frames_pack, group_boxes, along_tol=atol, padded=padded_obs, unrel_groups=unrel_g)
-                    if cand is not None and _valid_entry(cand, a, b):
-                        if final_stub_len(cand) >= 12.0 or (lock_a and lock_b):
-                            points = cand
-                            break
-                        if short_fb is None:
-                            short_fb = cand
                 if sa0 in ("top", "bottom") and sb0 in ("top", "bottom"):
-                    cand = channel_route(start, end, obstacles, skip, "y", drawn_pack, frames_pack, group_boxes, along_tol=atol, padded=padded_obs, unrel_groups=unrel_g)
+                    cand = channel_route(start, end, obstacles, skip, "y", drawn_pack, frames_pack, group_boxes, along_tol=atol, padded=padded_obs)
                     if cand is not None and _valid_entry(cand, a, b):
-                        if final_stub_len(cand) >= 12.0 or (lock_a and lock_b):
-                            points = cand
-                            break
-                        if short_fb is None:
-                            short_fb = cand
+                        points = cand
+                        break
         if points is None:
-            # Alternative-side search strictly restricted to UNLOCKED ends; explicit a_port/b_port sides are LOCKED
-            sa_order = [plan["sides"][0]] if lock_a else []
-            if not lock_a:
-                for s in (plan["sides"][0], "right", "bottom", "left", "top"):
-                    if s not in sa_order:
-                        sa_order.append(s)
-            sb_order = [plan["sides"][1]] if lock_b else []
-            if not lock_b:
-                for s in (plan["sides"][1], "left", "top", "right", "bottom"):
-                    if s not in sb_order:
-                        sb_order.append(s)
-            free_a_cache = {}
-            free_b_cache = {}
+            # try clean side swaps that avoid every box, group title, and group border (relaxing frame_segs only if needed)
+            sa_order = []
+            for s in (plan["sides"][0], "right", "bottom", "left", "top"):
+                if s not in sa_order:
+                    sa_order.append(s)
+            sb_order = []
+            for s in (plan["sides"][1], "left", "top", "right", "bottom"):
+                if s not in sb_order:
+                    sb_order.append(s)
             for allow_along, allow_frames, atol in ((drawn_pack, frames_pack, 4.5), (drawn_pack, frames_pack, 3.0), (drawn_pack, (), 3.5)):
                 swap_cands = []
                 for sa in sa_order:
-                    if sa not in free_a_cache:
-                        free_a_cache[sa] = start if (sa == plan["sides"][0] and lock_a) else _free_port_pt(edge["a"], sa, plan["sides"][0], start)
-                    s_pt = free_a_cache[sa]
                     for sb in sb_order:
-                        if sb not in free_b_cache:
-                            free_b_cache[sb] = end if (sb == plan["sides"][1] and lock_b) else _free_port_pt(edge["b"], sb, plan["sides"][1], end)
-                        e_pt = free_b_cache[sb]
-                        cand = port_route(s_pt, sa, e_pt, sb, obstacles, allow_along, skip, allow_frames, along_tol=atol, padded=padded_obs, unrel_groups=unrel_g)
+                        s_pt, e_pt = side_point(a, sa, 0.0), side_point(b, sb, 0.0)
+                        cand = port_route(s_pt, sa, e_pt, sb, obstacles, allow_along, skip, allow_frames, along_tol=atol, padded=padded_obs)
                         if (cand is None or not _valid_entry(cand, a, b)) and sa in ("left", "right") and sb in ("left", "right"):
-                            cand = channel_route(s_pt, e_pt, obstacles, skip, "x", allow_along, allow_frames, group_boxes, along_tol=atol, padded=padded_obs, unrel_groups=unrel_g)
+                            cand = channel_route(s_pt, e_pt, obstacles, skip, "x", allow_along, allow_frames, group_boxes, along_tol=atol, padded=padded_obs)
                         elif (cand is None or not _valid_entry(cand, a, b)) and sa in ("top", "bottom") and sb in ("top", "bottom"):
-                            cand = channel_route(s_pt, e_pt, obstacles, skip, "y", allow_along, allow_frames, group_boxes, along_tol=atol, padded=padded_obs, unrel_groups=unrel_g)
+                            cand = channel_route(s_pt, e_pt, obstacles, skip, "y", allow_along, allow_frames, group_boxes, along_tol=atol, padded=padded_obs)
                         if cand is not None and _valid_entry(cand, a, b):
-                            cand = _clean_ortho_pts(cand)
-                            uh = _unrelated_group_hits(cand, unrel_g)
-                            fh = 0 if allow_frames else _c_frame_hug(cand)
-                            fst = 0 if final_stub_len(cand) >= 12.5 else (1 if final_stub_len(cand) >= 11.5 else 2)
-                            swap_cands.append((fh, fst, path_crossings(cand, drawn_pack), uh, path_len(cand), cand))
-                            if fh == 0 and fst == 0 and swap_cands[-1][2] == 0:
+                            swap_cands.append((0 if final_stub_len(cand) >= 12.5 else 1, path_crossings(cand, drawn_pack), path_len(cand), cand))
+                            if swap_cands[-1][0] == 0 and swap_cands[-1][1] == 0:
                                 break
-                    if swap_cands and swap_cands[-1][0] == 0 and swap_cands[-1][1] == 0 and swap_cands[-1][2] == 0:
+                    if swap_cands and swap_cands[-1][0] == 0 and swap_cands[-1][1] == 0:
                         break
                 if swap_cands:
-                    swap_cands.sort(key=lambda item: (item[0], item[1], item[2], item[3], item[4]))
-                    if short_fb is None or (swap_cands[0][0] == 0 and swap_cands[0][1] < 2):
-                        points = swap_cands[0][5]
-                        break
-            if points is None and short_fb is not None:
-                points = short_fb
+                    swap_cands.sort(key=lambda item: (item[0], item[1], item[2]))
+                    points = swap_cands[0][3]
+                    break
         if points is None:
-            # Perimeter bypass outside all boxes, titles and group frames — still strictly honors locked a_port/b_port sides
+            # perimeter bypass outside all boxes, titles and group frames (compact <= 20 px offset to stay within 6 mm detour)
             perim_cands = []
-            sa_req = plan["sides"][0] if lock_a else None
-            sb_req = plan["sides"][1] if lock_b else None
-            pa_map = dict((sd, start if lock_a else _free_port_pt(edge["a"], sd, plan["sides"][0], start))
-                          for sd in ("left", "right", "top", "bottom"))
-            pb_map = dict((sd, end if lock_b else _free_port_pt(edge["b"], sd, plan["sides"][1], end))
-                          for sd in ("left", "right", "top", "bottom"))
-            for pass_i, (allow_along, allow_frames, atol) in enumerate((
-                (drawn_pack, frames_pack, 4.5), (drawn_pack, frames_pack, 3.0), (drawn_pack, (), 3.5), ((), (), 3.5)
-            )):
-                jog_h_tiers = ((12.5, 22.0),)
-                jog_v_tiers = (((12.5, 22.0), (14.0, 22.0)),)
-                if pass_i == 3:
-                    jog_v_tiers = jog_v_tiers + (((8.5, 10.0), (10.0, 12.5)),)
+            for allow_along, allow_frames, atol in ((drawn_pack, frames_pack, 4.5), (drawn_pack, frames_pack, 3.0), (drawn_pack, (), 3.5), ((), (), 3.5)):
                 for axis_p, level in (("left", left_edge - 12.0 - 5.5 * bus["left"]),
                                       ("beside", right_edge + 12.0 + 5.5 * bus["beside"]),
                                       ("under", bottom + 12.0 + 5.5 * bus["under"]),
                                       ("over", top - 12.0 - 5.5 * bus["over"])):
-                    cands = []
                     if axis_p in ("under", "over"):
-                        sa_d = "bottom" if axis_p == "under" else "top"
-                        if (not sa_req or sa_req == sa_d) and (not sb_req or sb_req == sa_d):
-                            s_pt, e_pt = pa_map[sa_d], pb_map[sa_d]
-                            cands.append([s_pt, (s_pt[0], level), (e_pt[0], level), e_pt])
-                        for jog in jog_h_tiers[0]:
+                        sa = "bottom" if axis_p == "under" else "top"
+                        s_pt, e_pt = side_point(a, sa, 0.0), side_point(b, sa, 0.0)
+                        cands = [[s_pt, (s_pt[0], level), (e_pt[0], level), e_pt]]
+                        for jog in (12.0, 22.0):
                             for sx_side, s_dx in (("left", -jog), ("right", jog)):
-                                if sa_req and sa_req != sx_side:
-                                    continue
-                                sp = pa_map[sx_side]
-                                if not sb_req or sb_req == sa_d:
-                                    ep_d = pb_map[sa_d]
-                                    cands.append([sp, (sp[0] + s_dx, sp[1]), (sp[0] + s_dx, level), (ep_d[0], level), ep_d])
                                 for ex_side, e_dx in (("left", -jog), ("right", jog)):
-                                    if sb_req and sb_req != ex_side:
-                                        continue
-                                    ep = pb_map[ex_side]
+                                    sp, ep = side_point(a, sx_side, 0.0), side_point(b, ex_side, 0.0)
                                     cands.append([sp, (sp[0] + s_dx, sp[1]), (sp[0] + s_dx, level),
                                                   (ep[0] + e_dx, level), (ep[0] + e_dx, ep[1]), ep])
-                            if not sa_req or sa_req == sa_d:
-                                sp_d = pa_map[sa_d]
-                                for ex_side, e_dx in (("left", -jog), ("right", jog)):
-                                    if sb_req and sb_req != ex_side:
-                                        continue
-                                    ep = pb_map[ex_side]
-                                    cands.append([sp_d, (sp_d[0], level), (ep[0] + e_dx, level), (ep[0] + e_dx, ep[1]), ep])
                     else:
-                        sa_d = "right" if axis_p == "beside" else "left"
-                        if (not sa_req or sa_req == sa_d) and (not sb_req or sb_req == sa_d):
-                            s_pt, e_pt = pa_map[sa_d], pb_map[sa_d]
-                            cands.append([s_pt, (level, s_pt[1]), (level, e_pt[1]), e_pt])
-                        if not sb_req or sb_req == sa_d:
-                            ep_d = pb_map[sa_d]
-                            if not sa_req or sa_req == "top":
-                                sp_t = pa_map["top"]
-                                y_ov = top - 12.0 - 5.5 * bus["over"]
-                                cands.append([sp_t, (sp_t[0], y_ov), (level, y_ov), (level, ep_d[1]), ep_d])
-                            if not sa_req or sa_req == "bottom":
-                                sp_b = pa_map["bottom"]
-                                y_un = bottom + 12.0 + 5.5 * bus["under"]
-                                cands.append([sp_b, (sp_b[0], y_un), (level, y_un), (level, ep_d[1]), ep_d])
-                        for ja_list, jb_list in jog_v_tiers:
-                            for jog_a in ja_list:
-                                for jog_b in jb_list:
-                                    for sy_side, y_a in (("bottom", a[1] + a[3] + jog_a), ("top", a[1] - jog_a)):
-                                        if sa_req and sa_req != sy_side:
-                                            continue
-                                        sp = pa_map[sy_side]
-                                        if not sb_req or sb_req == sa_d:
-                                            ep_d = pb_map[sa_d]
-                                            cands.append([sp, (sp[0], y_a), (level, y_a), (level, ep_d[1]), ep_d])
-                                        for ey_side, y_b in (("top", b[1] - jog_b), ("bottom", b[1] + b[3] + jog_b)):
-                                            if sb_req and sb_req != ey_side:
-                                                continue
-                                            ep = pb_map[ey_side]
-                                            cands.append([sp, (sp[0], y_a), (level, y_a), (level, y_b), (ep[0], y_b), ep])
-                                        if not sb_req or sb_req == "top":
-                                            ep_top = pb_map["top"]
-                                            cands.append([sp, (sp[0], y_a), (level, y_a), (level, top - 12.0 - 5.5 * bus["over"]),
-                                                          (ep_top[0], top - 12.0 - 5.5 * bus["over"]), ep_top])
-                                        if not sb_req or sb_req == "bottom":
-                                            ep_bot = pb_map["bottom"]
-                                            cands.append([sp, (sp[0], y_a), (level, y_a), (level, bottom + 12.0 + 5.5 * bus["under"]),
-                                                          (ep_bot[0], bottom + 12.0 + 5.5 * bus["under"]), ep_bot])
-                                    if not sa_req or sa_req == sa_d:
-                                        sp_d = pa_map[sa_d]
-                                        for ey_side, y_b in (("top", b[1] - jog_b), ("bottom", b[1] + b[3] + jog_b)):
-                                            if sb_req and sb_req != ey_side:
-                                                continue
-                                            ep = pb_map[ey_side]
-                                            cands.append([sp_d, (level, sp_d[1]), (level, y_b), (ep[0], y_b), ep])
+                        sa = "right" if axis_p == "beside" else "left"
+                        s_pt, e_pt = side_point(a, sa, 0.0), side_point(b, sa, 0.0)
+                        cands = [[s_pt, (level, s_pt[1]), (level, e_pt[1]), e_pt]]
+                        for jog_a in (12.0, 22.0):
+                            for jog_b in (14.0, 22.0):
+                                for sy_side, y_a in (("bottom", a[1] + a[3] + jog_a), ("top", a[1] - jog_a)):
+                                    for ey_side, y_b in (("top", b[1] - jog_b), ("bottom", b[1] + b[3] + jog_b)):
+                                        sp, ep = side_point(a, sy_side, 0.0), side_point(b, ey_side, 0.0)
+                                        cands.append([sp, (sp[0], y_a), (level, y_a), (level, y_b), (ep[0], y_b), ep])
+                                    sp = side_point(a, sy_side, 0.0)
+                                    ep_top, ep_bot = side_point(b, "top", 0.0), side_point(b, "bottom", 0.0)
+                                    cands.append([sp, (sp[0], y_a), (level, y_a), (level, top - 12.0 - 5.5 * bus["over"]),
+                                                  (ep_top[0], top - 12.0 - 5.5 * bus["over"]), ep_top])
+                                    cands.append([sp, (sp[0], y_a), (level, y_a), (level, bottom + 12.0 + 5.5 * bus["under"]),
+                                                  (ep_bot[0], bottom + 12.0 + 5.5 * bus["under"]), ep_bot])
                     for cand in cands:
                         if _valid_entry(cand, a, b) and not path_hits(cand, padded_obs, skip, allow_along, allow_frames, along_tol=atol):
-                            cleaned_c = _clean_ortho_pts(cand)
-                            uh = _unrelated_group_hits(cleaned_c, unrel_g)
-                            fh = 0 if allow_frames else _c_frame_hug(cleaned_c)
-                            fst = 0 if final_stub_len(cleaned_c) >= 12.5 else (1 if final_stub_len(cleaned_c) >= 11.5 else 2)
-                            perim_cands.append((fh, fst, path_crossings(cleaned_c, drawn_pack), uh, path_len(cleaned_c), axis_p, cleaned_c))
+                            perim_cands.append((0 if final_stub_len(cand) >= 12.5 else 1, path_crossings(cand, drawn_pack), path_len(cand), axis_p, cand))
                 if perim_cands:
                     break
             if perim_cands:
-                perim_cands.sort(key=lambda item: (item[0], item[1], item[2], item[3], item[4]))
-                _, _, _, _, _, chosen_axis, points = perim_cands[0]
+                perim_cands.sort(key=lambda item: (item[0], item[1], item[2]))
+                _, _, _, chosen_axis, points = perim_cands[0]
                 bus[chosen_axis] += 1
         if points is None:
-            points = port_route(start, plan["sides"][0], end, plan["sides"][1], obstacles, (), skip, (), along_tol=1.0, padded=padded_obs, unrel_groups=unrel_g)
-        if points is None and (lock_a or lock_b):
-            # Locked port is completely bricked in: try last-resort 6-seg locked wrap around box clearance before relaxing side
-            sa_f, sb_f = plan["sides"][0], plan["sides"][1]
-            oa_x, oa_y = OUTWARD[sa_f]
-            ob_x, ob_y = OUTWARD[sb_f]
-            for jg in (16.0, 24.0, 12.5, 10.0):
-                p1 = (start[0] + oa_x * jg, start[1] + oa_y * jg)
-                p2 = (end[0] + ob_x * jg, end[1] + ob_y * jg)
-                for px_out in (left_edge - 14.0 - 5.5 * bus["left"], right_edge + 14.0 + 5.5 * bus["beside"]):
-                    for ya_out in (a[1] - jg, a[1] + a[3] + jg):
-                        for yb_out in (b[1] - jg, b[1] + b[3] + jg):
-                            c_try = [start, p1, (p1[0], ya_out) if oa_x else (px_out, p1[1]),
-                                     (px_out, ya_out), (px_out, yb_out),
-                                     (p2[0], yb_out) if ob_x else (px_out, p2[1]), p2, end]
-                            if _valid_entry(c_try, a, b) and not path_hits(c_try, padded_obs, skip, drawn_pack, frames_pack, along_tol=3.0):
-                                points = c_try
-                                break
-                        if points is not None:
-                            break
-                    if points is not None:
-                        break
-                if points is not None:
-                    break
-        if points is None and (lock_a or lock_b):
-            # Only if NO obstacle-free locked route exists (avoiding raw_fb plowing through unrelated boxes), try alternate sides
-            for allow_a, allow_f, atol in ((drawn_pack, frames_pack, 3.5), (drawn_pack, (), 3.0), ((), (), 1.5)):
-                for sa in (plan["sides"][0], "right", "bottom", "left", "top"):
-                    for sb in (plan["sides"][1], "left", "top", "right", "bottom"):
-                        s_pt = start if sa == plan["sides"][0] else _free_port_pt(edge["a"], sa, plan["sides"][0], start)
-                        e_pt = end if sb == plan["sides"][1] else _free_port_pt(edge["b"], sb, plan["sides"][1], end)
-                        cand = port_route(s_pt, sa, e_pt, sb, obstacles, allow_a, skip, allow_f, along_tol=atol, padded=padded_obs, unrel_groups=unrel_g)
-                        if cand is not None and _valid_entry(cand, a, b):
-                            points = cand
-                            break
-                    if points is not None:
-                        break
-                if points is not None:
-                    break
+            points = port_route(start, plan["sides"][0], end, plan["sides"][1], obstacles, (), skip, (), along_tol=1.0, padded=padded_obs)
         if points is None:
-            sa_f, sb_f = plan["sides"][0], plan["sides"][1]
-            oa_x, oa_y = OUTWARD[sa_f]
-            ob_x, ob_y = OUTWARD[sb_f]
-            first_h = sa_f in ("left", "right")
-            last_h = sb_f in ("left", "right")
+            first_h = plan["sides"][0] in ("left", "right")
+            last_h = plan["sides"][1] in ("left", "right")
             if first_h and not last_h:
-                raw_fb = [start, (end[0], start[1]), end]
+                points = [start, (end[0], start[1]), end]
             elif not first_h and last_h:
-                raw_fb = [start, (start[0], end[1]), end]
+                points = [start, (start[0], end[1]), end]
             elif first_h:
                 middle = (start[0] + end[0]) / 2.0
-                raw_fb = [start, (middle, start[1]), (middle, end[1]), end]
+                points = [start, (middle, start[1]), (middle, end[1]), end]
             else:
                 middle = (start[1] + end[1]) / 2.0
-                raw_fb = [start, (start[0], middle), (end[0], middle), end]
-            if _valid_entry(raw_fb, a, b):
-                points = raw_fb
-            else:
-                # Guarantee outward stubs along locked/planned sides when raw L/Z would enter backward
-                s1 = (start[0] + oa_x * 14.0, start[1] + oa_y * 14.0)
-                e1 = (end[0] + ob_x * 14.0, end[1] + ob_y * 14.0)
-                if first_h != last_h:
-                    mid_fb = (e1[0], s1[1]) if first_h else (s1[0], e1[1])
-                    points = [start, s1, mid_fb, e1, end]
-                elif first_h:
-                    my_fb = (s1[1] + e1[1]) / 2.0 if abs(s1[1] - e1[1]) > 8.0 else (min(a[1], b[1]) - 14.0)
-                    points = [start, s1, (s1[0], my_fb), (e1[0], my_fb), e1, end]
-                else:
-                    mx_fb = (s1[0] + e1[0]) / 2.0 if abs(s1[0] - e1[0]) > 8.0 else (max(a[0] + a[2], b[0] + b[2]) + 14.0)
-                    points = [start, s1, (mx_fb, s1[1]), (mx_fb, e1[1]), e1, end]
-            points = [p for i, p in enumerate(points) if i == 0 or abs(p[0] - points[i - 1][0]) + abs(p[1] - points[i - 1][1]) > 0.01]
+                points = [start, (start[0], middle), (end[0], middle), end]
+            points = [p for i, p in enumerate(points) if i == 0 or p != points[i - 1]]
             if len(points) < 2:
                 points = [start, (end[0] + 0.01, end[1])]
-        points = _clean_ortho_pts(points)
-        if len(points) < 2:
-            points = [start, (end[0] + 0.01, end[1])]
-        # Snap any decision-diamond endpoint strictly onto the slanted diamond boundary
-        if edge["a"] in decision_ids:
-            points = _snap_endpoint_to_diamond(points, a, True)
-        if edge["b"] in decision_ids:
-            points = _snap_endpoint_to_diamond(points, b, False)
-        act_sa = _edge_port_side(points[0], points[1], a)
-        act_sb = _edge_port_side(points[-1], points[-2], b)
-        for nid_u, act_s, pt_u in ((edge["a"], act_sa, points[0]), (edge["b"], act_sb, points[-1])):
-            cu = pt_u[0] if act_s in ("top", "bottom") else pt_u[1]
-            lst_u = used_ports.setdefault((nid_u, act_s), [])
-            if not any(abs(cu - v) < 0.25 for v in lst_u):
-                lst_u.append(cu)
         new_segs = [(points[i], points[i + 1]) for i in range(len(points) - 1)]
         drawn.extend(new_segs)
         _append_hv(new_segs, drawn_h, drawn_v)
-        has_cond = bool(str(edge.get("cond", "") or "").strip())
-        label = disp_lbl
-        if label and not has_cond and (edge["b"], label) in shown_labels:
-            label = ""                     # several identical non-conditional lines into one step carry it once
+        label = str(edge.get("label", "")).strip()
+        if label and (edge["b"], label) in shown_labels:
+            label = ""                     # several lines with one label into one step carry it once
         elif label:
             shown_labels.add((edge["b"], label))
         label_at = None
@@ -4108,12 +3078,9 @@ def route_edges(figure, edges, boxes, block_of, outer_dir, inner_dir, style, rel
             p, q = points[best], points[best + 1]
             label_at = ((p[0] + q[0]) / 2.0, (p[1] + q[1]) / 2.0 - 3.0)
         has_sub, has_sup = has_sub_sup(label)
-        figure.edges.append({
-            "record": edge, "points": points, "label": label, "label_at": label_at,
-            "label_w": text_width(label, edge_px), "label_sub": has_sub,
-            "label_sup": has_sup, "label_vertical": False,
-            "has_cond": has_cond, "from_decision": edge["a"] in decision_ids,
-        })
+        figure.edges.append({"record": edge, "points": points, "label": label, "label_at": label_at,
+                             "label_w": text_width(label, edge_px), "label_sub": has_sub,
+                             "label_sup": has_sup, "label_vertical": False})
     # route spatial rel connectors cleanly: suppress redundant rel when an edge already connects the same pair (D43)
     edge_pairs = set((e["record"]["a"], e["record"]["b"]) for e in figure.edges)
     edge_pairs |= set((e["record"]["b"], e["record"]["a"]) for e in figure.edges)
@@ -4182,49 +3149,7 @@ def route_edges(figure, edges, boxes, block_of, outer_dir, inner_dir, style, rel
             pts = port_route(s_pt, sa, e_pt, sb, obstacles, drawn, (a_id, b_id), along_tol=3.5)
         if pts is None:
             s_pt, e_pt = side_point(a, sa, 0.0), side_point(b, sb, 0.0)
-            pts = port_route(s_pt, sa, e_pt, sb, obstacles, (), (a_id, b_id), along_tol=1.0, padded=padded_obs)
-        if pts is None:
-            s_pt, e_pt = side_point(a, sa, 0.0), side_point(b, sb, 0.0)
-            if abs(s_pt[0] - e_pt[0]) <= 0.5 or abs(s_pt[1] - e_pt[1]) <= 0.5:
-                pts = [s_pt, e_pt]
-            else:
-                sa_h = sa in ("left", "right")
-                sb_h = sb in ("left", "right")
-                mx, my = (s_pt[0] + e_pt[0]) / 2.0, (s_pt[1] + e_pt[1]) / 2.0
-                oa_x, oa_y = OUTWARD[sa]
-                ob_x, ob_y = OUTWARD[sb]
-                s1 = (s_pt[0] + oa_x * 16.0, s_pt[1] + oa_y * 16.0)
-                e1 = (e_pt[0] + ob_x * 16.0, e_pt[1] + ob_y * 16.0)
-                ortho_cands = []
-                if sa_h and not sb_h:
-                    ortho_cands.append([s_pt, (e_pt[0], s_pt[1]), e_pt])
-                elif not sa_h and sb_h:
-                    ortho_cands.append([s_pt, (s_pt[0], e_pt[1]), e_pt])
-                elif sa_h:
-                    ortho_cands.extend([
-                        [s_pt, (mx, s_pt[1]), (mx, e_pt[1]), e_pt],
-                        [s_pt, s1, (s1[0], my), (e1[0], my), e1, e_pt],
-                    ])
-                else:
-                    ortho_cands.extend([
-                        [s_pt, (s_pt[0], my), (e_pt[0], my), e_pt],
-                        [s_pt, s1, (mx, s1[1]), (mx, e1[1]), e1, e_pt],
-                    ])
-                ortho_cands.extend([
-                    [s_pt, (e_pt[0], s_pt[1]), e_pt],
-                    [s_pt, (s_pt[0], e_pt[1]), e_pt],
-                ])
-
-                def _rel_obs_hits(cand):
-                    return sum(
-                        1 for k, ob in obstacles.items() if k not in (a_id, b_id)
-                        and any(seg_hits(cand[i], cand[i + 1], ob, 0.0) for i in range(len(cand) - 1))
-                    )
-
-                pts = _clean_ortho_pts(min(
-                    ortho_cands,
-                    key=lambda c: (_rel_obs_hits(c), 0 if _valid_entry(c, a, b) else 1, path_len(c)),
-                ))
+            pts = [s_pt, (e_pt[0], s_pt[1]), e_pt] if sa in ("left", "right") and sb in ("top", "bottom") else [s_pt, e_pt]
         edge_endpoints.extend([pts[0], pts[-1]])
         drawn.extend((pts[i], pts[i + 1]) for i in range(len(pts) - 1))
         rel_lbl = str(rel.get("type", "")).replace("_", " ").strip()
@@ -4303,10 +3228,9 @@ def group_title_box(figure, gid, style, align=None):
     gx, gy, gw, _ = item["box"]
     title = group_title(figure, item["record"])
     is_p = is_panel(item["record"])
-    is_ins = str(item["record"].get("kind", "")).strip().lower() == "inset"
     is_child = bool(item["record"].get("parent"))
     pad = CHILD_PAD if is_child else GROUP_PAD
-    bw = text_width(title, group_px, bold=True) + (24.0 if is_p else 20.0) + (14.0 if is_ins else 0.0)
+    bw = text_width(title, group_px, bold=True) + (24.0 if is_p else 20.0)
     bh = max(16.0, group_px * 1.50)
     al = align if align is not None else (getattr(figure, "title_align", {}) or {}).get(gid, "left")
     bx = (gx + gw - (pad - 4.5) - bw) if al == "right" else (gx + pad - 4.5)
@@ -4321,12 +3245,7 @@ def title_boxes(figure, style):
         out[gid + "-title"] = (bx - 1.5, by - 1.5, bw + 3.0, bh + 3.0)
     for nid, item in figure.nodes.items():
         if item["record"].get("n") not in (None, "") and item.get("box"):
-            nb = item["box"]
-            if _is_decision(item["record"]):
-                cx, cy = nb[0] + nb[2] * 0.26, nb[1] + nb[3] * 0.24
-            else:
-                cx, cy = nb[0], nb[1]
-            out[nid + "-badge"] = (cx - 8.5, cy - 8.5, 17.0, 17.0)
+            out[nid + "-badge"] = (item["box"][0] - 8.5, item["box"][1] - 8.5, 17.0, 17.0)
     return out
 
 
@@ -4348,7 +3267,7 @@ def _nearest_on_box(pt, box):
 
 def place_labels(figure, boxes, px, titles=None):
     """Put each edge label snug beside an unobstructed stretch of its own line with unmistakable ownership
-    (d_other >> d_own), optional 2-line wrapping for wide labels in tight gaps, bottom-to-top vertical pills
+    (d_other >> d_own), optional 2-line wrapping for wide labels in tight gaps, top-to-bottom vertical pills
     on long vertical runs, and a subtle leader tick + dot whenever another edge passes within 15 px (D37-D43)."""
     all_boxes = dict(boxes, **(titles or {}))
     all_box_rects = [(b[0], b[1], b[0] + b[2], b[1] + b[3]) for b in all_boxes.values()]
@@ -4395,12 +3314,6 @@ def place_labels(figure, boxes, px, titles=None):
                 wrapped = _split_cjk_pill_2lines(item["label"], px)
             else:
                 wrapped = wrap(item["label"], px, max(32.0, width * 0.56))
-                if len(wrapped) > 2:
-                    for frac in (0.66, 0.76, 0.85):
-                        w_try = wrap(item["label"], px, max(32.0, width * frac))
-                        if len(w_try) == 2:
-                            wrapped = w_try
-                            break
             if len(wrapped) == 2:
                 w2 = max(text_width(l, px) for l in wrapped)
                 if w2 < width - 5.0:
@@ -4611,54 +3524,10 @@ def place_labels(figure, boxes, px, titles=None):
                 chosen = tier_ok[0][1:]
                 break
         if chosen is None:
-            # Extended lateral offset sweep: step past a tight parallel vertical/horizontal bus into adjacent whitespace
-            ext_cands = []
-            for lines_v, w_v in variants:
-                nl = len(lines_v)
-                pill_w = w_v + 13.0
-                pill_h = top_pad + bot_pad + max(0, nl - 1) * line_step
-                for i in segments:
-                    p, q = points[i], points[i + 1]
-                    slen = seg_len(p, q)
-                    if slen < 14.0:
-                        continue
-                    is_vseg = abs(p[0] - q[0]) < 0.5
-                    for t in (0.5, 0.35, 0.65, 0.22, 0.78):
-                        x, y = p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t
-                        if is_vseg:
-                            by_mid = y - pill_h / 2.0 + top_pad
-                            for dx_off in (15.0, 21.0, 28.0, 36.0):
-                                ext_cands.append(((x + pill_w / 2.0 + dx_off, by_mid), (p, q), False, lines_v, w_v))
-                                ext_cands.append(((x - pill_w / 2.0 - dx_off, by_mid), (p, q), False, lines_v, w_v))
-                        else:
-                            for dy_off in (17.0, 23.0, 30.0):
-                                ext_cands.append(((x, y - (pill_h - top_pad) - dy_off), (p, q), False, lines_v, w_v))
-                                ext_cands.append(((x, y + top_pad + dy_off), (p, q), False, lines_v, w_v))
-            ext_ok = []
-            for at, own_seg, vert, lines_v, w_v in ext_cands:
-                box = label_box(at, w_v, px, has_sub, has_sup, vert, len(lines_v))
-                if any(boxes_meet(box, b, 0.2) for _, b in boxes.items()) or any(boxes_meet(box, b, 0.2) for _, b in (titles or {}).items()):
-                    continue
-                if any(boxes_meet(box, (px0, py0, px1 - px0, py1 - py0), 1.0) for px0, py0, px1, py1 in placed_rects):
-                    continue
-                if any(seg_hits(ep, eq, box, pad=0.5) for ep, eq in all_segs):
-                    continue
-                x0_e, y0_e, x1_e, y1_e = box[0], box[1], box[0] + box[2], box[1] + box[3]
-                f_hit = 1 if any(
-                    fx1 >= x0_e - 1.5 and fx0 <= x1_e + 1.5 and fy1 >= y0_e - 1.5 and fy0 <= y1_e + 1.5
-                    for (fx0, fx1), (fy0, fy1) in frame_seg_rects
-                ) else 0
-                d_own = box_to_seg_dist(box, own_seg[0], own_seg[1])
-                ext_ok.append((f_hit, d_own, len(lines_v), at, vert, lines_v, w_v, own_seg))
-            if ext_ok:
-                ext_ok.sort(key=lambda it: (it[0], it[1], it[2]))
-                chosen = ext_ok[0][3:]
-        if chosen is None:
             valid = [ci for ci in range(len(candidates)) if min_box_sep[ci] >= 1.0 and min_placed_sep[ci] >= 1.0]
             if valid:
                 best_ci = min(valid, key=lambda ci: (
                     sum(1 for ep, eq in all_segs if seg_hits(ep, eq, cand_boxes[ci], pad=0.5)),
-                    1 if _cand_geom(ci)[3] else 0,
                     -_score_cand(ci)[1],
                 ))
                 best_v = candidates[best_ci]
@@ -4713,7 +3582,7 @@ def layout_issues(figure, boxes, px, titles=None):
             short_stubs.append(record["id"])
         if record["a"] in boxes and record["b"] in boxes and not _valid_entry(points, boxes[record["a"]], boxes[record["b"]]):
             bad_entries.append(record["id"])
-    labels, label_edges, label_frames, placed = [], [], [], []
+    labels, label_edges, placed = [], [], []
     for item in figure.edges:
         if not item["label"] or not item.get("label_at"):
             continue
@@ -4726,8 +3595,6 @@ def layout_issues(figure, boxes, px, titles=None):
             labels.append("%s label on %s" % (item["record"]["id"], ",".join(sorted(covered) + other)))
         if any(seg_hits(ep, eq, box, pad=0.3) for ep, eq in all_segs):
             label_edges.append(item["record"]["id"])
-        if frame_segs and any(seg_hits(fp, fq, box, pad=0.0) for fp, fq in frame_segs):
-            label_frames.append(item["record"]["id"])
         placed.append((item["record"]["id"], box))
     along = []
     edge_crossings = 0
@@ -4739,9 +3606,8 @@ def layout_issues(figure, boxes, px, titles=None):
             if any(seg_cross(p[j], p[j + 1], q[k], q[k + 1], margin=2.0) for j in range(len(p) - 1) for k in range(len(q) - 1)):
                 edge_crossings += 1
     return {"overlaps": overlaps, "crossings": crossings, "title_crossings": title_crossings,
-            "labels": labels, "label_edges": label_edges, "label_frames": label_frames,
-            "frame_hugs": frame_hugs, "short_stubs": short_stubs, "bad_entries": bad_entries,
-            "along": along, "edge_crossings": edge_crossings}
+            "labels": labels, "label_edges": label_edges, "frame_hugs": frame_hugs,
+            "short_stubs": short_stubs, "bad_entries": bad_entries, "along": along, "edge_crossings": edge_crossings}
 
 
 # ----------------------------------------------------------------------------------------------- SVG writer
@@ -4751,576 +3617,87 @@ def fmt(value):
     return text.rstrip("0").rstrip(".") if "." in text else text
 
 
-_UNIT_TO_MM = {
-    "": 1.0, "mm": 1.0, "cm": 10.0,
-    "in": 25.4, "inch": 25.4, "inches": 25.4,
-    "px": 25.4 / 96.0,
-}
-_PAGE_PRESET_DIMS = {
-    "a4": (210.0, 297.0),
-    "a4-portrait": (210.0, 297.0),
-    "a4_portrait": (210.0, 297.0),
-    "a4-landscape": (297.0, 210.0),
-    "a4_landscape": (297.0, 210.0),
-    "16:9": (254.0, 143.0),
-    "4:3": (254.0, 190.0),
-    "letter": (215.9, 279.4),
-}
-_DIM_UNIT_RE = r"(mm|cm|inches|inch|in|px)?"
-_SINGLE_DIM_RE = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*" + _DIM_UNIT_RE + r"(?:\s|$)")
-_PAIR_DIM_RE = re.compile(
-    r"^\s*(\d+(?:\.\d+)?)\s*" + _DIM_UNIT_RE + r"\s*[x\u00d7]\s*(\d+(?:\.\d+)?)\s*" + _DIM_UNIT_RE + r"\s*$"
-)
-MAX_EXPLICIT_HEIGHT_MM = 420.0
-MAX_EXPLICIT_WIDTH_MM = 1000.0
-
-
-def _clamp_mm(val, max_mm=None):
-    v = max(20.0, float(val))
-    if max_mm is not None:
-        v = min(float(max_mm), v)
-    return round(v, 4)
-
-
-def _parse_mm(value, default=None, max_mm=None):
-    """Parse a positive length into mm (number or string with mm/cm/in/px), clamped to >= 20 mm (and <= max_mm)."""
+def _parse_mm(value, default=None):
+    """Parse a positive millimeter dimension (number or string like '180mm'), clamped to >= 20 mm."""
     if value is None or isinstance(value, bool):
         return default
     if isinstance(value, (int, float)):
         v = float(value)
-        return _clamp_mm(v, max_mm) if (math.isfinite(v) and v > 0) else default
-    match = _SINGLE_DIM_RE.match(str(value).strip().lower())
+        return max(20.0, v) if (math.isfinite(v) and v > 0) else default
+    match = re.match(r"^\s*(\d+(?:\.\d+)?)\s*(?:mm)?(?:\s|$)", str(value).strip().lower())
     if match:
         try:
-            num = float(match.group(1))
+            v = float(match.group(1))
         except ValueError:
             return default
-        unit = (match.group(2) or "").lower()
-        factor = _UNIT_TO_MM.get(unit, 1.0)
-        v = num * factor
-        return _clamp_mm(v, max_mm) if (math.isfinite(v) and v > 0) else default
+        return max(20.0, v) if (math.isfinite(v) and v > 0) else default
     return default
 
 
-def page_width_mm(fig, style=None):
-    """Resolve page width in mm from a fig dict (or raw page spec string/number).
-    Supports presets (single, double, slide, A4, A4-landscape, 16:9, 4:3, letter), dicts, and mm/cm/in/px."""
-    st = style if isinstance(style, dict) else DEFAULT_STYLE
-    default_w = max(20.0, float(st["pages"]["double"]))
-    page = fig.get("page", "double") if isinstance(fig, dict) else fig
-    if page is None:
-        return default_w
+def page_width_mm(fig, style):
+    default_w = max(20.0, float(style["pages"]["double"]))
+    page = fig.get("page", "double")
     if isinstance(page, (int, float)) and not isinstance(page, bool):
-        return _parse_mm(page, default_w, max_mm=MAX_EXPLICIT_WIDTH_MM)
+        return _parse_mm(page, default_w)
     if isinstance(page, dict):
-        return _parse_mm(page.get("w", page.get("width")), default_w, max_mm=MAX_EXPLICIT_WIDTH_MM)
+        return _parse_mm(page.get("w", page.get("width")), default_w)
     text = str(page or "").strip().lower()
-    if text in st["pages"]:
-        return max(20.0, float(st["pages"][text]))
-    if text in _PAGE_PRESET_DIMS:
-        return _PAGE_PRESET_DIMS[text][0]
-    pm = _PAIR_DIM_RE.match(text)
-    if pm:
-        u1 = (pm.group(2) or pm.group(4) or "").lower()
-        return _parse_mm(pm.group(1) + u1, default_w, max_mm=MAX_EXPLICIT_WIDTH_MM)
-    sm = re.match(r"^\s*(\d+(?:\.\d+)?)\s*" + _DIM_UNIT_RE + r"\s*$", text)
-    if sm:
-        return _parse_mm(text, default_w, max_mm=MAX_EXPLICIT_WIDTH_MM)
+    if text in style["pages"]:
+        return max(20.0, float(style["pages"][text]))
+    match = re.match(r"^\s*(\d+(?:\.\d+)?)\s*(?:mm)?\s*(?:[x\u00d7]\s*(\d+(?:\.\d+)?)\s*(?:mm)?)?\s*$", text)
+    if match:
+        return _parse_mm(match.group(1), default_w)
     return default_w
 
 
 def page_height_mm(fig):
-    """Resolve explicit page height in mm from a fig dict (or raw page spec), clamped to <= 420 mm."""
-    page = fig.get("page") if isinstance(fig, dict) else fig
-    if page is None or isinstance(page, (int, float, bool)):
-        return None
+    page = fig.get("page")
     if isinstance(page, dict):
         raw_h = page.get("h", page.get("height"))
-        return _parse_mm(raw_h, None, max_mm=MAX_EXPLICIT_HEIGHT_MM) if raw_h not in (None, "") else None
-    text = str(page or "").strip().lower()
-    if text in _PAGE_PRESET_DIMS:
-        return _clamp_mm(_PAGE_PRESET_DIMS[text][1], MAX_EXPLICIT_HEIGHT_MM)
-    pm = _PAIR_DIM_RE.match(text)
-    if pm:
-        u2 = (pm.group(4) or pm.group(2) or "").lower()
-        return _parse_mm(pm.group(3) + u2, None, max_mm=MAX_EXPLICIT_HEIGHT_MM)
-    return None
+        return _parse_mm(raw_h, None) if raw_h not in (None, "") else None
+    match = re.match(r"^\s*\d+(?:\.\d+)?\s*(?:mm)?\s*[x\u00d7]\s*(\d+(?:\.\d+)?)", str(page or "").lower())
+    return _parse_mm(match.group(1), None) if match else None
 
 
-_TONE_CYCLE = ("feed", "reaction", "separation", "analysis")
-_TONE_ALIASES = {
-    "prep": "feed", "input": "feed", "supply": "feed", "upstream": "feed", "blue": "feed",
-    "synthesis": "reaction", "cultivation": "reaction", "thermal": "reaction", "core": "reaction", "amber": "reaction",
-    "purification": "separation", "downstream": "separation", "recovery": "separation", "teal": "separation",
-    "characterization": "analysis", "detection": "analysis", "assay": "analysis", "control": "analysis", "indigo": "analysis",
-    "exhaust": "waste", "effluent": "waste", "disposal": "waste", "outlet": "waste", "brown": "waste",
-}
-_TONE_KEYWORDS = (
-    ("waste", ("waste", "exhaust", "vent", "effluent", "off-gas", "offgas", "tail gas", "disposal",
-               "drain", "residue", u"\u5e9f", u"\u5c3e\u6c14", u"\u6392\u653e", u"\u6392\u7a7a", u"\u6b8b\u6e23")),
-    ("analysis", ("analy", "characteriz", "detect", "assay", "measur", "monitor", "control", "daq",
-                  "sensor", "optic", "spectro", "chromato", "imaging", "microscop", "validat", "evaluat",
-                  "gc-ms", "hplc", "nmr", "xrd", "ftir", u"\u8868\u5f81", u"\u5206\u6790", u"\u68c0\u6d4b",
-                  u"\u6d4b\u5b9a", u"\u6d4b\u8bd5", u"\u76d1\u6d4b", u"\u63a7\u5236", u"\u6210\u50cf",
-                  u"\u8bc4\u4f30", u"\u9a8c\u8bc1")),
-    ("separation", ("separat", "purif", "distill", "extract", "filtrat", "filter", "condens", "cool",
-                    "quench", "dry", "collect", "recover", "recycle", "membran", "column", "centrifug",
-                    "downstream", "fraction", "harvest", "product", u"\u5206\u79bb", u"\u7eaf\u5316",
-                    u"\u7cbe\u998f", u"\u84b8\u998f", u"\u8403\u53d6", u"\u8fc7\u6ee4", u"\u51b7\u51dd",
-                    u"\u51b7\u5374", u"\u5e72\u71e5", u"\u6536\u96c6", u"\u56de\u6536", u"\u5faa\u73af",
-                    u"\u6d53\u7f29", u"\u4ea7\u7269", u"\u4e0b\u6e38")),
-    ("reaction", ("react", "synthes", "cataly", "ferment", "cultiv", "cultur", "incubat", "express",
-                  "furnace", "pyroly", "calcin", "thermo", "polymer", "convert", "transform", "digest",
-                  "amplif", "pathway", "signal", "nucleus", "mitochondri", u"\u53cd\u5e94", u"\u5408\u6210",
-                  u"\u50ac\u5316", u"\u53d1\u9175", u"\u57f9\u517b", u"\u5b75\u80b2", u"\u8868\u8fbe",
-                  u"\u52a0\u70ed", u"\u7145\u70e7", u"\u70ed\u89e3", u"\u8f6c\u5316", u"\u901a\u8def")),
-    ("feed", ("feed", "inlet", "supply", "prep", "pretreat", "pre-treat", "raw", "reagent", "material",
-              "input", "stock", "buffer", "media", "precursor", "sample", "upstream", "design", "screen",
-              "construct", "clone", "extracellular", "cytoplasm", u"\u8fdb\u6599", u"\u539f\u6599",
-              u"\u4f9b\u7ed9", u"\u4f9b\u6c14", u"\u914d\u6599", u"\u8bd5\u5242", u"\u524d\u5904\u7406",
-              u"\u5236\u5907", u"\u51c6\u5907", u"\u6837\u672c", u"\u6837\u54c1", u"\u4e0a\u6e38",
-              u"\u8bbe\u8ba1", u"\u6784\u5efa", u"\u7b5b\u9009", u"\u5e95\u7269")),
-)
+def _data_src(record):
+    """Join all cited source unit IDs from s, s2, s3 without duplicates for SVG data-src."""
+    ids = []
+    for key in ("s", "s2", "s3"):
+        for val in tf_core.as_list(record.get(key)):
+            sv = str(val).strip()
+            if sv and sv not in ids:
+                ids.append(sv)
+    return ",".join(ids)
 
 
-def _group_palette(record, style, cycle_idx=0):
-    """Pick a WCAG 2.1 AAA 5-tone Nature/NPG palette for a group (honoring optional group.tone override)."""
-    gkind = str(record.get("kind", "") or "").strip().lower()
-    if gkind == "panel":
-        return "panel", {
-            "fill": "#ffffff", "header": "#e2e8f0", "bar": "#0f172a",
-            "border": (style.get("group") or {}).get("panel_stroke", "#64748b"),
-            "header_border": "#94a3b8",
-        }
-    if gkind == "inset":
-        return "inset", {
-            "fill": "#ffffff", "header": "#e4eef7", "bar": "#1e3a5f",
-            "border": "#1e3a5f", "header_border": "#94a3b8",
-        }
-    pals = style.get("group_palettes") or DEFAULT_STYLE["group_palettes"]
-    raw_tone = str(record.get("tone", "") or "").strip().lower()
-    tone = _TONE_ALIASES.get(raw_tone, raw_tone)
-    if tone in pals:
-        return tone, dict(pals[tone])
-    blob = (str(record.get("label", "")) + " " + gkind).lower()
-    for tname, kws in _TONE_KEYWORDS:
-        if any(kw in blob for kw in kws):
-            if tname in pals:
-                return tname, dict(pals[tname])
-    fallback = _TONE_CYCLE[cycle_idx % len(_TONE_CYCLE)]
-    return fallback, dict(pals.get(fallback, DEFAULT_STYLE["group_palettes"]["feed"]))
+_NORM_TO_SIDE = {(-1.0, 0.0): "left", (1.0, 0.0): "right", (0.0, -1.0): "top", (0.0, 1.0): "bottom"}
 
 
-_MILESTONE_WORDS = ("milestone", "conclusion", "optimal", "deliverable", "summary", "result",
-                    u"\u6700\u4f18", u"\u673a\u5236", u"\u7ed3\u8bba", u"\u91cc\u7a0b\u7891", u"\u603b\u7ed3")
-_WASTE_WORDS = ("waste", "exhaust", "off-gas", "offgas", "tail gas", "effluent", "vent gas", "flue gas",
-                u"\u5e9f\u6db2", u"\u5e9f\u6c14", u"\u5c3e\u6c14", u"\u5e9f\u6599", u"\u6392\u7a7a")
+def _edge_port_side(pt, adj_pt, box):
+    """Determine the actual drawn box side ('left'|'right'|'top'|'bottom') for a terminal endpoint."""
+    dx, dy = adj_pt[0] - pt[0], adj_pt[1] - pt[1]
+    length = math.hypot(dx, dy)
+    if box is not None:
+        norms = _point_normal(pt, box)
+        if len(norms) == 1:
+            return _NORM_TO_SIDE[norms[0]]
+        if len(norms) > 1 and length > 1e-6:
+            best_n = max(norms, key=lambda n: dx * n[0] + dy * n[1])
+            return _NORM_TO_SIDE[best_n]
+    if abs(dx) >= abs(dy):
+        return "right" if dx >= 0 else "left"
+    return "bottom" if dy >= 0 else "top"
 
 
-_BIO_ORGANELLE_RE = re.compile(
-    u"(?<![a-z])(?:"
-    u"vesicles?|autophagosomes?|autolysosomes?|phagophores?|omegasomes?|amphisomes?|"
-    u"lysosomes?|endosomes?|exosomes?|peroxisomes?|mitochondri(?:on|a|al)|chloroplasts?|"
-    u"ribosomes?|proteasomes?|golgi|endoplasmic reticulum|vacuoles?|nucleolus|nucleus|"
-    u"cytoplasm|cytosol|plasma membrane|lipid droplets?|secretory granules?|"
-    u"multivesicular bod(?:y|ies)|mvbs?|organelles?|isolation membrane"
-    u")(?![a-z])|"
-    u"\u56ca\u6ce1|\u81ea\u566c\u4f53|\u81ea\u566c\u6eb6\u9176\u4f53|\u6eb6\u9176\u4f53|"
-    u"\u5185\u4f53|\u5916\u6ccc\u4f53|\u7ebf\u7c92\u4f53|\u5185\u8d28\u7f51|\u9ad8\u5c14\u57fa\u4f53|"
-    u"\u8fc7\u6c27\u5316\u7269\u9176\u4f53|\u6838\u7cd6\u4f53|\u86cb\u767d\u9176\u4f53|"
-    u"\u7ec6\u80de\u5668|\u7ec6\u80de\u6838|\u53f6\u7eff\u4f53|\u6db2\u6ce1|\u8102\u6ef4",
-    re.IGNORECASE,
-)
-_BIO_PROTEIN_RE = re.compile(
-    u"(?<![a-z])(?:"
-    u"[a-z0-9\\-]*kinases?|[a-z0-9\\-]*phosphatases?|[a-z0-9\\-]*gtpases?|[a-z0-9\\-]*atpases?|"
-    u"[a-z0-9\\-]*proteases?|[a-z0-9\\-]*peptidases?|[a-z0-9\\-]*ligases?|[a-z0-9\\-]*synthases?|"
-    u"[a-z0-9\\-]*synthetases?|[a-z0-9\\-]*transferases?|[a-z0-9\\-]*dehydrogenases?|"
-    u"[a-z0-9\\-]*reductases?|[a-z0-9\\-]*oxidases?|[a-z0-9\\-]*hydrolases?|"
-    u"[a-z0-9\\-]*polymerases?|[a-z0-9\\-]*helicases?|[a-z0-9\\-]*nucleases?|"
-    u"[a-z0-9\\-]*ubiquitinases?|enzymes?|proteins?|regulators?|transcription factors?|"
-    u"adaptors?|scaffolds?|chaperones?|receptors?|antibod(?:y|ies)|subunits?|"
-    u"heterodimers?|homodimers?|multiprotein|snares?|escrts?(?:-[iv0-9]+)?|"
-    u"rab\\d+[a-z]?|atg\\d+[a-z]?|vps\\d+[a-z]?|ulk[12]|mtorc[12]|mtor|ampk|"
-    u"beclin[\\s\\-]?1|lc3(?:-[i12]+)?|gabarap|p62|sqstm1|tfeb|tsc[12]|rheb|"
-    u"rag[a-d]|ragulator|gator[12]|pi3kc3|pik3c3|wipi[1-4]?|stx17|snap29|vamp[78]|"
-    u"lamp[12]|hops|rubicon|uvrag|ambra1|fip200|p53|akt|erk[12]?|mapk|nf-?kb|"
-    u"stat[1-6]|jak[1-3]|socs[1-7]|bcl-?2|caspase[\\s\\-]?\\d*|pink1|parkin|drp1|mfn[12]|"
-    u"(?:protein|signaling|kinase|core|fusion|initiation|nucleation|conjugation|regulatory|tethering) complex"
-    u")(?![a-z])|"
-    u"\u86cb\u767d|\u6fc0\u9176|\u78f7\u9178\u9176|\u6c34\u89e3\u9176|\u8fde\u63a5\u9176|"
-    u"\u5408\u6210\u9176|\u590d\u5408\u7269|\u590d\u5408\u4f53|\u8c03\u8282\u56e0\u5b50|"
-    u"\u8c03\u63a7\u56e0\u5b50|\u8f6c\u5f55\u56e0\u5b50|\u53d7\u4f53|\u6297\u4f53|"
-    u"\u4f34\u4fa3|\u63a5\u5934|\u4e9a\u57fa",
-    re.IGNORECASE,
-)
-_BIO_COMPLEX_ACR_RE = re.compile(r"\b[A-Z][A-Za-z0-9\-/]{1,12}\s+[Cc]omplex(?:es)?\b|\bComplex\s+[IV1-5]+\b")
-_BIO_DRUG_RE = re.compile(
-    u"(?<![a-z])(?:"
-    u"rapamycin|bafilomycin(?:\\s*a1)?|chloroquine|hydroxychloroquine|wortmannin|"
-    u"torin(?:\\s*[12])?|3-ma|3-methyladenine|ly294002|spautin(?:-?1)?|sar405|"
-    u"brefeldin(?:\\s*a)?|tunicamycin|thapsigargin|staurosporine|doxorubicin|"
-    u"cisplatin|paclitaxel|metformin|resveratrol|spermidine|trehalose|"
-    u"pi3p|pi\\(3\\)p|pip[23]|pi\\([345,]+\\)p[23]?|phospholipids?|phosphatidylethanolamine|"
-    u"ceramides?|cholesterol|fatty acids?|sphingolipids?|diacylglycerol|lipids?|"
-    u"inhibitors?|agonists?|antagonists?|small molecules?|drugs?|"
-    u"atp|adp|amp|gtp|gdp|camp|cgmp|nad\\+?|nadh|nadph|fad|fadh2|acetyl-coa|"
-    u"ros|glutathione|gsh|amino acids?|ubiquitin|cytokines?|chemokines?|metabolites?"
-    u")(?![a-z])|"
-    u"\u96f7\u5e15\u9709\u7d20|\u5df4\u5f17\u6d1b\u9709\u7d20|\u6c2f\u55b9|\u6291\u5236\u5242|"
-    u"\u6fc0\u52a8\u5242|\u62ee\u6297\u5242|\u5c0f\u5206\u5b50|\u836f\u7269|\u8102\u8d28|"
-    u"\u78f7\u8102|\u4ee3\u8c22\u7269|\u5e95\u7269|\u8f85\u56e0\u5b50|\u914d\u4f53|\u6c28\u57fa\u9178",
-    re.IGNORECASE,
-)
-_BIO_GENE_RE = re.compile(
-    u"(?<![a-z])(?:"
-    u"mrna|trna|rrna|mirna|sirna|shrna|lncrna|sgrna|grna|cdna|dna|rna|"
-    u"genes?|promoters?|enhancers?|operons?|plasmids?|crispr|cas9|"
-    u"exons?|introns?|chromatin|histones?|genomes?|transcripts?"
-    u")(?![a-z])|"
-    u"\u57fa\u56e0|\u542f\u52a8\u5b50|\u589e\u5f3a\u5b50|\u8d28\u7c92|\u6838\u9178|"
-    u"\u67d3\u8272\u4f53|\u67d3\u8272\u8d28|\u8f6c\u5f55\u672c",
-    re.IGNORECASE,
-)
-
-
-def _node_role(record, icon, style):
-    """Auto-classify a node into a WCAG 2.1 AAA semantic role tier while preserving its outer bbox."""
-    roles = style.get("node_roles") or DEFAULT_STYLE["node_roles"]
-    explicit = str(record.get("role", "") or "").strip().lower()
-    if explicit in roles:
-        return explicit, dict(roles[explicit])
-    if _is_decision(record):
-        return "decision", dict(roles.get("decision", DEFAULT_STYLE["node_roles"]["decision"]))
-    sym = str(record.get("sym", "") or "").strip().lower()
-    kind = str(record.get("kind", "") or "").strip().lower()
-    lbl_raw = str(record.get("label", "") or "").strip()
-    lbl_low = lbl_raw.lower()
-    if sym in ("milestone", "terminal", "start", "end") or kind in ("milestone", "terminal", "result", "conclusion"):
-        return "milestone", dict(roles.get("milestone", DEFAULT_STYLE["node_roles"]["milestone"]))
-    if any(w in lbl_low for w in _MILESTONE_WORDS):
-        if kind in ("", "step", "node", "stage", "outcome", "output"):
-            return "milestone", dict(roles.get("milestone", DEFAULT_STYLE["node_roles"]["milestone"]))
-    if icon == "vesicle" or kind in ("organelle", "vesicle", "autophagosome", "lysosome", "endosome", "compartment") or sym in ("organelle", "vesicle"):
-        return "organelle", dict(roles.get("organelle", DEFAULT_STYLE["node_roles"]["organelle"]))
-    if kind in ("cell", "bio_cell", "organism", "tissue", "strain") or sym in ("cell", "bio_cell"):
-        return "cell", dict(roles.get("cell", DEFAULT_STYLE["node_roles"]["cell"]))
-    if icon == "bio_cell":
-        if lbl_raw and _BIO_ORGANELLE_RE.search(lbl_low):
-            return "organelle", dict(roles.get("organelle", DEFAULT_STYLE["node_roles"]["organelle"]))
-        return "cell", dict(roles.get("cell", DEFAULT_STYLE["node_roles"]["cell"]))
-    if icon == "small_molecule" or kind in (
-        "metabolite", "ligand", "cofactor", "small_molecule", "substrate", "atp", "ion",
-        "drug", "inhibitor", "lipid", "activator", "agonist", "antagonist", "compound", "hormone",
-    ) or sym in ("metabolite", "drug", "inhibitor", "lipid", "small_molecule"):
-        return "metabolite", dict(roles.get("metabolite", DEFAULT_STYLE["node_roles"]["metabolite"]))
-    if kind in (
-        "protein", "enzyme", "receptor", "antibody", "kinase", "complex", "gtpase", "atpase",
-        "phosphatase", "ligase", "regulator", "factor", "chaperone", "scaffold", "adaptor",
-        "subunit", "protease", "transporter", "channel", "snare",
-    ) or sym in ("protein", "receptor", "antibody"):
-        return "protein", dict(roles.get("protein", DEFAULT_STYLE["node_roles"]["protein"]))
-    if icon in ("protein", "receptor", "antibody"):
-        if icon == "protein" and lbl_raw and _BIO_DRUG_RE.search(lbl_low) and not _BIO_PROTEIN_RE.search(lbl_low):
-            return "metabolite", dict(roles.get("metabolite", DEFAULT_STYLE["node_roles"]["metabolite"]))
-        return "protein", dict(roles.get("protein", DEFAULT_STYLE["node_roles"]["protein"]))
-    if icon in ("dna", "plasmid") or kind in ("gene", "dna", "rna", "mrna", "plasmid", "vector", "promoter", "nucleic_acid") or sym in ("gene", "dna", "plasmid"):
-        return "gene", dict(roles.get("gene", DEFAULT_STYLE["node_roles"]["gene"]))
-    if kind in ("waste", "exhaust", "outlet", "drain", "effluent") or any(w in lbl_low for w in _WASTE_WORDS):
-        return "waste", dict(roles.get("waste", DEFAULT_STYLE["node_roles"]["waste"]))
-    if icon in ("controller", "sensor") or kind in ("control", "controller", "sensor", "plc", "feedback", "signal"):
-        return "control", dict(roles.get("control", DEFAULT_STYLE["node_roles"]["control"]))
-    if icon in ("analyzer", "detector", "microscope", "microplate", "gel") or kind in ("assay", "analysis", "analyzer", "characterization", "measurement", "test"):
-        return "assay", dict(roles.get("assay", DEFAULT_STYLE["node_roles"]["assay"]))
-    if kind in ("reagent", "material", "chemical", "sample", "feed", "feedstock", "buffer", "media", "solvent", "gas", "catalyst", "input") or icon == "cylinder":
-        return "reagent", dict(roles.get("reagent", DEFAULT_STYLE["node_roles"]["reagent"]))
-    if icon in ("vessel", "tube_reactor", "bioreactor", "column", "furnace", "echem", "exchanger") or kind in ("reactor", "core", "apparatus"):
-        return "core_apparatus", dict(roles.get("core_apparatus", DEFAULT_STYLE["node_roles"]["core_apparatus"]))
-    # Label-based biological role classification for icon-free nodes that would otherwise stay plain white aux_apparatus
-    if not icon and lbl_raw:
-        if _BIO_ORGANELLE_RE.search(lbl_low):
-            return "organelle", dict(roles.get("organelle", DEFAULT_STYLE["node_roles"]["organelle"]))
-        if _BIO_GENE_RE.search(lbl_low):
-            return "gene", dict(roles.get("gene", DEFAULT_STYLE["node_roles"]["gene"]))
-        if _BIO_DRUG_RE.search(lbl_low) and not _BIO_PROTEIN_RE.search(lbl_low):
-            return "metabolite", dict(roles.get("metabolite", DEFAULT_STYLE["node_roles"]["metabolite"]))
-        if _BIO_PROTEIN_RE.search(lbl_low) or _BIO_COMPLEX_ACR_RE.search(lbl_raw):
-            return "protein", dict(roles.get("protein", DEFAULT_STYLE["node_roles"]["protein"]))
-    return "aux_apparatus", dict(roles.get("aux_apparatus", DEFAULT_STYLE["node_roles"]["aux_apparatus"]))
-
-
-def _chamfer_tr_path(x, y, w, h, r, ch):
-    """Closed <path Z> rounded rect with a top-right chamfer dog-ear (exact outer bbox preserved, zero <polygon>)."""
-    r = min(r, w * 0.2, h * 0.25)
-    ch = min(ch, w * 0.25, h * 0.42)
-    return (
-        "M%s,%s L%s,%s L%s,%s L%s,%s Q%s,%s %s,%s L%s,%s Q%s,%s %s,%s L%s,%s Q%s,%s %s,%s Z" % (
-            fmt(x + r), fmt(y),
-            fmt(x + w - ch), fmt(y),
-            fmt(x + w), fmt(y + ch),
-            fmt(x + w), fmt(y + h - r),
-            fmt(x + w), fmt(y + h), fmt(x + w - r), fmt(y + h),
-            fmt(x + r), fmt(y + h),
-            fmt(x), fmt(y + h), fmt(x), fmt(y + h - r),
-            fmt(x), fmt(y + r),
-            fmt(x), fmt(y), fmt(x + r), fmt(y),
-        )
-    )
-
-
-def _bevel_bot_path(x, y, w, h, r, bv):
-    """Closed <path Z> rounded rect with bottom-left and bottom-right corner bevels (zero <polygon>)."""
-    r = min(r, w * 0.2, h * 0.25)
-    bv = min(bv, w * 0.22, h * 0.38)
-    return (
-        "M%s,%s L%s,%s Q%s,%s %s,%s L%s,%s L%s,%s L%s,%s L%s,%s L%s,%s Q%s,%s %s,%s Z" % (
-            fmt(x + r), fmt(y),
-            fmt(x + w - r), fmt(y),
-            fmt(x + w), fmt(y), fmt(x + w), fmt(y + r),
-            fmt(x + w), fmt(y + h - bv),
-            fmt(x + w - bv), fmt(y + h),
-            fmt(x + bv), fmt(y + h),
-            fmt(x), fmt(y + h - bv),
-            fmt(x), fmt(y + r),
-            fmt(x), fmt(y), fmt(x + r), fmt(y),
-        )
-    )
-
-
-def _top_cap_path(x, y, w, cap_h, r):
-    """Closed <path Z> rounded top accent cap flush inside a rounded card's upper border (zero <polygon>)."""
-    r = min(r, w * 0.25, cap_h * 1.6)
-    return (
-        "M%s,%s L%s,%s Q%s,%s %s,%s L%s,%s L%s,%s L%s,%s Q%s,%s %s,%s Z" % (
-            fmt(x + r), fmt(y),
-            fmt(x + w - r), fmt(y),
-            fmt(x + w), fmt(y), fmt(x + w), fmt(y + min(r, cap_h)),
-            fmt(x + w), fmt(y + cap_h),
-            fmt(x), fmt(y + cap_h),
-            fmt(x), fmt(y + min(r, cap_h)),
-            fmt(x), fmt(y), fmt(x + r), fmt(y),
-        )
-    )
-
-
-def _inset_facing_corners(src_box, dst_box):
-    """Choose the two facing corner pairs ((s1, d1), (s2, d2)) connecting zoom_of bbox to an inset card."""
-    sx, sy, sw, sh = src_box
-    dx, dy, dw, dh = dst_box
-    scx, scy = sx + sw / 2.0, sy + sh / 2.0
-    dcx, dcy = dx + dw / 2.0, dy + dh / 2.0
-    vx, vy = dcx - scx, dcy - scy
-    h_gap = max(dx - (sx + sw), sx - (dx + dw))
-    v_gap = max(dy - (sy + sh), sy - (dy + dh))
-    if h_gap >= v_gap and (h_gap > -4.0 or abs(vx) >= abs(vy)):
-        if vx >= 0:
-            return ((sx + sw, sy), (dx, dy)), ((sx + sw, sy + sh), (dx, dy + dh))
-        return ((sx, sy), (dx + dw, dy)), ((sx, sy + sh), (dx + dw, dy + dh))
-    if vy >= 0:
-        return ((sx, sy + sh), (dx, dy)), ((sx + sw, sy + sh), (dx + dw, dy))
-    return ((sx, sy), (dx, dy + dh)), ((sx + sw, sy), (dx + dw, dy + dh))
-
-
-def _collect_crossings(edge_geoms, scale):
-    """Detect orthogonal edge-edge crossings on final scaled canvas polylines.
-    edge_geoms: list of dicts with 'line' (scaled points), 'width' (scaled stroke width), 'kind', 'stroke'.
-    Priority: thinner/secondary edges hop over heavier trunks (e.g. material); equal stroke width ->
-    horizontal hops upward over vertical. Skips hops within S(7.0) px of a corner bend or endpoint.
-    Returns (hops_by_edge_seg, total_crossing_hops) where hops_by_edge_seg[(ei, si)] = [(coord, under_w), ...]."""
-    skip_d = 7.0 * scale
-    under_margin = 2.0 * scale
-    h_segs = []  # (ei, si, y, x0, x1, width)
-    v_segs = []  # (ei, si, x, y0, y1, width)
-    for ei, eg in enumerate(edge_geoms):
-        pts = eg["line"]
-        w = eg["width"]
-        for si in range(len(pts) - 1):
-            px, py = pts[si]
-            qx, qy = pts[si + 1]
-            if abs(py - qy) < 0.5:
-                x0, x1 = (px, qx) if px <= qx else (qx, px)
-                if x1 - x0 > 2.0 * under_margin:
-                    h_segs.append((ei, si, (py + qy) * 0.5, x0, x1, w))
-            elif abs(px - qx) < 0.5:
-                y0, y1 = (py, qy) if py <= qy else (qy, py)
-                if y1 - y0 > 2.0 * under_margin:
-                    v_segs.append((ei, si, (px + qx) * 0.5, y0, y1, w))
-    hops = {}
-    seen_pts = set()
-    for hei, hsi, hy, hx0, hx1, hw in h_segs:
-        for vei, vsi, vx, vy0, vy1, vw in v_segs:
-            if hei == vei:
-                continue
-            if not (hx0 + under_margin < vx < hx1 - under_margin and vy0 + under_margin < hy < vy1 - under_margin):
-                continue
-            # Determine which segment hops over: strictly thinner hops over heavier; tie -> horizontal hops over vertical
-            if hw < vw - 0.01 * scale:
-                h_hops = True
-            elif vw < hw - 0.01 * scale:
-                h_hops = False
-            else:
-                h_hops = True
-            if h_hops:
-                if vx - hx0 < skip_d or hx1 - vx < skip_d:
-                    continue
-                key = (hei, hsi, round(vx, 1))
-                if key not in seen_pts:
-                    seen_pts.add(key)
-                    hops.setdefault((hei, hsi), []).append((vx, vw))
-            else:
-                if hy - vy0 < skip_d or vy1 - hy < skip_d:
-                    continue
-                key = (vei, vsi, round(hy, 1))
-                if key not in seen_pts:
-                    seen_pts.add(key)
-                    hops.setdefault((vei, vsi), []).append((hy, hw))
-    total = 0
-    for k in sorted(hops):
-        raw = sorted(hops[k], key=lambda item: item[0])
-        dedup = []
-        for coord, uw in raw:
-            if dedup and abs(coord - dedup[-1][0]) < 0.5:
-                dedup[-1] = (dedup[-1][0], max(dedup[-1][1], uw))
-            else:
-                dedup.append((coord, uw))
-        hops[k] = dedup
-        total += len(dedup)
-    return hops, total
-
-
-def _cluster_hops(hop_list, r):
-    """Merge consecutive crossings spaced < 2.6 * r along one segment into a single flat-topped viaduct cluster."""
-    if not hop_list:
-        return []
-    thresh = 2.6 * r
-    clusters = [[hop_list[0]]]
-    for item in hop_list[1:]:
-        if item[0] - clusters[-1][-1][0] < thresh:
-            clusters[-1].append(item)
-        else:
-            clusters.append([item])
-    return clusters
-
-
-def _split_line_with_hops(pts, ei, hops_map, r):
-    """Split a scaled orthogonal polyline cleanly across every [c0 - r, c1 + r] hop/viaduct interval.
-    Returns (sub_polylines, hop_specs) where each hop_spec is (is_horiz, fixed_coord, cluster)."""
-    if len(pts) < 2:
-        return [pts], []
-    sub_lines = []
-    cur = [pts[0]]
-    hop_specs = []
-    for si in range(len(pts) - 1):
-        p, q = pts[si], pts[si + 1]
-        seg_hops = hops_map.get((ei, si))
-        if not seg_hops:
-            cur.append(q)
-            continue
-        is_h = abs(p[1] - q[1]) < 0.5
-        clusters = _cluster_hops(seg_hops, r)
-        fixed = (p[1] + q[1]) * 0.5 if is_h else (p[0] + q[0]) * 0.5
-        for cl in clusters:
-            hop_specs.append((is_h, fixed, cl))
-        forward = (q[0] >= p[0]) if is_h else (q[1] >= p[1])
-        ordered_cl = clusters if forward else list(reversed(clusters))
-        lo_bound = min(p[0], q[0]) if is_h else min(p[1], q[1])
-        hi_bound = max(p[0], q[0]) if is_h else max(p[1], q[1])
-        for cl in ordered_cl:
-            a_c = max(lo_bound + 0.2, cl[0][0] - r)
-            b_c = min(hi_bound - 0.2, cl[-1][0] + r)
-            if forward:
-                enter_pt = (a_c, fixed) if is_h else (fixed, a_c)
-                exit_pt = (b_c, fixed) if is_h else (fixed, b_c)
-            else:
-                enter_pt = (b_c, fixed) if is_h else (fixed, b_c)
-                exit_pt = (a_c, fixed) if is_h else (fixed, a_c)
-            if seg_len(cur[-1], enter_pt) > 0.2:
-                cur.append(enter_pt)
-            if len(cur) >= 2:
-                sub_lines.append(cur)
-            cur = [exit_pt]
-        if seg_len(cur[-1], q) > 0.2:
-            cur.append(q)
-    if len(cur) >= 2:
-        sub_lines.append(cur)
-    return sub_lines, hop_specs
-
-
-def _bez_lerp(a, b, t):
-    return (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)
-
-
-def _cubic_sub(p0, p1, p2, p3, t0, t1):
-    q0, q1, q2 = _bez_lerp(p0, p1, t0), _bez_lerp(p1, p2, t0), _bez_lerp(p2, p3, t0)
-    r0, r1 = _bez_lerp(q0, q1, t0), _bez_lerp(q1, q2, t0)
-    s0 = _bez_lerp(r0, r1, t0)
-    u = (t1 - t0) / max(1e-9, 1.0 - t0)
-    a0, a1, a2 = _bez_lerp(s0, r1, u), _bez_lerp(r1, q2, u), _bez_lerp(q2, p3, u)
-    b0, b1 = _bez_lerp(a0, a1, u), _bez_lerp(a1, a2, u)
-    return s0, a0, b0, _bez_lerp(b0, b1, u)
-
-
-def _quad_sub(p0, p1, p2, t0, t1):
-    q0, q1 = _bez_lerp(p0, p1, t0), _bez_lerp(p1, p2, t0)
-    s0 = _bez_lerp(q0, q1, t0)
-    u = (t1 - t0) / max(1e-9, 1.0 - t0)
-    a0, a1 = _bez_lerp(s0, q1, u), _bez_lerp(q1, p2, u)
-    return s0, a0, _bez_lerp(a0, a1, u)
-
-
-def _hop_arc_paths(is_h, fixed, cluster, r, halo_r, stroke, hop_w, scale, halo_fill="#ffffff"):
-    """Build (halo_svgs, arc_svg) for one cubic-Bezier crossing hop or flat-topped quadratic viaduct.
-    Strokes the background-matched halo cleanly *along the elevated hopping arc* (never cutting a white
-    gap vertically across the continuous under-passing trunk). Uses ONLY cubic C / quadratic Q Beziers."""
-    c0, c1 = cluster[0][0], cluster[-1][0]
-    halo_w = hop_w + 2.4 * scale
-    if len(cluster) == 1:
-        if is_h:
-            p0, p1 = (c0 - r, fixed), (c0 - r, fixed - 1.35 * r)
-            p2, p3 = (c0 + r, fixed - 1.35 * r), (c0 + r, fixed)
-        else:
-            p0, p1 = (fixed, c0 - r), (fixed - 1.35 * r, c0 - r)
-            p2, p3 = (fixed - 1.35 * r, c0 + r), (fixed, c0 + r)
-        d = "M%s,%s C%s,%s %s,%s %s,%s" % (
-            fmt(p0[0]), fmt(p0[1]), fmt(p1[0]), fmt(p1[1]),
-            fmt(p2[0]), fmt(p2[1]), fmt(p3[0]), fmt(p3[1]),
-        )
-        h0, h1, h2, h3 = _cubic_sub(p0, p1, p2, p3, 0.20, 0.80)
-        halo_d = "M%s,%s C%s,%s %s,%s %s,%s" % (
-            fmt(h0[0]), fmt(h0[1]), fmt(h1[0]), fmt(h1[1]),
-            fmt(h2[0]), fmt(h2[1]), fmt(h3[0]), fmt(h3[1]),
-        )
-    else:
-        vh = 1.02 * r
-        if is_h:
-            lp0, lp1, lp2 = (c0 - r, fixed), (c0 - r, fixed - vh), (c0, fixed - vh)
-            rp0, rp1, rp2 = (c1, fixed - vh), (c1 + r, fixed - vh), (c1 + r, fixed)
-        else:
-            lp0, lp1, lp2 = (fixed, c0 - r), (fixed - vh, c0 - r), (fixed - vh, c0)
-            rp0, rp1, rp2 = (fixed - vh, c1), (fixed - vh, c1 + r), (fixed, c1 + r)
-        d = "M%s,%s Q%s,%s %s,%s L%s,%s Q%s,%s %s,%s" % (
-            fmt(lp0[0]), fmt(lp0[1]), fmt(lp1[0]), fmt(lp1[1]), fmt(lp2[0]), fmt(lp2[1]),
-            fmt(rp0[0]), fmt(rp0[1]), fmt(rp1[0]), fmt(rp1[1]), fmt(rp2[0]), fmt(rp2[1]),
-        )
-        hl0, hl1, hl2 = _quad_sub(lp0, lp1, lp2, 0.30, 1.0)
-        hr0, hr1, hr2 = _quad_sub(rp0, rp1, rp2, 0.0, 0.70)
-        halo_d = "M%s,%s Q%s,%s %s,%s L%s,%s Q%s,%s %s,%s" % (
-            fmt(hl0[0]), fmt(hl0[1]), fmt(hl1[0]), fmt(hl1[1]), fmt(hl2[0]), fmt(hl2[1]),
-            fmt(hr0[0]), fmt(hr0[1]), fmt(hr1[0]), fmt(hr1[1]), fmt(hr2[0]), fmt(hr2[1]),
-        )
-    halos = [
-        '<path d="%s" fill="none" stroke="%s" stroke-width="%s" stroke-opacity="0.96" '
-        'stroke-linecap="butt" stroke-linejoin="round" data-kind="hop-halo"/>' % (
-            halo_d, halo_fill, fmt(halo_w))
-    ]
-    arc = '<path d="%s" fill="none" stroke="%s" stroke-width="%s" stroke-linecap="round" stroke-linejoin="round"/>' % (
-        d, stroke, fmt(hop_w))
-    return halos, arc
+def _arrow_path_d(pts):
+    return "M%s,%s L%s,%s L%s,%s L%s,%s Z" % (
+        fmt(pts[0][0]), fmt(pts[0][1]), fmt(pts[1][0]), fmt(pts[1][1]),
+        fmt(pts[2][0]), fmt(pts[2][1]), fmt(pts[3][0]), fmt(pts[3][1]))
 
 
 def _edge_terminal(kind, tip, before, stroke, scale, look):
     """Compute (line_end_point, marker_svg, marker_name) for standard and SBGN biological edge kinds.
-    Zero <polygon> primitives (diamond uses closed <path ... Z/>)."""
+    Zero <polygon> primitives and zero elliptical 'A' arcs."""
     marker = str((look or {}).get("marker", "")).lower()
     if not marker:
         marker = {"inhibit": "tbar", "catalyze": "circle", "bind": "diamond"}.get(kind, "arrow")
@@ -5361,42 +3738,6 @@ def _edge_terminal(kind, tip, before, stroke, scale, look):
     else:
         head = arrow_head(tip, before, 7.2 * scale, 2.55 * scale, 0.78)
     return head[2], '<path d="%s" fill="%s" data-marker="arrow"/>' % (_arrow_path_d(head), stroke), "arrow"
-
-
-def _data_src(record):
-    """Join all cited source unit IDs from s, s2, s3 without duplicates for SVG data-src."""
-    ids = []
-    for key in ("s", "s2", "s3"):
-        for val in tf_core.as_list(record.get(key)):
-            sv = str(val).strip()
-            if sv and sv not in ids:
-                ids.append(sv)
-    return ",".join(ids)
-
-
-_NORM_TO_SIDE = {(-1.0, 0.0): "left", (1.0, 0.0): "right", (0.0, -1.0): "top", (0.0, 1.0): "bottom"}
-
-
-def _edge_port_side(pt, adj_pt, box):
-    """Determine the actual drawn box side ('left'|'right'|'top'|'bottom') for a terminal endpoint."""
-    dx, dy = adj_pt[0] - pt[0], adj_pt[1] - pt[1]
-    length = math.hypot(dx, dy)
-    if box is not None:
-        norms = _point_normal(pt, box)
-        if len(norms) == 1:
-            return _NORM_TO_SIDE[norms[0]]
-        if len(norms) > 1 and length > 1e-6:
-            best_n = max(norms, key=lambda n: dx * n[0] + dy * n[1])
-            return _NORM_TO_SIDE[best_n]
-    if abs(dx) >= abs(dy):
-        return "right" if dx >= 0 else "left"
-    return "bottom" if dy >= 0 else "top"
-
-
-def _arrow_path_d(pts):
-    return "M%s,%s L%s,%s L%s,%s L%s,%s Z" % (
-        fmt(pts[0][0]), fmt(pts[0][1]), fmt(pts[1][0]), fmt(pts[1][1]),
-        fmt(pts[2][0]), fmt(pts[2][1]), fmt(pts[3][0]), fmt(pts[3][1]))
 
 
 def render_figure(ledger, fig, style=None, units=None):
@@ -5502,6 +3843,19 @@ def render_figure(ledger, fig, style=None, units=None):
                 break
         return depth
 
+    def group_fill(gid, seen=None):          # panels are white; nested zones alternate tint and white cleanly across 2+ levels
+        record = figure.groups[gid]["record"]
+        if is_panel(record):
+            return "#ffffff"
+        seen = set() if seen is None else seen
+        if gid in seen:
+            return style["group"]["fill"]
+        seen.add(gid)
+        parent = record.get("parent")
+        if parent in figure.groups:
+            return style["group"]["fill"] if group_fill(parent, seen) == "#ffffff" else "#ffffff"
+        return style["group"]["fill"]
+
     labels = []
     add = out.append
     family = style["font_family"]
@@ -5541,265 +3895,81 @@ def render_figure(ledger, fig, style=None, units=None):
 
     layer("groups")
     group_px = fonts["group"] * PX_PER_PT
-    ordered_gids = sorted(figure.groups, key=lambda g: (group_depth(g), figure.groups[g]["box"][1], figure.groups[g]["box"][0], g))
-    group_pals = {}
-    group_fills = {}
-    tone_cycle_i = 0
-    for gid in ordered_gids:
-        rec = figure.groups[gid]["record"]
-        tone, pal = _group_palette(rec, style, cycle_idx=tone_cycle_i)
-        if tone not in ("panel", "inset"):
-            tone_cycle_i += 1
-        gfill = pal["fill"]
-        parent = rec.get("parent")
-        if tone not in ("panel", "inset") and parent in group_fills and group_fills[parent] != "#ffffff":
-            gfill = "#ffffff"
-        group_pals[gid] = (tone, pal)
-        group_fills[gid] = gfill
-    # Draw zoom-cone tie-lines for any kind='inset' group behind cards, edges, and nodes
-    for gid in ordered_gids:
-        item = figure.groups[gid]
-        rec = item["record"]
-        if str(rec.get("kind", "") or "").strip().lower() != "inset":
-            continue
-        zoom_id = str(rec.get("zoom_of", "") or "").strip()
-        if not zoom_id:
-            continue
-        src_obj = figure.nodes.get(zoom_id) or figure.groups.get(zoom_id)
-        if not src_obj or not src_obj.get("box"):
-            continue
-        sb_raw, db_raw = src_obj["box"], item["box"]
-        sb = (X(sb_raw[0]), Y(sb_raw[1]), S(sb_raw[2]), S(sb_raw[3]))
-        db = (X(db_raw[0]), Y(db_raw[1]), S(db_raw[2]), S(db_raw[3]))
-        (s1, d1), (s2, d2) = _inset_facing_corners(sb, db)
-        add('<g id=%s data-kind="zoom-cone" data-from=%s data-to=%s>' % (
-            quoteattr(gid + "-zoom"), quoteattr(zoom_id), quoteattr(gid)))
-        add('<path d="M%s,%s L%s,%s L%s,%s L%s,%s Z" fill="#cbd5e1" fill-opacity="0.15" stroke="none"/>' % (
-            fmt(s1[0]), fmt(s1[1]), fmt(d1[0]), fmt(d1[1]), fmt(d2[0]), fmt(d2[1]), fmt(s2[0]), fmt(s2[1])))
-        add('<path d="M%s,%s L%s,%s M%s,%s L%s,%s" fill="none" stroke="#64748b" stroke-width="%s" '
-            'stroke-dasharray="%s %s" stroke-linecap="round"/>' % (
-                fmt(s1[0]), fmt(s1[1]), fmt(d1[0]), fmt(d1[1]),
-                fmt(s2[0]), fmt(s2[1]), fmt(d2[0]), fmt(d2[1]),
-                fmt(S(0.9)), fmt(S(3.5)), fmt(S(2.5))))
-        add("</g>")
-    for gid in ordered_gids:
+    for gid in sorted(figure.groups, key=lambda g: (group_depth(g), figure.groups[g]["box"][1], figure.groups[g]["box"][0], g)):
         item = figure.groups[gid]
         record, box = item["record"], item["box"]
-        gkind = str(record.get("kind", "") or "").strip().lower()
-        is_p = (gkind == "panel")
-        is_comp = (gkind == "compartment")
-        is_ins = (gkind == "inset")
-        tone, pal = group_pals[gid]
-        gfill = group_fills[gid]
-        assumed_dash = " ".join(fmt(S(float(v))) for v in style["assumed"]["dash"].split())
-        dash = ' stroke-dasharray="%s"' % assumed_dash if record.get("_tier") == "assumed" else ""
-        gx, gy, gw, gh = X(box[0]), Y(box[1]), S(box[2]), S(box[3])
-        add('<g id=%s data-kind="group" data-group-kind=%s data-tone=%s data-src=%s><title>%s</title>%s' % (
-            quoteattr(gid), quoteattr(gkind or "zone"), quoteattr(tone), quoteattr(_data_src(record)),
-            escape(str(record.get("label", ""))), desc_str(record)))
-        if is_comp:
-            # Cell/Nature double-membrane rounded compartment
-            rx_c = min(S(14.0), gw * 0.25, gh * 0.25)
-            inset_c = S(2.6)
-            mem_solid = str(record.get("membrane", "") or "").strip().lower() == "solid"
-            inner_dash = "" if mem_solid else (' stroke-dasharray="%s %s"' % (fmt(S(4.0)), fmt(S(2.5))))
-            add('<rect x="%s" y="%s" width="%s" height="%s" rx="%s" fill="%s" stroke="%s" '
-                'stroke-opacity="0.72" stroke-width="%s"%s/>' % (
-                    fmt(gx), fmt(gy), fmt(gw), fmt(gh), fmt(rx_c), gfill, pal["bar"], fmt(S(1.2)), dash))
-            if gw > 2 * inset_c + 2.0 and gh > 2 * inset_c + 2.0:
-                add('<rect x="%s" y="%s" width="%s" height="%s" rx="%s" fill="none" stroke="%s" '
-                    'stroke-width="%s"%s/>' % (
-                        fmt(gx + inset_c), fmt(gy + inset_c), fmt(gw - 2 * inset_c), fmt(gh - 2 * inset_c),
-                        fmt(max(0.0, rx_c - inset_c)), pal["border"], fmt(S(0.95)), inner_dash))
-        elif is_ins:
-            ins_dash = assumed_dash if record.get("_tier") == "assumed" else ("%s %s" % (fmt(S(4.5)), fmt(S(2.8))))
-            add('<rect x="%s" y="%s" width="%s" height="%s" rx="%s" fill="#ffffff" stroke="#1e3a5f" '
-                'stroke-width="%s" stroke-dasharray="%s" filter="url(#node-shadow)"/>' % (
-                    fmt(gx), fmt(gy), fmt(gw), fmt(gh), fmt(S(7.0)), fmt(S(1.25)), ins_dash))
-        elif is_p:
-            p_stroke = style["group"].get("panel_stroke", "#64748b")
-            p_width = style["group"].get("panel_width", 1.15)
-            add('<rect x="%s" y="%s" width="%s" height="%s" rx="%s" fill="#ffffff" stroke="%s" stroke-width="%s"%s/>' % (
-                fmt(gx), fmt(gy), fmt(gw), fmt(gh), fmt(S(8.0)), p_stroke, fmt(S(p_width)), dash))
-        else:
-            g_width = style["group"].get("width", 0.95)
-            add('<rect x="%s" y="%s" width="%s" height="%s" rx="%s" fill="%s" stroke="%s" stroke-width="%s"%s/>' % (
-                fmt(gx), fmt(gy), fmt(gw), fmt(gh), fmt(S(7.0)), gfill, pal["border"], fmt(S(g_width)), dash))
+        is_p = is_panel(record)
+        dash = ' stroke-dasharray="%s"' % style["assumed"]["dash"] if record.get("_tier") == "assumed" else ""
+        rx = S(8) if is_p else S(7)
+        g_stroke = style["group"].get("panel_stroke", "#94a3b8") if is_p else style["group"].get("stroke", "#b8c5d6")
+        g_width = style["group"].get("panel_width", 1.0) if is_p else style["group"].get("width", 0.95)
+        add('<g id=%s data-kind="group" data-src=%s><title>%s</title>%s' % (
+            quoteattr(gid), quoteattr(_data_src(record)), escape(str(record.get("label", ""))), desc_str(record)))
+        add('<rect x="%s" y="%s" width="%s" height="%s" rx="%s" fill="%s" stroke="%s" stroke-width="%s"%s/>' % (
+            fmt(X(box[0])), fmt(Y(box[1])), fmt(S(box[2])), fmt(S(box[3])), fmt(rx), group_fill(gid),
+            g_stroke, fmt(S(g_width)), dash))
         add("</g>")
         group_titles.append((gid, box, group_title(figure, record)))
         labels.append(str(record.get("label", "")))
     add("</g>")
 
-    # Pre-classify nodes for role tiers & port nozzle decisions
-    node_roles_map = {}
-    for nid, nitem in figure.nodes.items():
-        node_roles_map[nid] = _node_role(nitem["record"], nitem.get("icon"), style)
-    fig_kind_low = str(fig.get("kind", "") or "").strip().lower()
-    rail_inline = getattr(figure, "rail_inline_edges", set()) or set()
-
     drawn_ports = {}
-    edge_geoms = []
-    port_nozzles = []
-    seen_nozzles = set()
+    layer("edges")
     for item in figure.edges:
         record = item["record"]
-        kind = item["kind"]
-        look = style["edges"][kind]
+        look = style["edges"][item["kind"]]
         dash = style["assumed"]["dash"] if record.get("_tier") == "assumed" else look["dash"]
         raw_pts = item["points"]
         points = [(X(p[0]), Y(p[1])) for p in raw_pts]
-        a_item = figure.nodes.get(record["a"]) or {}
-        b_item = figure.nodes.get(record["b"]) or {}
-        a_box = a_item.get("box")
-        b_box = b_item.get("box")
-        from_side, to_side = None, None
+        a_box = (figure.nodes.get(record["a"]) or {}).get("box")
+        b_box = (figure.nodes.get(record["b"]) or {}).get("box")
         if len(raw_pts) >= 2:
-            from_side = _edge_port_side(raw_pts[0], raw_pts[1], a_box)
-            to_side = _edge_port_side(raw_pts[-1], raw_pts[-2], b_box)
             drawn_ports[record["id"]] = {
-                "from_side": from_side,
-                "to_side": to_side,
+                "from_side": _edge_port_side(raw_pts[0], raw_pts[1], a_box),
+                "to_side": _edge_port_side(raw_pts[-1], raw_pts[-2], b_box),
                 "from_xy": [round(points[0][0], 2), round(points[0][1], 2)],
                 "to_xy": [round(points[-1][0], 2), round(points[-1][1], 2)],
             }
-            for pkey_field, nid_end, pt_end, side_end, is_dst in (
-                ("a_port", record["a"], points[0], from_side, False),
-                ("b_port", record["b"], points[-1], to_side, True),
-            ):
-                pname = str(record.get(pkey_field, "") or "").strip()
-                if not pname or nid_end not in figure.nodes:
-                    continue
-                nrec = figure.nodes[nid_end]["record"]
-                if _is_decision(nrec):
-                    continue
-                rname = node_roles_map[nid_end][0]
-                is_app_node = (fig_kind_low != "route" or bool(figure.nodes[nid_end].get("icon"))
-                               or rname in ("core_apparatus", "aux_apparatus", "assay", "control"))
-                if is_app_node:
-                    nkey = (nid_end, round(pt_end[0], 1), round(pt_end[1], 1))
-                    if nkey not in seen_nozzles:
-                        seen_nozzles.add(nkey)
-                        port_nozzles.append((pt_end, side_end, look["stroke"], is_dst, pname))
-        line_end, marker_svg, marker_name = _edge_terminal(kind, points[-1], points[-2], look["stroke"], scale, look)
+        line_end, marker_svg, marker_kind = _edge_terminal(item["kind"], points[-1], points[-2], look["stroke"], scale, look)
         line = points[:-1] + [line_end]
-        edge_geoms.append({
-            "item": item, "record": record, "kind": kind, "look": look, "dash": dash,
-            "points": points, "line": line, "width": S(float(look["width"])),
-            "stroke": look["stroke"], "marker_svg": marker_svg, "marker_name": marker_name,
-            "is_rail_inline": record["id"] in rail_inline,
-        })
-
-    scaled_group_fills = []
-    for gid in reversed(ordered_gids):
-        gb_raw = figure.groups[gid]["box"]
-        gk_low = str(figure.groups[gid]["record"].get("kind", "") or "").strip().lower()
-        gf_col = "#ffffff" if gk_low in ("panel", "inset") else group_fills.get(gid, "#ffffff")
-        scaled_group_fills.append((X(gb_raw[0]), Y(gb_raw[1]), X(gb_raw[0] + gb_raw[2]), Y(gb_raw[1] + gb_raw[3]), gf_col))
-
-    def _bg_fill_at(px, py):
-        for gx0, gy0, gx1, gy1, gf_col in scaled_group_fills:
-            if gx0 <= px <= gx1 and gy0 <= py <= gy1:
-                return gf_col
-        return "#ffffff"
-
-    hops_map, crossing_hops = _collect_crossings(edge_geoms, scale)
-    hop_r = S(3.6)
-    halo_r = S(4.6)
-    pending_halos = []
-    pending_arcs = []
-
-    layer("edges")
-    for ei, eg in enumerate(edge_geoms):
-        record = eg["record"]
-        kind = eg["kind"]
-        look = eg["look"]
-        dash = eg["dash"]
-        line = eg["line"]
         a_lbl = (ledger.get(record["a"]) or {}).get("label", record["a"])
         b_lbl = (ledger.get(record["b"]) or {}).get("label", record["b"])
-        add('<g id=%s data-kind=%s data-marker=%s data-from=%s data-to=%s data-src=%s><title>%s</title>%s' % (
-            quoteattr(record["id"]), quoteattr(kind), quoteattr(eg["marker_name"]),
-            quoteattr(record["a"]), quoteattr(record["b"]), quoteattr(_data_src(record)),
+        dm_attr = (' data-marker=%s' % quoteattr(marker_kind)) if marker_kind in ("tbar", "circle", "diamond") else ""
+        add('<g id=%s data-kind=%s%s data-from=%s data-to=%s data-src=%s><title>%s</title>%s' % (
+            quoteattr(record["id"]), quoteattr(item["kind"]), dm_attr, quoteattr(record["a"]), quoteattr(record["b"]),
+            quoteattr(_data_src(record)),
             escape("%s -> %s" % (a_lbl, b_lbl)), desc_str(record)))
-        if eg["is_rail_inline"] and len(eg["points"]) == 2:
-            p0, p1 = eg["points"][0], eg["points"][1]
-            mx = (p0[0] + p1[0]) * 0.5
-            my = (p0[1] + p1[1]) * 0.5
-            chev_len = min(S(8.4), max(S(5.0), (p1[0] - p0[0]) * 0.42))
-            chev = arrow_head((mx + chev_len * 0.5, my), (mx - chev_len * 0.5, my), chev_len, S(3.4), 0.72)
-            stem_x0 = p0[0] + S(2.0)
-            if chev[2][0] > stem_x0 + S(1.0):
-                add('<path d="M%s,%s L%s,%s" fill="none" stroke="%s" stroke-width="%s" stroke-linecap="round"/>' % (
-                    fmt(stem_x0), fmt(my), fmt(chev[2][0]), fmt(my), look["stroke"], fmt(S(max(1.1, look["width"])))))
-            add('<path d="%s" fill="%s" data-marker="chevron"/>' % (_arrow_path_d(chev), look["stroke"]))
-            add("</g>")
-            continue
-        sub_lines, hop_specs = _split_line_with_hops(line, ei, hops_map, hop_r)
-        dvals = [S(float(v)) for v in dash.split()] if dash else None
-        period = (sum(dvals) * (2 if len(dvals) % 2 else 1)) if dvals else 0.0
-        dvals_str = " ".join(fmt(v) for v in dvals) if dvals else ""
-        for sub_l in sub_lines:
-            dash_attr = ""
-            if dvals:
-                total_l = sum(seg_len(sub_l[i], sub_l[i + 1]) for i in range(len(sub_l) - 1))
-                offset = (dvals[0] * 0.9 - total_l) % period if period > 0.01 else 0.0
-                dash_attr = ' stroke-dasharray="%s" stroke-dashoffset="%s"' % (dvals_str, fmt(offset))
-            add('<path d="%s" fill="none" stroke="%s" stroke-width="%s" stroke-linecap="round" stroke-linejoin="round"%s/>' % (
-                rounded_path(sub_l, S(4.0)), look["stroke"], fmt(eg["width"]), dash_attr))
-        if dash and sub_lines and len(sub_lines[-1]) >= 2:
-            # Solid terminal connector so dashed corners and markers never look severed or floating (D40)
-            tail = sub_lines[-1]
-            p_prev, p_end = tail[-2], tail[-1]
+        dash_attr = ""
+        if dash:
+            dvals = [S(float(v)) for v in dash.split()]
+            period = sum(dvals) * (2 if len(dvals) % 2 else 1)
+            total_l = sum(seg_len(line[i], line[i + 1]) for i in range(len(line) - 1))
+            offset = (dvals[0] * 0.9 - total_l) % period if period > 0.01 else 0.0
+            dash_attr = ' stroke-dasharray="%s" stroke-dashoffset="%s"' % (" ".join(fmt(v) for v in dvals), fmt(offset))
+        add('<path d="%s" fill="none" stroke="%s" stroke-width="%s" stroke-linecap="round" stroke-linejoin="round"%s/>' % (
+            rounded_path(line, S(4.0)), look["stroke"], fmt(S(look["width"])), dash_attr))
+        if dash and len(line) >= 2:
+            # Solid terminal connector so dashed corners and arrowheads never look severed or floating (D40)
+            p_prev, p_end = line[-2], line[-1]
             d_last = seg_len(p_prev, p_end)
             if d_last > 0.5:
-                if len(tail) >= 3 and d_last <= S(16.0):
-                    p_pre2 = tail[-3]
+                if len(line) >= 3 and d_last <= S(16.0):
+                    p_pre2 = line[-3]
                     d_pre2 = seg_len(p_pre2, p_prev)
                     take2 = min(d_pre2, S(4.5))
                     if d_pre2 > 0.5:
                         c0 = (p_prev[0] + (p_pre2[0] - p_prev[0]) * (take2 / d_pre2),
                               p_prev[1] + (p_pre2[1] - p_prev[1]) * (take2 / d_pre2))
                         add('<path d="%s" fill="none" stroke="%s" stroke-width="%s" stroke-linecap="round" stroke-linejoin="round"/>' % (
-                            rounded_path([c0, p_prev, p_end], S(4.0)), look["stroke"], fmt(eg["width"])))
+                            rounded_path([c0, p_prev, p_end], S(4.0)), look["stroke"], fmt(S(look["width"]))))
                 else:
                     take = min(d_last, S(8.5))
                     c0 = (p_end[0] + (p_prev[0] - p_end[0]) * (take / d_last),
                           p_end[1] + (p_prev[1] - p_end[1]) * (take / d_last))
                     add('<path d="M%s,%s L%s,%s" fill="none" stroke="%s" stroke-width="%s" stroke-linecap="round"/>' % (
-                        fmt(c0[0]), fmt(c0[1]), fmt(p_end[0]), fmt(p_end[1]), look["stroke"], fmt(eg["width"])))
-        add(eg["marker_svg"])
+                        fmt(c0[0]), fmt(c0[1]), fmt(p_end[0]), fmt(p_end[1]), look["stroke"], fmt(S(look["width"]))))
+        add(marker_svg)
         add("</g>")
-        for is_h, fixed, cl in hop_specs:
-            mid_c = (cl[0][0] + cl[-1][0]) * 0.5
-            h_bg = _bg_fill_at(mid_c, fixed - hop_r) if is_h else _bg_fill_at(fixed - hop_r, mid_c)
-            h_svgs, a_svg = _hop_arc_paths(is_h, fixed, cl, hop_r, halo_r, look["stroke"], eg["width"], scale, halo_fill=h_bg)
-            pending_halos.extend(h_svgs)
-            pending_arcs.append(a_svg)
-    if pending_halos or pending_arcs:
-        add('<g class="crossing-hops" data-kind="crossing-hops" data-count="%d">' % crossing_hops)
-        for hs in pending_halos:
-            add(hs)
-        for asvg in pending_arcs:
-            add(asvg)
-        add("</g>")
-    # Centered decorative stealth chevrons for adjacent rail cards without an explicit edge
-    explicit_pairs = set((e["record"]["a"], e["record"]["b"]) for e in figure.edges)
-    explicit_pairs |= set((e["record"]["b"], e["record"]["a"]) for e in figure.edges)
-    for ra, rb in (getattr(figure, "rail_chevrons", ()) or ()):
-        if (ra, rb) in explicit_pairs:
-            continue
-        ba = (figure.nodes.get(ra) or {}).get("box")
-        bb = (figure.nodes.get(rb) or {}).get("box")
-        if not ba or not bb:
-            continue
-        x0_r, x1_r = X(ba[0] + ba[2]), X(bb[0])
-        if x1_r <= x0_r + S(4.0):
-            continue
-        my_r = Y((ba[1] + ba[3] * 0.5 + bb[1] + bb[3] * 0.5) * 0.5)
-        mx_r = (x0_r + x1_r) * 0.5
-        clen = min(S(8.4), (x1_r - x0_r) * 0.44)
-        chev = arrow_head((mx_r + clen * 0.5, my_r), (mx_r - clen * 0.5, my_r), clen, S(3.5), 0.68)
-        add('<path d="%s" fill="#475569" data-kind="rail-chevron"/>' % _arrow_path_d(chev))
     rel_style = style.get("rel") or {}
     rel_stroke = rel_style.get("stroke", "#64748b")
     rel_w = float(rel_style.get("width", 0.95))
@@ -5832,114 +4002,33 @@ def render_figure(ledger, fig, style=None, units=None):
         item = figure.nodes[nid]
         record, box = item["record"], item["box"]
         x, y, w, h = X(box[0]), Y(box[1]), S(box[2]), S(box[3])
-        is_dec = _is_decision(record)
-        role_name, rcfg = node_roles_map[nid]
         dash = ' stroke-dasharray="%s"' % " ".join(fmt(S(float(v))) for v in style["assumed"]["dash"].split()) if record.get("_tier") == "assumed" else ""
-        add('<g id=%s data-kind=%s data-role=%s data-src=%s><title>%s</title>%s' % (
-            quoteattr(nid), quoteattr(str(record.get("kind", "node"))), quoteattr(role_name),
+        add('<g id=%s data-kind=%s data-src=%s><title>%s</title>%s' % (
+            quoteattr(nid), quoteattr(str(record.get("kind", "node"))),
             quoteattr(_data_src(record)), escape(str(record.get("label", ""))), desc_str(record)))
-        symbol = str(record.get("sym", "")).strip().lower()
-        n_fill = rcfg.get("fill", style["node"]["fill"])
-        n_stroke = rcfg.get("stroke", style["node"]["stroke"])
-        n_width = float(rcfg.get("width", style["node"]["width"]))
-        paint = 'fill="%s" stroke="%s" stroke-width="%s" filter="url(#node-shadow)"%s' % (
-            n_fill, n_stroke, fmt(S(n_width)), dash)
-        if is_dec or role_name == "decision":
-            add('<path d="M%s,%s L%s,%s L%s,%s L%s,%s Z" %s/>' % (
-                fmt(x + w / 2.0), fmt(y), fmt(x + w), fmt(y + h / 2.0),
-                fmt(x + w / 2.0), fmt(y + h), fmt(x), fmt(y + h / 2.0), paint))
-        elif role_name == "milestone":
-            is_pill = symbol in ("milestone", "terminal", "start", "end")
-            rx_m = (h / 2.0) if is_pill else S(6.0)
-            add('<rect x="%s" y="%s" width="%s" height="%s" rx="%s" %s/>' % (
-                fmt(x), fmt(y), fmt(w), fmt(h), fmt(rx_m), paint))
-            ins_m = S(2.6)
-            if w > 2 * ins_m + 2.0 and h > 2 * ins_m + 2.0:
-                add('<rect x="%s" y="%s" width="%s" height="%s" rx="%s" fill="none" stroke="%s" stroke-width="%s"/>' % (
-                    fmt(x + ins_m), fmt(y + ins_m), fmt(w - 2 * ins_m), fmt(h - 2 * ins_m),
-                    fmt(max(0.0, rx_m - ins_m)), rcfg.get("inner_stroke", "#0284c7"), fmt(S(0.75))))
-        elif role_name in ("cell", "organelle"):
-            rx_cell = min(S(11.0 if role_name == "organelle" else 9.0), h * 0.44)
-            add('<rect x="%s" y="%s" width="%s" height="%s" rx="%s" %s/>' % (
-                fmt(x), fmt(y), fmt(w), fmt(h), fmt(rx_cell), paint))
-            ins_c = S(2.4)
-            if w > 2 * ins_c + 2.0 and h > 2 * ins_c + 2.0:
-                def_in = "#14b8a6" if role_name == "organelle" else "#22c55e"
-                add('<rect x="%s" y="%s" width="%s" height="%s" rx="%s" fill="none" stroke="%s" stroke-width="%s"/>' % (
-                    fmt(x + ins_c), fmt(y + ins_c), fmt(w - 2 * ins_c), fmt(h - 2 * ins_c),
-                    fmt(max(0.0, rx_cell - ins_c)), rcfg.get("inner_stroke", def_in), fmt(S(0.7))))
-        elif role_name in ("reagent", "metabolite"):
-            ch_px = S(float(rcfg.get("chamfer", 5.5)))
-            ch_clamped = min(ch_px, w * 0.25, h * 0.42)
-            add('<path d="%s" %s/>' % (_chamfer_tr_path(x, y, w, h, S(4.5), ch_clamped), paint))
-            # Subtle dog-ear fold crease inside top-right chamfer
-            add('<path d="M%s,%s L%s,%s L%s,%s" fill="none" stroke="%s" stroke-width="%s" stroke-opacity="0.55" stroke-linejoin="round"/>' % (
-                fmt(x + w - ch_clamped), fmt(y), fmt(x + w - ch_clamped), fmt(y + ch_clamped),
-                fmt(x + w), fmt(y + ch_clamped), n_stroke, fmt(S(0.65))))
-            bw_l = S(2.5)
-            def_bar = "#4d7c0f" if role_name == "reagent" else "#c2410c"
-            add('<rect x="%s" y="%s" width="%s" height="%s" rx="%s" fill="%s"/>' % (
-                fmt(x + S(0.8)), fmt(y + S(3.0)), fmt(bw_l), fmt(max(0.0, h - S(6.0))),
-                fmt(S(1.1)), rcfg.get("bar", def_bar)))
-        elif role_name == "waste":
-            bv_px = S(float(rcfg.get("bevel", 4.5)))
-            add('<path d="%s" %s/>' % (_bevel_bot_path(x, y, w, h, S(4.5), bv_px), paint))
-        elif role_name == "protein":
-            rx_p = min(S(float(rcfg.get("rx", 10.0))), h * 0.45)
-            add('<rect x="%s" y="%s" width="%s" height="%s" rx="%s" %s/>' % (
-                fmt(x), fmt(y), fmt(w), fmt(h), fmt(rx_p), paint))
-            cap_inset = max(S(4.0), rx_p * 0.72)
-            if w > 2.0 * cap_inset + S(6.0):
-                add('<rect x="%s" y="%s" width="%s" height="%s" rx="%s" fill="%s"/>' % (
-                    fmt(x + cap_inset), fmt(y + S(0.85)), fmt(w - 2.0 * cap_inset), fmt(S(2.2)),
-                    fmt(S(1.1)), rcfg.get("bar", "#6d28d9")))
-        elif role_name in ("assay", "control", "gene"):
-            add('<rect x="%s" y="%s" width="%s" height="%s" rx="%s" %s/>' % (
-                fmt(x), fmt(y), fmt(w), fmt(h), fmt(S(5.0)), paint))
-            bar_col = rcfg.get("bar", n_stroke)
-            if role_name == "control":
-                bx_l = x + S(2.0)
-                add('<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-width="%s" '
-                    'stroke-dasharray="%s %s" stroke-linecap="round"/>' % (
-                        fmt(bx_l), fmt(y + S(3.5)), fmt(bx_l), fmt(y + h - S(3.5)),
-                        bar_col, fmt(S(2.5)), fmt(S(3.0)), fmt(S(2.0))))
-            else:
-                bw_l = S(3.0 if role_name == "assay" else 2.5)
-                add('<rect x="%s" y="%s" width="%s" height="%s" rx="%s" fill="%s"/>' % (
-                    fmt(x + S(0.8)), fmt(y + S(3.0)), fmt(bw_l), fmt(max(0.0, h - S(6.0))),
-                    fmt(S(1.2)), bar_col))
-        elif role_name == "core_apparatus":
-            add('<rect x="%s" y="%s" width="%s" height="%s" rx="%s" %s/>' % (
-                fmt(x), fmt(y), fmt(w), fmt(h), fmt(S(5.0)), paint))
-            ic_name = item.get("icon") or ""
-            if ic_name in ("furnace", "exchanger", "tube_reactor"):
-                cap_col = rcfg.get("accent_thermal", "#9a4a12")
-            elif ic_name == "bioreactor":
-                cap_col = rcfg.get("accent_bio", "#0f6b63")
-            else:
-                cap_col = rcfg.get("accent", "#1e3a5f")
-            add('<path d="%s" fill="%s"/>' % (_top_cap_path(x + S(0.6), y + S(0.6), max(0.0, w - S(1.2)), S(3.0), S(4.4)), cap_col))
+        symbol = str(record.get("sym", "")).lower()
+        if symbol == "decision":
+            n_fill = "#fffbeb"
+        elif symbol in ("milestone", "terminal", "start", "end"):
+            n_fill = "#f0f9ff"
         else:
-            add('<rect x="%s" y="%s" width="%s" height="%s" rx="%s" %s/>' % (
-                fmt(x), fmt(y), fmt(w), fmt(h), fmt(S(5.0)), paint))
-        centre = x + w / 2.0
+            n_fill = style["node"]["fill"]
+        paint = 'fill="%s" stroke="%s" stroke-width="%s" filter="url(#node-shadow)"%s' % (
+            n_fill, style["node"]["stroke"], fmt(S(style["node"]["width"])), dash)
+        if symbol == "decision":
+            add('<path d="M%s,%s L%s,%s L%s,%s L%s,%s Z" %s/>' % (
+                fmt(x + w / 2), fmt(y), fmt(x + w), fmt(y + h / 2),
+                fmt(x + w / 2), fmt(y + h), fmt(x), fmt(y + h / 2), paint))
+        elif symbol in ("milestone", "terminal", "start", "end"):
+            add('<rect x="%s" y="%s" width="%s" height="%s" rx="%s" %s/>' % (fmt(x), fmt(y), fmt(w), fmt(h), fmt(h / 2), paint))
+        else:
+            add('<rect x="%s" y="%s" width="%s" height="%s" rx="%s" %s/>' % (fmt(x), fmt(y), fmt(w), fmt(h), fmt(S(5)), paint))
+        centre = x + w / 2
         if item.get("icon"):
-            well_sz = S(24.0)
-            wx = x + S(5.5)
-            wy = y + (h - well_sz) / 2.0
-            add('<rect x="%s" y="%s" width="%s" height="%s" rx="%s" fill="%s" stroke="%s" stroke-width="%s"/>' % (
-                fmt(wx), fmt(wy), fmt(well_sz), fmt(well_sz), fmt(S(4.5)),
-                rcfg.get("well_fill", "#f1f5f9"), rcfg.get("well_stroke", "#cbd5e1"), fmt(S(0.6))))
-            add(icon_svg(item["icon"], wx + S(3.0), wy + S(3.0), S(18.0), "#1e293b", S(0.95),
-                         fill_tint=rcfg.get("icon_fill", "#e2e8f0")))
-            centre = x + S(ICON_W) / 2.0 + w / 2.0
-        lines = item["lines"]
-        p_wrapped = item.get("param_wrapped")
-        if p_wrapped is None:
-            p_wrapped = [(p, t, True, t) for p, t in item["params"]]
-        uses_rows = item.get("uses_rows") or []
-        uses_h = float(item.get("uses_h", 0.0))
-        block_h = len(lines) * label_px * 1.28 + len(p_wrapped) * param_px * 1.32 + (5.0 if p_wrapped else 0.0) + uses_h
+            add(icon_svg(item["icon"], x + S(6), y + h / 2 - S(10), S(20), style["node"]["stroke"], S(1.0)))
+            centre = x + S(ICON_W) / 2 + w / 2
+        lines, plines = item["lines"], item["params"]
+        block_h = len(lines) * label_px * 1.28 + len(plines) * param_px * 1.32 + (5 if plines else 0)
         cursor = (box[1] + (box[3] - block_h) / 2.0
                   - (1.2 if item.get("has_tail_sub") else 0.0)
                   + (1.2 if item.get("has_head_sup") else 0.0))
@@ -5947,37 +4036,20 @@ def render_figure(ledger, fig, style=None, units=None):
             cursor += label_px * 1.28
             text_el(centre, Y(cursor - label_px * 0.32), line, S(label_px), "middle", "600")
         labels.append(str(record.get("label", "")))
-        if p_wrapped:
+        if plines:
             div_y = Y(cursor + 1.5)
-            div_x0 = (x + S(ICON_W + 6.0)) if item.get("icon") else (x + S(8.0))
-            div_x1 = x + w - S(8.0)
-            if not is_dec and div_x1 > div_x0 + S(12.0):
+            div_x0 = (x + S(ICON_W + 6)) if item.get("icon") else (x + S(8))
+            div_x1 = x + w - S(8)
+            if symbol != "decision" and div_x1 > div_x0 + S(12):
                 add('<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="#cbd5e1" stroke-width="%s"/>' % (
                     fmt(div_x0), fmt(div_y), fmt(div_x1), fmt(div_y), fmt(S(0.75))))
-            cursor += 5.0
-        for param, sub_txt, is_first, full_txt in p_wrapped:
+            cursor += 5
+        for param, text in plines:
             cursor += param_px * 1.32
-            extra_p = (' data-param=%s data-src=%s' % (quoteattr(param["id"]), quoteattr(_data_src(param)))) if is_first else ""
-            text_el(centre, Y(cursor - param_px * 0.34), sub_txt, S(param_px), "middle", None,
-                    extra_p, fill=param_fill)
-            if is_first:
-                labels.append(full_txt)
-        if uses_rows and not is_dec:
-            cursor += 4.5
-            chip_h_l = param_px * 1.24 + 2.5
-            chip_gap_l = 4.0
-            for ri, (crow, crow_w) in enumerate(uses_rows):
-                cx_chip = centre - S(crow_w) / 2.0
-                cy_chip = Y(cursor)
-                for tok, cw_l in crow:
-                    cw_s = S(cw_l)
-                    ch_s = S(chip_h_l)
-                    add('<rect x="%s" y="%s" width="%s" height="%s" rx="%s" fill="#e2e8f0" stroke="#94a3b8" stroke-width="%s"/>' % (
-                        fmt(cx_chip), fmt(cy_chip), fmt(cw_s), fmt(ch_s), fmt(S(3.0)), fmt(S(0.6))))
-                    text_el(cx_chip + cw_s / 2.0, cy_chip + ch_s * 0.72, tok, S(param_px), "middle", "500",
-                            ' data-kind="uses-chip"', fill="#0f172a")
-                    cx_chip += cw_s + S(chip_gap_l)
-                cursor += chip_h_l + (3.0 if ri + 1 < len(uses_rows) else 0.0)
+            text_el(centre, Y(cursor - param_px * 0.34), text, S(param_px), "middle", None,
+                    ' data-param=%s data-src=%s' % (quoteattr(param["id"]), quoteattr(_data_src(param))),
+                    fill=param_fill)
+            labels.append(text)
         label_boxes.append((nid, x, y, w, h))
         if record.get("n") not in (None, ""):
             step_txt = str(record.get("n"))
@@ -5985,90 +4057,44 @@ def render_figure(ledger, fig, style=None, units=None):
             badge_pt = max(float(tf_core.MIN_TEXT_PT), fonts["label"] * (0.75 if multi_digit else 0.80) * scale)
             badge_px = badge_pt * PX_PER_PT
             radius = max(S(7.7 if multi_digit else 7.2), badge_px * (0.94 if multi_digit else 0.78))
-            bx_n = (x + w * 0.26) if is_dec else x
-            by_n = (y + h * 0.24) if is_dec else y
             if len(step_txt) >= 3:
                 pill_bw = max(2.0 * radius, text_width(step_txt, badge_px, bold=True) + badge_px * 0.8)
                 add('<rect x="%s" y="%s" width="%s" height="%s" rx="%s" fill="#0f172a" stroke="#ffffff" stroke-width="%s"/>' % (
-                    fmt(bx_n - pill_bw * 0.5), fmt(by_n - radius), fmt(pill_bw), fmt(2.0 * radius),
-                    fmt(radius), fmt(S(1.5))))
+                    fmt(x - pill_bw * 0.5), fmt(y - radius), fmt(pill_bw), fmt(2.0 * radius), fmt(radius), fmt(S(1.5))))
             else:
                 add('<circle cx="%s" cy="%s" r="%s" fill="#0f172a" stroke="#ffffff" stroke-width="%s"/>' % (
-                    fmt(bx_n), fmt(by_n), fmt(radius), fmt(S(1.5))))
+                    fmt(x), fmt(y), fmt(radius), fmt(S(1.5))))
             add('<text x="%s" y="%s" font-size="%s" text-anchor="middle" fill="#ffffff" font-weight="bold">%s</text>' % (
-                fmt(bx_n), fmt(by_n + badge_px * 0.35), fmt(badge_px), escape(step_txt)))
+                fmt(x), fmt(y + badge_px * 0.35), fmt(badge_px), escape(step_txt)))
         add("</g>")
-    if port_nozzles:
-        dst_tips = [eg["points"][-1] for eg in edge_geoms if eg.get("points")]
-        vis_nozzles = [
-            nz for nz in port_nozzles
-            if not nz[3] and not any(abs(nz[0][0] - tx) < S(2.0) and abs(nz[0][1] - ty) < S(2.0) for tx, ty in dst_tips)
-        ]
-        if vis_nozzles:
-            add('<g class="port-nozzles" data-kind="port-nozzles">')
-            for (px_n, py_n), pside, pstroke, _is_dst, pname in vis_nozzles:
-                flange = S(2.7)
-                if pside in ("left", "right"):
-                    add('<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="#1e293b" stroke-width="%s" stroke-linecap="round"/>' % (
-                        fmt(px_n), fmt(py_n - flange), fmt(px_n), fmt(py_n + flange), fmt(S(1.3))))
-                else:
-                    add('<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="#1e293b" stroke-width="%s" stroke-linecap="round"/>' % (
-                        fmt(px_n - flange), fmt(py_n), fmt(px_n + flange), fmt(py_n), fmt(S(1.3))))
-                add('<circle cx="%s" cy="%s" r="%s" fill="#ffffff" stroke="%s" stroke-width="%s" data-port=%s/>' % (
-                    fmt(px_n), fmt(py_n), fmt(S(2.05)), "#1e293b", fmt(S(0.95)), quoteattr(pname)))
-            add("</g>")
     add("</g>")
 
     layer("labels")
     aligns = getattr(figure, "title_align", {}) or {}
-    for gid, box, group_label in group_titles:      # 5-tone NPG accented header badges with adaptive alignment
+    for gid, box, group_label in group_titles:      # prominent accented header badges with adaptive left/right alignment (D39/D40)
         bx, by, bw, bh = group_title_box(figure, gid, style)
         rx_b, ry_b, rw_b, rh_b = X(bx), Y(by), S(bw), S(bh)
-        grec = figure.groups[gid]["record"]
-        gkind = str(grec.get("kind", "") or "").strip().lower()
-        is_p = (gkind == "panel")
-        is_ins = (gkind == "inset")
-        _, pal = group_pals.get(gid, ("feed", DEFAULT_STYLE["group_palettes"]["feed"]))
+        is_p = is_panel(figure.groups[gid]["record"])
         add('<g id=%s data-kind="group-label">' % quoteattr(gid + "-label"))
-        bg = pal.get("header", "#e4eef7")
-        bdr = pal.get("header_border", pal.get("border", "#cbd5e1"))
-        bar_c = pal.get("bar", "#1e4b7a")
+        bg = "#e2e8f0" if is_p else "#e8eef7"
+        bdr = "#94a3b8" if is_p else "#cbd5e1"
+        bar_c = "#0f172a" if is_p else "#1e3a5f"
         add('<rect x="%s" y="%s" width="%s" height="%s" rx="%s" fill="%s" stroke="%s" stroke-width="%s"/>' % (
             fmt(rx_b), fmt(ry_b), fmt(rw_b), fmt(rh_b), fmt(S(4.0)), bg, bdr, fmt(S(0.85 if is_p else 0.75))))
         bar_w = S(3.8 if is_p else 3.2)
         if aligns.get(gid) == "right" and not is_p:
             add('<rect x="%s" y="%s" width="%s" height="%s" rx="%s" fill="%s"/>' % (
                 fmt(rx_b + rw_b - bar_w - S(2.0)), fmt(ry_b + S(2.2)), fmt(bar_w), fmt(rh_b - S(4.4)), fmt(S(1.6)), bar_c))
-            if is_ins:
-                mx_g = rx_b + rw_b - bar_w - S(11.5)
-                my_g = ry_b + rh_b * 0.48
-                add('<circle cx="%s" cy="%s" r="%s" fill="#ffffff" stroke="#1e3a5f" stroke-width="%s"/>' % (
-                    fmt(mx_g), fmt(my_g), fmt(S(3.1)), fmt(S(1.05))))
-                add('<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="#1e3a5f" stroke-width="%s" stroke-linecap="round"/>' % (
-                    fmt(mx_g + S(2.2)), fmt(my_g + S(2.2)), fmt(mx_g + S(4.5)), fmt(my_g + S(4.5)), fmt(S(1.15))))
-                text_el(rx_b + rw_b - bar_w - S(19.0), ry_b + rh_b * 0.70, group_label, S(group_px), "end", "700")
-            else:
-                text_el(rx_b + rw_b - bar_w - S(7.5), ry_b + rh_b * 0.70, group_label, S(group_px), "end", "700")
+            text_el(rx_b + rw_b - bar_w - S(7.5), ry_b + rh_b * 0.70, group_label, S(group_px), "end", "700")
         else:
             add('<rect x="%s" y="%s" width="%s" height="%s" rx="%s" fill="%s"/>' % (
                 fmt(rx_b + S(2.0)), fmt(ry_b + S(2.2)), fmt(bar_w), fmt(rh_b - S(4.4)), fmt(S(1.6)), bar_c))
-            if is_ins:
-                mx_g = rx_b + bar_w + S(10.0)
-                my_g = ry_b + rh_b * 0.46
-                add('<circle cx="%s" cy="%s" r="%s" fill="#ffffff" stroke="#1e3a5f" stroke-width="%s"/>' % (
-                    fmt(mx_g), fmt(my_g), fmt(S(3.1)), fmt(S(1.05))))
-                add('<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="#1e3a5f" stroke-width="%s" stroke-linecap="round"/>' % (
-                    fmt(mx_g + S(2.2)), fmt(my_g + S(2.2)), fmt(mx_g + S(4.5)), fmt(my_g + S(4.5)), fmt(S(1.15))))
-                text_el(rx_b + bar_w + S(18.5), ry_b + rh_b * 0.70, group_label, S(group_px), "start", "700")
-            else:
-                text_el(rx_b + bar_w + S(7.5), ry_b + rh_b * 0.70, group_label, S(group_px), "start", "700")
+            text_el(rx_b + bar_w + S(7.5), ry_b + rh_b * 0.70, group_label, S(group_px), "start", "700")
         add("</g>")
     edge_px = fonts["edge"] * PX_PER_PT
-    pill_strokes = {
-        "material": "#cbd5e1", "energy": "#fdba74", "signal": "#bfdbfe",
-        "sequence": "#cbd5e1", "dependency": "#e9d5ff", "recycle": "#99f6e4", "waste": "#d6b49e",
-        "activate": "#86efac", "inhibit": "#fca5a5", "catalyze": "#c4b5fd", "bind": "#7dd3fc",
-    }
+    pill_strokes = {"material": "#cbd5e1", "energy": "#fdba74", "signal": "#bfdbfe",
+                    "sequence": "#cbd5e1", "dependency": "#e9d5ff", "recycle": "#99f6e4", "waste": "#d6b49e",
+                    "activate": "#86efac", "inhibit": "#fca5a5", "catalyze": "#c4b5fd", "bind": "#7dd3fc"}
     for item in figure.edges:
         if not item["label"] or not item["label_at"]:
             continue
@@ -6084,12 +4110,8 @@ def render_figure(ledger, fig, style=None, units=None):
         pill_h = top_pad + bot_pad + max(0, nl - 1) * line_step
         cx, cy = X(item["label_at"][0]), Y(item["label_at"][1])
         kind = item.get("kind", "sequence")
-        is_cond_pill = bool(item.get("has_cond") or item.get("from_decision"))
-        pfill = "#fffbeb" if is_cond_pill else "#ffffff"
-        pstroke = "#d97706" if is_cond_pill else pill_strokes.get(kind, "#cbd5e1")
-        p_sw = S(1.0 if is_cond_pill else 0.85)
-        p_wt = "600" if is_cond_pill else None
-        lcolor = "#d97706" if is_cond_pill else (style["edges"].get(kind) or {}).get("stroke", "#475569")
+        pstroke = pill_strokes.get(kind, "#cbd5e1")
+        lcolor = (style["edges"].get(kind) or {}).get("stroke", "#475569")
         if item.get("label_tick"):
             bp, anc = item["label_tick"]
             add('<g id=%s data-kind="edge-leader"><line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-width="%s" stroke-opacity="0.65"/>'
@@ -6097,24 +4119,22 @@ def render_figure(ledger, fig, style=None, units=None):
                     quoteattr(item["record"]["id"] + "-leader"),
                     fmt(X(bp[0])), fmt(Y(bp[1])), fmt(X(anc[0])), fmt(Y(anc[1])), lcolor, fmt(S(0.75)),
                     fmt(X(anc[0])), fmt(Y(anc[1])), fmt(S(1.65)), lcolor))
-        cond_attr = ' data-cond="true"' if is_cond_pill else ""
         if vert:
-            add('<g id=%s data-kind="edge-label"%s transform="rotate(-90 %s %s)">' % (
-                quoteattr(item["record"]["id"] + "-label"), cond_attr, fmt(cx), fmt(cy)))
-            add('<rect x="%s" y="%s" width="%s" height="%s" rx="%s" fill="%s" fill-opacity="0.97" '
+            add('<g id=%s data-kind="edge-label" transform="rotate(90 %s %s)">' % (
+                quoteattr(item["record"]["id"] + "-label"), fmt(cx), fmt(cy)))
+            add('<rect x="%s" y="%s" width="%s" height="%s" rx="%s" fill="#ffffff" fill-opacity="0.97" '
                 'stroke="%s" stroke-width="%s" filter="url(#pill-shadow)"/>' % (
                     fmt(cx - pill_w / 2.0), fmt(cy - pill_h / 2.0), fmt(pill_w), fmt(pill_h),
-                    fmt(S(3.8)), pfill, pstroke, fmt(p_sw)))
-            text_el(cx, cy - pill_h / 2.0 + top_pad, item["label"], S(edge_px), weight=p_wt, fill="#0f172a")
+                    fmt(S(3.8)), pstroke, fmt(S(0.85))))
+            text_el(cx, cy - pill_h / 2.0 + top_pad, item["label"], S(edge_px))
             add("</g>")
         else:
-            add('<g id=%s data-kind="edge-label"%s><rect x="%s" y="%s" width="%s" height="%s" rx="%s" fill="%s" fill-opacity="0.97" '
+            add('<g id=%s data-kind="edge-label"><rect x="%s" y="%s" width="%s" height="%s" rx="%s" fill="#ffffff" fill-opacity="0.97" '
                 'stroke="%s" stroke-width="%s" filter="url(#pill-shadow)"/>' % (
-                    quoteattr(item["record"]["id"] + "-label"), cond_attr,
-                    fmt(cx - pill_w / 2.0), fmt(cy - top_pad), fmt(pill_w),
-                    fmt(pill_h), fmt(S(3.8)), pfill, pstroke, fmt(p_sw)))
+                    quoteattr(item["record"]["id"] + "-label"), fmt(cx - pill_w / 2.0), fmt(cy - top_pad), fmt(pill_w),
+                    fmt(pill_h), fmt(S(3.8)), pstroke, fmt(S(0.85))))
             for li, ltxt in enumerate(llines):
-                text_el(cx, cy + li * line_step, ltxt, S(edge_px), weight=p_wt, fill="#0f172a")
+                text_el(cx, cy + li * line_step, ltxt, S(edge_px))
             add("</g>")
         labels.append(item["label"])
     add("</g>")
@@ -6208,7 +4228,6 @@ def render_figure(ledger, fig, style=None, units=None):
         svg = svg.replace(">%s</text>" % rich_text(first), ">WRONG LABEL</text>", 1)
     dirs = getattr(figure, "directions", ("LR", "LR"))
     dir_str = dirs[0] if dirs[0] == dirs[1] else "%s/%s" % (dirs[0], dirs[1])
-    issues_dict = getattr(figure, "issues", {"overlaps": [], "crossings": [], "labels": []})
     meta = {
         "fig": fig["id"], "name": fig.get("name", "figure"), "page_mm": [page_w_mm, page_h_mm],
         "page_px": [round(W, 2), round(H, 2)], "scale": round(scale, 4),
@@ -6217,9 +4236,7 @@ def render_figure(ledger, fig, style=None, units=None):
         "labels": [l for l in labels if l], "legend": [k for k, t in legend_items], "overflow": overflow,
         "overflow_axis": overflow_axis, "smallest_text_pt": smallest_pt,
         "counts": {"nodes": len(figure.nodes), "edges": len(figure.edges), "groups": len(figure.groups)},
-        "layout_issues": issues_dict,
-        "edge_crossings": int(issues_dict.get("edge_crossings", 0)),
-        "crossing_hops": crossing_hops,
+        "layout_issues": getattr(figure, "issues", {"overlaps": [], "crossings": [], "labels": []}),
         "layers": ["background", "groups", "edges", "nodes", "labels", "annotations", "legend", "title"],
         "reading_order_breaks": reading_order_breaks(figure),
         "directions": list(dirs),
@@ -6231,7 +4248,7 @@ def render_figure(ledger, fig, style=None, units=None):
 
 
 def _panel_scope(nid, figure):
-    """Return the enclosing panel group ID for node nid, or '' if not inside any panel."""
+    """Return enclosing panel group ID for node nid, or '' if outside any panel."""
     item = figure.nodes.get(nid)
     if not item:
         return ""
@@ -6246,9 +4263,8 @@ def _panel_scope(nid, figure):
 
 
 def reading_order_breaks(figure):
-    """Pairs of consecutive step numbers (scoped independently per panel so multi-panel figures
-    with separate step counters never cross-report false breaks) where the later step is drawn
-    before the earlier one."""
+    """Pairs of consecutive step numbers (scoped per panel) where the later step is drawn before the earlier one:
+    to its left in the same row, or above it without standing to its right."""
     buckets = {}
     for nid, item in figure.nodes.items():
         try:
@@ -6256,8 +4272,7 @@ def reading_order_breaks(figure):
             box = item["box"]
         except (TypeError, ValueError, KeyError):
             continue
-        scope = _panel_scope(nid, figure)
-        buckets.setdefault(scope, []).append((n_val, nid, box))
+        buckets.setdefault(_panel_scope(nid, figure), []).append((n_val, nid, box))
     breaks = []
     for scope in sorted(buckets):
         steps = sorted(buckets[scope])
