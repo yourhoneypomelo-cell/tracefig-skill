@@ -1,67 +1,62 @@
 # TraceFig
 
-Version 0.1.11. A source-bound scientific figure compiler packaged as an Agent Skill for the DeepSeek Harness. Compiles experimental apparatus diagrams, process/material flows, technical routes, biological mechanisms/pathways, quantitative data charts, and byte-preserving SVG edits into verified vector SVG, PDF, 300 DPI PNG, `figure_review.md`, and `<= 48 KB` `result.json`.
+Version 0.2.0 (`v0.2.0-native-svg`). A Zero-DSL, source-bound scientific figure Skill for the DeepSeek Harness. Combines bespoke native 7-layer SVG authoring with priority-ranked intake, pure-stdlib quantitative charting, byte-preserving SVG editing, Chromium DOM audits (`FIX: move id=X dx=A dy=B`), exact-mm 1-page PDF and 300 DPI PNG export, runtime `resources_yaml` provenance (standalone file when requested or supplied), `figure_review.md`, and inline-provenance `result.json`.
 
 ## Workflow
 
 ```mermaid
 flowchart LR
-    IN["/input (paper, task, workorder, SVG, CSV/XLSX)"] --> ST["tracefig.py start"]
-    ST --> DG["source_digest.txt (<=48 KB, 1 read_file)"]
-    DG --> SP["spec/01-main.json (<=25 records/file)"]
-    SP --> R{"3 Clean Modes"}
-    R -->|"default"| GEN["generate (tf_draw: 32 icons, SBGN bio)"]
-    R -->|"supplied SVG"| EDT["edit-svg (tf_edit: atomic svgop)"]
-    R -->|"numeric table + chart"| CHT["chart (tf_chart: verbatim + N/R gaps)"]
-    GEN --> OUT["build: PDF + 300 DPI PNG + K1-K6"]
-    EDT --> OUT
-    CHT --> OUT
-    OUT --> REV["Review PNG + figure_review.md + result.json (<=48 KB)"]
-    REV -->|"refine / undo"| SP
+    IN["/input (PDF, Office, JSON, CSV/XLSX, SVG)"] --> IG["tracefig.py ingest"]
+    IG --> DG["source_digest.txt (<=64 KB)"]
+    DG --> RT{"One Path / Task"}
+    RT -->|"schematic / bio"| NAT["draft/name.svg or part*.svg"]
+    RT -->|"table + plot"| CHT["draft/name.chart.json"]
+    RT -->|"supplied SVG"| EDT["tracefig.py edit in.svg ops.json"]
+    NAT --> BLD["tracefig.py build"]
+    CHT --> BLD
+    EDT --> BLD
+    BLD --> OUT["SVG + PDF + 300 DPI PNG + figure_review.md + result.json"]
+    OUT -->|"FIX: move dx dy"| EDT
 ```
 
-## Install and run
+## Quickstart (3-Command CLI)
 
-Installed at `/skills/weekly-skill` (Python 3.8+, stdlib-only core; Playwright, PyMuPDF, Pillow, matplotlib optional with automatic fallbacks). Outside the platform, set `TRACEFIG_INPUT`, `TRACEFIG_WORK`, and `TRACEFIG_OUT`.
+Installed at `/skills/weekly-skill` (Python 3.8+, pure stdlib core; Playwright, PyMuPDF, and Pillow optional with automatic fallbacks). Outside the container, set `TRACEFIG_INPUT`, `TRACEFIG_WORK`, and `TRACEFIG_OUT`.
 
 ```text
-python3 /skills/weekly-skill/scripts/tracefig.py start                  # index /input, write <=48 KB source_digest.txt
-python3 /skills/weekly-skill/scripts/tracefig.py show IDS|--svg|--pdf-page  # optional targeted inspection
-python3 /skills/weekly-skill/scripts/tracefig.py build                  # compile SVG/PDF/PNG, K1-K6, figure_review.md, result.json
-python3 /skills/weekly-skill/scripts/tracefig.py undo [N]               # restore spec files of last complete build
-python3 /skills/weekly-skill/scripts/tracefig.py adopt F.svg            # optional escape hatch for bespoke hand-crafted SVGs
-python3 /skills/weekly-skill/scripts/tracefig.py help TOPIC             # records, flags, layout, ops, modes, symbols, chart, contract, fallback
-python3 /skills/weekly-skill/scripts/tracefig.py selftest [--ab]        # offline synthetic cases, lifecycle, mutations & A/B check
-python3 /skills/weekly-skill/scripts/tracefig.py preflight DIR|ZIP      # package limits, Py3.8 AST & hygiene check
-python3 /skills/weekly-skill/scripts/tf_out.py export IN.svg --out-dir DIR [--dpi 300]  # standalone SVG export + K1-K3
+python3 /skills/weekly-skill/scripts/tracefig.py ingest              # index /input -> <=64 KB digest
+python3 /skills/weekly-skill/scripts/tracefig.py ingest --svg F [arrows|idx:N]  # inspect SVG
+python3 /skills/weekly-skill/scripts/tracefig.py ingest --grep W     # search full units.json
+python3 /skills/weekly-skill/scripts/tracefig.py ingest --pdf-page F N  # PDF page N (200 DPI)
+python3 /skills/weekly-skill/scripts/tracefig.py ingest --table F    # preview CSV/TSV/XLSX
+python3 /skills/weekly-skill/scripts/tracefig.py build               # assemble, export, audit, publish
+python3 /skills/weekly-skill/scripts/tracefig.py edit IN.svg OPS.json [--out N.svg] [--no-build]
+python3 /skills/weekly-skill/scripts/tracefig.py undo [N]            # restore last complete build
+python3 /skills/weekly-skill/scripts/tracefig.py help [ops|chart|svg|manifest]
+python3 /skills/weekly-skill/scripts/tracefig.py selftest [--ab]     # offline A/B mutation suite
+python3 /skills/weekly-skill/scripts/tracefig.py preflight DIR|ZIP   # cap, Py3.8 AST & hygiene
 ```
 
-## Capabilities & Reusable Resources
+## Standalone Tools
 
-- **One-call intake (`source_digest.txt`)**: `start` indexes `/input` (JSON, Markdown, PDF, DOCX, PPTX, XML, HTML, CSV, TSV, XLSX, YAML, SVG, rasters) and writes `<= 48 KB` `/app/work/tracefig/source_digest.txt` so the Agent reads the whole case in one `read_file` call.
-- **3 clean modes**:
-  - `generate` (default): apparatus, process/material flows, technical routes, and biological mechanisms/pathways (`activate`/`inhibit`/`catalyze`/`bind` SBGN arrows + 32 MuPDF-safe `<path>` icons loaded from `resources/symbols.json` + 6 layout templates from `resources/layouts.json`).
-  - `edit-svg`: atomic compare-and-swap `svgop` patching with inline CSS `style` support and `K1` untouched-byte proof.
-  - `chart`: verbatim CSV/TSV/XLSX plotting (`tf_chart.py`, matplotlib with pure-stdlib SVG fallback under `TRACEFIG_NO_MPL=1`), keeping `N/R` cells as gaps (never imputed) and verifying `plotted_equals_source`.
-- **Visual craft (v0.1.11)**: 32 multi-tone cutaway icons (zero `<polygon>` / elliptical arcs) with inset icon wells, Nature/Science/Chem WCAG AAA (`>= 14:1`) zone & bio compartment palettes (organelle double membranes), card top accent stripes, and rounded legend bands.
-- **Outputs in `/app/output`**: layered `<name>.svg` (Inkscape layers, live `<text>`, `<desc>`/`data-src` citations), 1-page vector `<name>.pdf`, 300 DPI `<name>.png`, preserved `versions/`, scoped `*-before-after.png`, standalone `figure_review.md`, full `content_map.json` when spilled, and judge-first `<= 48 KB` `result.json` written last.
-- **Libraries & docs**: `resources/symbols.json` (32 icons), `resources/layouts.json` (6 templates), `resources/styles.json` (WCAG AA/AAA CVD-safe palette), `resources/lexicon.json`, `references/method.md`, `references/spec.md`, `references/rubric-map.md`, `references/failure-catalog.md`, `examples/README.md`, `CHANGELOG.md`, `GITHUB_URL.txt`.
+```text
+python3 scripts/tf_chart.py SPEC.json --out-dir OUT --input-dir IN   # pure-stdlib SVG chart (<0.1 s)
+python3 scripts/tf_out.py export IN.svg --out-dir OUT [--dpi 300]    # SVG -> PDF + PNG + K1-K3
+python3 -c "import sys; sys.path.insert(0,'scripts'); import tf_edit; print(tf_edit.format_inventory(open('a.svg','rb').read(),'arrows'))"
+```
 
-## Export Parameters
+## Architecture & Outputs
 
-| Parameter | Spec / Tolerance | Check |
-| --- | --- | --- |
-| Page presets | `single` (85 mm), `double` (180 mm, default), `slide` (254 mm), custom mm; height <= 297 mm; 4 mm margin | `K2` |
-| Raster PNG | `300 DPI` (`±2 px`), non-blank, unclipped margins, 6-char CJK glyph test, smallest text `>= 6.0 pt` | `K3` |
-| Vector PDF | Exact 1 page (`±0.5 mm`), `> 1 KB`, live extractable text (`fitz` / `pdftotext -raw`), embedded fonts | `K2`, `I2` |
-| Typography & CVD | Ubuntu-safe Arial/Noto CJK stack; text `#0f172a`/`#334155` (`>= 10.3:1` AAA); dual color + dash + terminal markers | `I4`, `K3` |
+- **Native 7-layer SVG**: `#layer-bg`, `#layer-compartments`, `#layer-pipes`, `#layer-apparatus`, `#layer-labels`, `#layer-legend`, `#layer-title`; 1:1 CSS-px `viewBox` (`90->340`, `180->680`, `254->960`; `1 unit = 0.75 pt`). Splits `>12` entities into `part*.svg` (`<=160` lines); `build` auto-injects zero-`<polygon>` `<defs>` markers and verbatim `<desc>[UNIT_ID] ...</desc>`.
+- **Pure-stdlib `tf_chart.py`**: `bar`, `grouped_bar`, `stacked_bar`, `barh`, `line`, `scatter`, `dual_axis`, `box`, error bars, `#fff` halos, `N/R` gaps, OLS `R²`, `I13` verbatim proof. Zero `matplotlib`.
+- **Byte-preserving `tf_edit.py`**: CAS patching (`*-before-after.png`, `endpoint_proof`) and cheap `(id, dx, dy)` nudges.
+- **Outputs (`/app/output/`)**: `<name>.{svg,pdf,png}`, `figure_review.md` (`<=8 KB`), conditional `resources.yaml` (always embedded in `result.json["runtime"]["resources_yaml"]`; file written when contract asks or input `environment/resources.yaml` exists), contract path sidecars (`content_map.json`, `source_manifest.md`, `compliance_checks.json`), `result.json` (`<=50 KB`, last).
 
-## Self-Test & Offline A/B Check (`public-synthetic-example-only`)
+## Honest Limits
 
-All bundled fixtures in `examples/synthetic-cases.json` are labeled **`public-synthetic-example-only`** (no formal challenge case or hidden benchmark):
-- `python3 scripts/tracefig.py selftest` verifies synthetic cases (`SYN-001`–`SYN-017`), lifecycle/recovery/digest/review/bio/chart checks, and 19 planted-defect mutations.
-- `python3 scripts/tracefig.py selftest --ab` compares a render-only baseline against full TraceFig compilation on planted hard defects (`public-synthetic-example-only`, not a platform benchmark score), reporting known limits honestly.
+- Scanned PDFs / raster figures lack text layers (use `--pdf-page` / `read_image`; no fabrication).
+- Same-sentence two-entity value swaps require visual review of `figure_review.md`.
+- Without Playwright/Chromium, export degrades to `chrome`/`fitz_svg`/`rsvg`/`inkscape` (no live DOM bbox audit).
+- Statistical modeling, 3D rendering, and full manuscript layout are out of scope.
 
-## Maintenance & Licence
-
-Versioned in `CHANGELOG.md`; release tag pinned in `GITHUB_URL.txt`. Verify with `preflight .`, `selftest`, and `selftest --ab`. MIT licence (`LICENSE.txt`).
+MIT license (`LICENSE.txt`). See `CHANGELOG.md` and `GITHUB_URL.txt`.
