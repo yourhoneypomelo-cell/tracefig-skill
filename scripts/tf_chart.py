@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""TraceFig lean chart engine (v0.1.10). Stdlib + optional matplotlib; zero <polygon>/A-arc. Py3.8."""
+"""TraceFig lean chart engine (v0.1.11). Stdlib + optional matplotlib; zero <polygon>/A-arc. Py3.8."""
 import sys
 sys.dont_write_bytecode = True
 import argparse, csv, hashlib, importlib.util, io, json, math, os, re, subprocess, tempfile  # noqa: E402
@@ -8,7 +8,7 @@ from xml.sax.saxutils import escape as _E, quoteattr as _Q  # noqa: E402
 try: import tf_core  # noqa: E402
 except ImportError: tf_core = None
 
-VERSION = CHART_VERSION = "0.1.10"
+VERSION = CHART_VERSION = "0.1.11"
 PX_PER_MM, PX_PER_PT = 96. / 25.4, 96. / 72.
 CHART_TYPES = ("line", "bar", "grouped_bar", "stacked_bar", "barh", "scatter")
 PAGE_WIDTHS_MM = {"single": 85., "double": 180., "slide": 254.}
@@ -22,7 +22,7 @@ _BP = [tuple(x.split(":")) for x in "Pichia:pastoris Komagataella:phaffii Escher
 _IT_L = re.compile(r"(?<![A-Za-z])(in vitro|in vivo|in situ|in silico|ex vivo|de novo)(?![A-Za-z])", re.I)
 _IT_B = re.compile(r"(?<![A-Za-z])(" + "|".join([g + " " + s for g, s in _BP] + [r"%s\.\s?%s" % (g[0], s) for g, s in _BP]) + r")(?![A-Za-z])")
 _IT_F = re.compile(r"\b(?:in\s+(?:vitro|vivo|situ|silico)|ex\s+vivo|de\s+novo|[EKSMBAPDCH]\.\s?(?:" + "|".join(s for _, s in _BP) + ")|" + "|".join(g for g, _ in _BP) + r")\b", re.I)
-_CHEM_R = re.compile(r"(?<![A-Za-z0-9])(" + "|".join(sorted((re.escape(k) for k in "H2SO4 H2O2 H2O SO2 SO3 O2 O3 N2 CO2 CH4 C2H4 C2H6 C2H2 C3H6 C3H8 H2 NH3 NO2 NO3 N2O H2S H3PO4 HNO3 TiO2 SiO2 Al2O3 Fe2O3 Fe3O4 CeO2 MnO2 CaCO3 Na2CO3 Na2SO4 K2CO3 KH2PO4 K2HPO4 MgSO4 CaCl2 C6H12O6 OD600 IC50 EC50 LD50 CH3OH C2H5OH Na2HPO4 NaH2PO4 NH4Cl Ca(OH)2 (NH4)2SO4 LiPF6 LiFePO4 MoS2 g-C3N4 Cu2O D2O CDCl3 Cl2 Br2 I2 NaBH4".split()), key=len, reverse=True)) + r"|OD\d{3})(?![A-Za-z0-9])")
+_CHEM_R = re.compile(r"(?<![A-Za-z0-9])(" + "|".join(sorted((re.escape(k) for k in "H2SO4 H2O2 H2O SO2 SO3 O2 O3 N2 CO2 CH4 C2H4 C2H6 C2H2 C3H6 C3H8 H2 NH3 NO2 NO3 N2O H2S H3PO4 HNO3 TiO2 SiO2 Al2O3 Fe2O3 Fe3O4 CeO2 MnO2 CaCO3 Na2CO3 Na2SO4 K2CO3 KH2PO4 K2HPO4 MgSO4 CaCl2 C6H12O6 OD600 IC50 EC50 LD50 CH3OH C2H5OH Na2HPO4 NaH2PO4 NH4Cl Ca(OH)2 (NH4)2SO4 LiPF6 LiFePO4 MoS2 g-C3N4 Cu2O Bi2WO6 BiVO4 WO3 A700 A600 D2O CDCl3 Cl2 Br2 I2 NaBH4".split()), key=len, reverse=True)) + r"|OD\d{3})(?![A-Za-z0-9])")
 _IONS = {k: (b, c) for t in "Fe:2+ Fe:3+ Cu:2+ Ca:2+ Mg:2+ Zn:2+ Al:3+ Mn:2+ Ni:2+ H:+ Na:+ K:+ Li:+ NH4:+ OH:- Cl:- NO3:- SO4:2- CO3:2- PO4:3-".split() for b, c in (t.split(":"),) for k in (b + c, b + "^" + c)}
 _ION_R = re.compile(r"(?<![A-Za-z0-9])(" + "|".join(sorted((re.escape(k) for k in _IONS), key=len, reverse=True)) + r")(?![A-Za-z0-9])")
 _SCI_R = re.compile(r"(?<![A-Za-z0-9])10\^([-+]?\d+)(?![A-Za-z0-9])")

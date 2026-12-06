@@ -1,6 +1,6 @@
 # TraceFig record reference
 
-Version 0.1.10. Printed one section at a time by `tracefig.py help TOPIC`.
+Version 0.1.11. Printed one section at a time by `tracefig.py help TOPIC`.
 
 ## records
 

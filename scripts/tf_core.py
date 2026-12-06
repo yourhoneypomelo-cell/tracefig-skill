@@ -11,7 +11,7 @@ import re
 import time
 import unicodedata
 
-VERSION = "0.1.10"
+VERSION = "0.1.11"
 MIN_TEXT_PT = 6.0          # smallest text a delivered figure may show (gating, K3)
 MAX_PAGE_HEIGHT_MM = 297.0
 
@@ -202,7 +202,10 @@ def norm(text):
 
 def squeeze(text):
     """Normal form without spaces and punctuation (including '^'), for containment tests across line breaks."""
-    return re.sub(r"[\s\-_.,;:()\[\]{}'\"/\\^]+", "", norm(text))
+    s = norm(text)
+    s = re.sub(r"(?<![a-z0-9_.])(\d+(?:\.\d+)?)e\+?(-?\d{1,3})(?![a-z0-9_])", r"\1x10\2", s)
+    s = re.sub(u"(?<=\\d)\\s*\u00d7\\s*10\\^?\\+?(-?\\d{1,3})(?![a-z0-9_])", r"x10\1", s)
+    return re.sub(r"[\s\-_.,;:()\[\]{}'\"/\\^]+", "", s)
 
 
 NUMBER = re.compile(
@@ -2636,12 +2639,29 @@ def run_rules(ledger, units):
                         better = next((u["id"] for u in sentences if mentions(names, norm(u["text"]), sentence_raw=u["text"])), None)
                         ledger.find("B03", "WARN", record["id"], "the cited unit does not use the words of %r%s; cite the unit that "
                                     "does, or put the source's own words in alias" % (record.get("label"), " (%s does)" % better if better else ""), hint=True)
-                elif has_cjk(record.get("label", "")) and not has_cjk(corpus_norm[:20000]) and not record.get("alias"):
-                    untranslated += 1
-                    translated_ids.add(record["id"])
                 else:
-                    ledger.find("B03", "WARN", record["id"], "label_not_in_sources: %r occurs in no source unit; use the source's own "
-                                "term as label or alias, or mark it ev supported with a why" % record.get("label"))
+                    lbl_raw = str(record.get("label") or "")
+                    lbl_has_cjk = has_cjk(lbl_raw)
+                    latin_core = re.sub(u"[\u3400-\u9fff\u3000-\u303f\uff00-\uffef]+", " ", lbl_raw).strip() if lbl_has_cjk else ""
+                    latin_core = re.sub(r"^[\W_]+|[\W_]+$", "", latin_core).strip()
+                    latin_alnum = re.sub(r"[^A-Za-z0-9]+", "", latin_core)
+                    latin_valid = bool(
+                        latin_core and len(latin_alnum) >= 2
+                        and not latin_alnum.isdigit()
+                        and latin_core.lower() not in NOT_A_NAME
+                    )
+                    if latin_valid and cited and mentions([latin_core], cited_norm, sentence_raw=cited_raw):
+                        pass
+                    elif lbl_has_cjk and not record.get("alias") and (
+                        not has_cjk(corpus_norm[:20000])
+                        or (cited_raw and not has_cjk(cited_raw))
+                        or (latin_valid and mentions([latin_core], corpus_norm, corpus_words, sentence_raw=corpus_raw))
+                    ):
+                        untranslated += 1
+                        translated_ids.add(record["id"])
+                    else:
+                        ledger.find("B03", "WARN", record["id"], "label_not_in_sources: %r occurs in no source unit; use the source's own "
+                                    "term as label or alias, or mark it ev supported with a why" % record.get("label"))
 
     if untranslated:
         ledger.find("B03", "WARN", None, "%d labels are translations: add alias with the source's own term so their edges and values "
@@ -2839,7 +2859,7 @@ def run_rules(ledger, units):
         elif not near:
             ledger.find("B20", "WARN", record["id"], "binding_unverified: %s is not named near the value %s; cite the sentence "
                         "that names both, or add the source's name of the part as alias" % (owner.get("label"), record.get("v")),
-                        (holding or cited)[0]["text"])
+                        (holding or cited)[0]["text"], hint=True)
 
     # B18 workorder leaves without a req: only leaves that state a requirement or a deliverable, not metadata
     wo_units = [u for u in units.items if u["kind"] == "workorder" and is_requirement_leaf(u)]

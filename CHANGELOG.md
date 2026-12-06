@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.11
+
+- **Zero-noise bilingual grounding (`tf_core.py`)**: eliminated false `needs_confirmation` exceptions on mixed-language (English primary paper + Chinese prompt/label) figures by recognizing Latin entity cores inside CJK-glossed labels (`B03`, e.g. `GLUT1` with CJK gloss) and routing English-cited CJK translations plus non-conflicting `B20` proximity checks to `self_audit.citation_hints` (`hint=True`), while keeping ungrounded same-language `B03` warnings and hard `B19` parameter-swap `CONFLICT`s intact.
+- **Publication typography & chemistry upgrade (`tf_draw.py`, `tf_chart.py`, zero routing change)**: expanded `CHEM_EXACT` with photocatalysts/oxides/absorbance markers (`Bi2WO6`, `Cu2O`, `WO3`, `Bi2O3`, `A700`, `A600`, `KHCO3`, etc.), added `e`-notation scientific formatting (`2.5e5` -> `2.5x10^5` superscript with `squeeze()` `K1`/`K2` invariance), and added inline `<tspan font-style="italic">` for binomial species (*K. phaffii*, *P. pastoris*, *E. coli*, etc.) and Latin method phrases (*in situ*, *in vitro*, *in vivo*, *operando*) across diagram titles, nodes, and notes.
+- **Regression check `#19` (`tf_check.py`)**: verifies bilingual `B03`/`B20` zero-noise separation, `B19` `CONFLICT` preservation, `rich_text()` `Bi2WO6`/`2.5e5`/italics output, and `squeeze()` invariance.
+
 ## 0.1.10
 
 - **SG-1 multi-line judge-first `result.json` & review polish**: removed the single-line `separators=(",",":")` fallback above 25 KB so `result.json` is ALWAYS multi-line `indent=1` (`max_line < 600` chars, inline quotes `<= 160` chars, soft/hard caps `44`/`46.8 KB` keeping disk output `<= 48 KB`). Excluded auto `needs_confirmation` hints from `reviewer_summary.real_source_exceptions` and included `conflicting_information` in `rework_record.open_source_gaps`. Widened `figure_review.md` `Source Unit` and `_fmt_change_val` columns to 42 chars (quote preview `<= 60` chars) and added a 1-line `Environment` note for `runtime.resources_yaml`. Reported `I4` as `pass` for `edit-svg` runs with observed contrast `>= 4.5:1`, and attached numeric `preservation_ratio` (4 decimals) to `editable_source_detail`.

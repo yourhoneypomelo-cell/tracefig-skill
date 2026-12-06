@@ -1510,7 +1510,11 @@ CHEM_EXACT = {
     "NaCl", "KCl", "FeCl2", "FeCl3", "CoCl2", "NiCl2", "Ni(NO3)2", "Co(NO3)2", "Fe(NO3)3", "Cu(NO3)2",
     "HCl", "NaHCO3", "NH4Cl", "Na2HPO4", "NaH2PO4",
     "CH3OH", "C2H5OH", "CH3COOH", "Ca(OH)2", "Al2(SO4)3", "(NH4)2SO4",
-    "LiPF6", "LiFePO4", "ZrO2", "SnO2", "RuO2", "IrO2", "MoS2", "WS2", "g-C3N4", "Si3N4", "Ti3C2",
+    "LiPF6", "LiFePO4", "ZrO2", "SnO2", "RuO2", "IrO2", "MoS2", "WS2", "g-C3N4", "C3N4", "Si3N4", "Ti3C2",
+    "Bi2WO6", "Bi2O3", "Bi2S3", "WO3", "Cu2O", "CuO", "ZnO", "CdS", "In2O3", "Ga2O3", "V2O5", "Nb2O5",
+    "Ta2O5", "Cr2O3", "Co3O4", "NiO", "SrTiO3", "BaTiO3", "La2O3", "Li2CO3", "LiCoO2", "Na2S", "Na2S2O3",
+    "KHCO3", "K3Fe(CN)6", "K4Fe(CN)6", "H2PtCl6", "HAuCl4", "PdCl2", "CH3CN", "C3H7OH", "HCOOH", "H2CO3",
+    "CF4", "SF6", "C2F4", "A700", "A600", "A595", "A540", "A450", "A405", "A340", "A280",
     "Cl2", "Br2", "I2", "KMnO4", "K2Cr2O7", "NaBH4", "D2O", "CDCl3",
 }
 _ION_TABLE = {
@@ -1555,6 +1559,22 @@ _ISO_CTX_RE = re.compile(
 )
 _SCI_CARET_RE = re.compile(r"(?<![A-Za-z0-9])(10)\^([-+]?\d+)(?![A-Za-z0-9])")
 _SCI_PLAIN_RE = re.compile(u"([\\u00d7x]\\s?)(10)(-\\d+)(?![A-Za-z0-9])")
+_SCI_E_RE = re.compile(r"(?<![A-Za-z0-9_.])(\d+(?:\.\d+)?)[eE]([+-]?)(\d{1,3})(?![A-Za-z0-9_])")
+_DRAW_BINOM = [tuple(x.split(":")) for x in (
+    "Pichia:pastoris Komagataella:phaffii Escherichia:coli Saccharomyces:cerevisiae "
+    "Bacillus:subtilis Arabidopsis:thaliana Drosophila:melanogaster Caenorhabditis:elegans "
+    "Homo:sapiens Mus:musculus Staphylococcus:aureus Pseudomonas:aeruginosa"
+).split()]
+_DRAW_IT_LATIN = re.compile(r"(?<![A-Za-z])(in vitro|in vivo|in situ|in silico|ex vivo|de novo|operando)(?![A-Za-z])", re.I)
+_DRAW_IT_BINOM = re.compile(
+    r"(?<![A-Za-z])("
+    + "|".join([g + " " + s for g, s in _DRAW_BINOM] + [r"%s\.\s?%s" % (g[0], s) for g, s in _DRAW_BINOM])
+    + r")(?![A-Za-z])"
+)
+_DRAW_IT_FAST = re.compile(
+    r"(?:in\s+(?:vitro|vivo|situ|silico)|ex\s+vivo|de\s+novo|operando|[EKSMBAPDCH]\.\s?(?:"
+    + "|".join(s for _, s in _DRAW_BINOM) + ")|" + "|".join(g for g, _ in _DRAW_BINOM) + ")", re.I
+)
 _UNIT_SUP_RE = re.compile(
     u"(?<![A-Za-z0-9])(cm|mm|nm|mL|ml|\u00b5L|\u03bcL|uL|mg|\u00b5g|\u03bcg|ug|kg|mol|min|kJ|Pa|atm|bar|m|s|h|L|g|J|W|K)(\\^?)(-?[123])(?![A-Za-z0-9])"
 )
@@ -1622,6 +1642,11 @@ def _format_sci_and_units(seg, prev_char=" "):
         sci_hits.append((m.start(), m.end(), "", m.group(1), m.group(2)))
     for m in _SCI_PLAIN_RE.finditer(seg):
         sci_hits.append((m.start(), m.end(), m.group(1), m.group(2), m.group(3)))
+    for m in _SCI_E_RE.finditer(seg):
+        mant, sign, dig = m.group(1), m.group(2), m.group(3)
+        if sign == "-" or int(dig) >= 2:
+            exp = ("-" if sign == "-" else "") + dig
+            sci_hits.append((m.start(), m.end(), mant + u"\u00d7", "10", exp))
     if not sci_hits:
         return _format_units(seg, prev_char)
     sci_hits.sort(key=lambda item: (item[0], -(item[1] - item[0])))
@@ -1656,13 +1681,45 @@ def _format_chem_and_rest(seg, prev_char=" "):
     return "".join(out)
 
 
+def _apply_italics_xml(xml_str):
+    if not xml_str or not _DRAW_IT_FAST.search(xml_str):
+        return xml_str
+    parts = re.split(r"(<[^>]+>)", xml_str)
+    depth = 0
+    for idx, pt in enumerate(parts):
+        if not pt:
+            continue
+        if pt[0] == "<":
+            lo = pt.lower()
+            if lo.startswith("</tspan"):
+                depth = max(0, depth - 1)
+            elif lo.startswith("<tspan") and not lo.endswith("/>"):
+                depth += 1
+        elif depth == 0 and _DRAW_IT_FAST.search(pt):
+            hits = sorted(
+                ((m.start(), m.end(), m.group(1)) for pat in (_DRAW_IT_LATIN, _DRAW_IT_BINOM) for m in pat.finditer(pt)),
+                key=lambda x: (x[0], -(x[1] - x[0])),
+            )
+            if hits:
+                out, pos = [], 0
+                for st, en, tk in hits:
+                    if st >= pos:
+                        out.append(pt[pos:st] + '<tspan font-style="italic">%s</tspan>' % tk)
+                        pos = en
+                out.append(pt[pos:])
+                parts[idx] = "".join(out)
+    return "".join(parts)
+
+
 def rich_text(text, font_px=None):
-    """Format chemical formulas, hydrates, ions, curated isotopes, scientific notation, caret exponents,
-    and unit exponents with real SVG <tspan baseline-shift='-20%|28%'> while staying K1/K2-invariant under
-    tf_core.squeeze() (including ^-stripped exponents such as 10^-3, SO4^2-, cm^2)."""
+    """Format chemical formulas, hydrates, ions, curated isotopes, scientific notation (incl. e-notation),
+    caret exponents, unit exponents, and binomial species/Latin italics with real SVG <tspan> while staying
+    K1/K2-invariant under tf_core.squeeze()."""
     s = str(text or "")
-    if not s or not re.search(r"[\d+\-\^]", s):
-        return escape(s)
+    if not s:
+        return ""
+    if not re.search(r"[\d+\-\^]", s):
+        return _apply_italics_xml(escape(s))
     out, pos = [], 0
     for m in _ION_RE.finditer(s):
         if m.start() > pos:
@@ -1674,7 +1731,7 @@ def rich_text(text, font_px=None):
     if pos < len(s):
         p_ch = s[pos - 1] if pos > 0 else " "
         out.append(_format_chem_and_rest(s[pos:], p_ch))
-    return "".join(out)
+    return _apply_italics_xml("".join(out))
 
 
 def has_sub_sup(text):

@@ -1053,6 +1053,46 @@ def test_lifecycle(data, root, report):
                sg1_ok and sg2_ok and sg3_ok and p41_ok,
                "sg1=%s(%dB/%dL/max%d) sg2=%s sg3=%s(%dB) p41=%s" % (sg1_ok, sg1_bytes, len(sg1_lines), sg1_maxl, sg2_ok, sg3_ok, len(d18_raw), p41_ok))
 
+    # 19. v0.1.11 guards: bilingual B03 gloss / B20 hint separation (B19 CONFLICT kept) + rich_text Bi2WO6/2.5e5/species italics + squeeze invariance
+    u19 = tf_core.Units()
+    u19.files = [{"path": "task.md", "kind": "workorder", "bytes": 40}, {"path": "paper.txt", "kind": "material", "bytes": 200}]
+    u19.add("WO-1", "workorder", "task.md", u"\u8bf7\u7ed8\u5236\u901a\u8def\u793a\u610f\u56fe")
+    u19.add("P1", "material", "paper.txt", "GLUT1 transports glucose while AMPK activates ULK1 and reactor runs at 80 C.")
+    u19.add("P2", "material", "paper.txt", "Incubation lasted 45 min with gentle mixing.")
+    u19.add("P3", "material", "paper2.txt", "Pump operates at 2 bar.")
+    l19 = tf_core.Ledger()
+    l19.records = [
+        {"t": "fig", "id": "F1", "name": "f1", "kind": "mechanism"},
+        {"t": "node", "id": "N1", "label": u"GLUT1 \u8f6c\u8fd0\u4f53", "s": "P1"},
+        {"t": "node", "id": "N2", "label": u"\u7ec6\u80de\u819c", "s": "P1"},
+        {"t": "node", "id": "N3", "label": "FakeCompressor", "s": "P1"},
+        {"t": "node", "id": "N4", "label": "Pump", "s": "P3"},
+        {"t": "node", "id": "N5", "label": "Reactor", "s": "P1"},
+        {"t": "param", "id": "PA1", "of": "N1", "k": "t", "v": "45", "u": "min", "s": "P2"},
+        {"t": "param", "id": "PA2", "of": "N5", "k": "P", "v": "2", "u": "bar", "s": "P3"},
+    ]
+    l19.by_id = dict((r["id"], r) for r in l19.records)
+    tf_core.run_rules(l19, u19)
+    b03_real = [f for f in l19.findings if f["rule"] == "B03" and not f.get("hint")]
+    b20_real = [f for f in l19.findings if f["rule"] == "B20" and not f.get("hint")]
+    b20_hint = [f for f in l19.findings if f["rule"] == "B20" and f.get("hint")]
+    b19_conf = [f for f in l19.findings if f["rule"] == "B19" and f["level"] == "CONFLICT"]
+    b19_ok = any(f["id"] == "PA2" for f in b19_conf)
+    b03_ok = ([f["id"] for f in b03_real] == ["N3"])
+    b20_ok = (len(b20_real) == 0 and any(f["id"] == "PA1" for f in b20_hint))
+    rt19 = tf_draw.rich_text("20 mg Bi2WO6, 2.5e5 cells, K. phaffii in situ")
+    rt_ok = (
+        'baseline-shift="-20%"' in rt19 and ">2<" in rt19 and ">6<" in rt19
+        and u"2.5\u00d710" in rt19 and 'baseline-shift="28%"' in rt19 and ">5<" in rt19
+        and '<tspan font-style="italic">K. phaffii</tspan>' in rt19
+        and '<tspan font-style="italic">in situ</tspan>' in rt19
+        and tf_core.squeeze("2.5e5") == tf_core.squeeze(u"2.5\u00d710\u2075")
+        and tf_core.squeeze("2.5e5") == tf_core.squeeze("2.5x10^5")
+    )
+    report.add("lifecycle", "v0.1.11 guards: bilingual B03/B20 zero-noise (B19 kept) + rich_text Bi2WO6/2.5e5/italics",
+               b03_ok and b20_ok and b19_ok and rt_ok,
+               "b03=%s(%s) b20=%s b19=%s rt=%s" % (b03_ok, [f["id"] for f in b03_real], b20_ok, b19_ok, rt_ok))
+
 
 def test_contract_matrix():
     """Verify 10 output_contract shapes end-to-end (in-memory, < 50 ms)."""
