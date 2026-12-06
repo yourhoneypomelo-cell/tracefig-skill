@@ -1,48 +1,54 @@
 ---
 name: weekly-skill
-description: "Use for scientific figure tasks (科研绘图/图稿生成编辑): 实验装置图、工艺流程图、技术路线图、生物通路机制图、定量数据图表、SVG编辑. Reads /input papers/PDF/Office, CSV/XLSX & workorder; builds native 7-layer SVG, stdlib charts, or byte-preserving SVG edits with PDF, 300 DPI PNG, DOM/B04/K1-K6 audits, resources.yaml & result.json. Load first."
+description: "Use for every scientific figure task (科研绘图、图稿生成或编辑): 实验装置图、装置示意图、工艺流程图、物料流向图、技术路线图、生物通路机制图、定量数据图表、SVG编辑. Reads /input/case.json, task.md, material, data tables and figure-workorder.json; generates, plots, or edits a layered editable SVG with PDF and 300 DPI PNG exports, runs K1-K6 audits, logs sources/edits, and writes /app/output/result.json with every output_contract field. Load first."
 ---
 
-# TraceFig v0.2.0 (Zero-DSL Native SVG)
+# TraceFig: source-bound figure compiler
 
-Offline only; no subagents, web, or task tools. CLI: `python3 /skills/weekly-skill/scripts/tracefig.py <cmd>` (follow `NEXT:`). Call `help` <= 2x (`ops|chart|svg|manifest`); never list or read any file in /skills/weekly-skill/scripts/ or references/ or resources/.
+Version 0.1.13.
+Compiles `/input` into checked editable scientific figures (apparatus, process/material flows, technical routes, bio pathways, quantitative charts, SVG edits) plus `/app/output/result.json` and `figure_review.md`.
+Offline only; no subagents, web tools, or task-list tools. Run `python3 /skills/weekly-skill/scripts/tracefig.py <command>` (follow `NEXT:`).
 
-## Workflow (`ingest` -> Author -> `build` / `edit`)
+## Workflow
 
-1. **Ingest**: Run `ingest`, then read `/app/work/tracefig/source_digest.txt` (`<=64 KB`, Methods/Data first) in ONE `read_file` call. Use `ingest --grep W`, `--show ID`, `--svg F [arrows|idx:N]`, `--pdf-page F N`, `--table F` only for omitted tails; `read_image` for reference figures. Never open `/input` text directly.
-2. **One path per figure** (combinable):
-   - **`generate`** (apparatus/flows/routes/bio): write raw **7-layer native SVG** to `draft/<name>.svg` (no custom DSL).
-   - **`chart`** (numeric `.csv`/`.tsv`/`.xlsx` + plot request): write `draft/<name>.chart.json` (`chart_type`: `bar|grouped_bar|stacked_bar|barh|line|scatter|dual_axis|box`, `data`, `x`, `y`, `err`/`y2`/`series_labels`/`title`/`xlabel`/`ylabel`/`fit`/`replicates`/`sig_brackets`/`show_values`/`page`). Pure-stdlib SVG (`N/R` gap, verbatim values).
-   - **`edit-svg`** (supplied SVG): `ingest --svg F` (`arrows`/`idx:N`), write `ops.json` (`set_text` w/ `new` & `\n`, `move`, `set_attr`, `set_style`, `reverse_arrow`, `rewire`, `delete`, `insert`; `occurrence`/`near_id`; ALWAYS `reverse_arrow` to flip arrows, never `set_attr` on `points`/`d`), run `tracefig.py edit <in.svg> <ops.json> --out <final>.svg` (no `test-*.svg`). Never redraw.
-3. **Build**: Run `build` (optional `work/manifest.json` or `--manifest`: `figures`, `reqs`, `issues`, `sources_cited`, `acks`, `fields`). Assembles fragments, injects `<defs>` & `<desc>`, exports PDF + 300 DPI PNG, audits `DOM_AUDIT_JS`/`B04`/`K1-K6`, writes `figure_review.md`, path sidecars (conditional `resources.yaml` if requested/present), `result.json` (last). Trust them; no pixel or SVG inspection scripts are needed. Never edit `result.json` or pipe `build` to `head`. On `NEXT: answer now`, reply immediately without extra commands.
+1. **Start & read once**: Run `start`, then read `/app/work/tracefig/source_digest.txt` in ONE `read_file` call (priority-ranked `<= 48 KB`: contract, task, `[wo:...]`, all source `[UNIT_ID]` units). Call `show` only if truncated or for `--svg FILE [ID]` / `--pdf-page FILE N`; use `read_image` on reference figures. Do not open `/input` text files directly.
+2. **Write spec JSON** (`<= 40 records/file`, one NEW file/turn: `/app/work/tracefig/spec/01-main.json`, `02-...`; never overwrite—same `id` updates earlier):
+   - **`generate` (default)**: apparatus (focal vessel `sym` auto-renders shaded cutaway assemblies), process/material flows, routes, and bio mechanisms (`activate`/`inhibit`/`catalyze`/`bind` & 32 icons).
+   - **`edit-svg`**: supplied SVG -> `show --svg FILE [arrows|idx:N]`, atomic `svgop` (`help ops`: `set_text`/`set_attr`/`set_style`/`reverse_arrow`/`rewire`/`delete`/`insert`; unique `"op_id"`, `idx:N`/`occurrence`/`near_id`), preserving bytes; never redraw.
+   - **`chart`**: ONLY when numeric CSV/TSV/XLSX exists in `/input` AND a quantitative plot is requested -> `fig` `kind:"chart"`, `chart_type`, `data`, `x`, `y`, `err` (verbatim values; keep `N/R` gaps).
+3. **Build & audit**: Run `build`. It exports PDF + 300 DPI PNG, audits `K1`–`K6`, checks `FIGURE` legibility (`>= 6 pt`) and `LAYOUT` geometry (overlaps, crossings, label collisions), and writes multi-line `<= 48 KB` `/app/output/result.json` (inline provenance + `runtime.resources_yaml`) + `figure_review.md`. Trust them; no pixel or SVG inspection scripts are needed. Never open/edit `result.json` or pipe `build` through `head`.
 4. **Review, always:**
-   - View every `/app/output/*.png` (+ `*-before-after.png`) via `read_image`; check every arrow/T-bar/coolant/saturator->valve direction (in->jacket, out<-jacket, cylinder->MFC, saturator->UP->valve, inhibitor->target), manifold gaps & legend parity.
-   - For `FIX: ... move id=X dx=A dy=B`, apply a 10-line `ops.json` via `tracefig.py edit <name>.svg fix.json --out <name>.svg` instead of rewriting the whole SVG.
-   - Check `NOT IN SVG:` & `figure_review.md`; run `undo` if a build regresses.
+   - View every `/app/output/*.png` (and `*-before-after.png` on edits) with `read_image`.
+   - Check `CONFLICT`, `RELATION REVIEW`, `VALUE REVIEW`, `NOT IN LEDGER`, `FIGURE`/`LAYOUT`, and `figure_review.md`.
+   - Fix real gaps or visual issues in a new spec file (`why_change` for revisions) and `build` again; run `undo` if an edit degrades a complete build or shrinks text `< 6 pt`.
 
-## Anti-`max-tokens` Rule (`16,384` Cap)
+## Budget (64 requests)
 
-Write ONE figure at a time and ONE file per turn; finish & `build` Fig 1 BEFORE drafting Fig 2. **Think <=8 lines**: NEVER compute box `x+w`/`y+h` tables in thought (`build` checks DOM). Split EVERY generated SVG into 2-3 fragments (`<=90` lines / `<=8 KB` each): `part1.svg` (open `<svg viewBox="0 0 W H">` for 1:1 mm, bg+compartments), `part2.svg` (apparatus), `part3.svg` (pipes+labels+legend+title). Never write >100 SVG lines in one turn.
-Do NOT hand-type `<desc>` sentences or `<marker>` `<defs>`: put `data-s="UNIT_ID"` and `marker-end="url(#mk-arrow|mk-tbar|mk-circle|mk-diamond)"` (`-blue/-teal/-red/-amber/-green/-purple/-slate`); `build` injects both automatically.
+Read `source_digest.txt` in 1 call, write 1-2 spec files (`<= 40 records/file`), `build`, view PNG(s), refine once if needed, then answer with status, files, and open exceptions. Follow `BUDGET:` / `NEXT: answer now`; after 540 s answer at once. Leave benign `WARN` flags in `exceptions`. Call `help` at most twice (`help ops`, `help layout`, `help symbols`, `help flags`); never list or read any file in `/skills/weekly-skill/scripts/` or `references/` or `resources/`.
 
-## 7-Layer SVG & Craft
+## Records (one JSON object per line)
 
-- **Layers**: `#layer-bg`, `#layer-compartments`, `#layer-pipes`, `#layer-apparatus`, `#layer-labels`, `#layer-legend` (`data-legend`/`data-label`), `#layer-title`.
-- **1:1 `viewBox`** (`1 unit = 0.75 pt`; `fs="9"`..`"12"` passes `K3 >= 6 pt`): `single 90mm->0 0 340 H`, `double 180mm->0 0 680 H`, `slide (>18) 254mm->0 0 960 H`.
-- **CJK width**: Latin `~0.58*fs`, CJK `~1.12*fs`, box `w >= max_line_px + 28`, `dy="1.25em"`. Use `CJK_FONT:` from `ingest`.
-- **Halo CSS**: `.lbl-halo{paint-order:stroke;stroke:#fff;stroke-width:3px;stroke-linejoin:round}` (passes `text-stroke` on build #1).
-- **Zero `<polygon>` / zero `A` arcs** (closed `<path Z>`, `<circle>`, `<ellipse>`, `C`/`Q`):
-  - AAA fills (`#0f172a` text, `#334155` sub): `#eff6ff/#93c5fd`, `#f0fdfa/#5eead4`, `#fefce8/#fcd34d`, `#f5f3ff/#c4b5fd`, `#fef2f2/#fca5a5`, `#f8fafc/#cbd5e1`.
-  - Flows: material `#0f172a`, signal `#1d4ed8` (`2 3`), recycle `#0f766e` (`8 3`), energy `#c2410c` (`6 3`), activate `#166534`, inhibit `#b91c1c` (`data-kind="inhibit" data-marker="tbar"`), catalyze `#6d28d9`, bind `#0369a1`.
-  - Cutaway vessels (tall vertical gas cylinders with outlets only; condensers/jackets with 1 coolant IN + 1 OUT arrow; bubbler dip tube wired from inlet into liquid; reactor feed into inner chamber; visible U-tube coil in cold trap), double-membrane organelles, 1 `<path>` per arrow, aligned ports (`data-from`/`data-to`, `data-open-start/end="1"`), offline analyzers wired from outlets. **Legend**: list ONLY line styles actually drawn (zero phantom swatches). Chemical subscripts (`CO₂`, `H₂O`, `SO₂`, `Bi₂WO₆`) & species italics auto-enrich on `build`. No visible unit IDs.
+```json
+{"t":"fig","id":"F1","name":"apparatus","kind":"apparatus","title":"...","layout":"train","page":"double"}
+{"t":"fig","id":"F2","name":"yield_plot","kind":"chart","chart_type":"bar","data":"artifacts/data.csv","x":"Sample","y":"Yield","err":"SD","title":"...","s":"data:data#header"}
+{"t":"group","id":"G1","label":"Reaction zone","kind":"zone","s":"C01-P004"}
+{"t":"node","id":"N01","label":"Fixed-bed reactor","alias":"reactor","group":"G1","s":"C01-P004.s2"}
+{"t":"edge","id":"E01","a":"N02","b":"N01","kind":"material","label":"feed gas","s":"C01-P005.s1"}
+{"t":"param","of":"N01","k":"T","v":"60","u":"°C","s":"C01-P006.s3"}
+{"t":"req","id":"R1","from":"wo:/deliverables/0","text":"apparatus diagram","status":"met","by":["F1"]}
+{"t":"issue","type":"missing","detail":"purge flow rate not reported","s":"C01-P006"}
+{"t":"ack","ids":["E07"],"why":"sentence lists parts in reverse; flow goes pump to column"}
+```
 
-## Validation & Failure Recovery
+- `fig.kind`: `apparatus`, `process`, `flow`, `route`, `mechanism` (`pathway`), `chart`. `layout`: `train`, `bands`, `columns`, `loop`, `lanes`, `hub`. Optional `step_rail` on `fig`.
+- `edge.kind`: `material`, `energy`, `signal`, `sequence`, `dependency`, `recycle`, `waste`, plus bio SBGN `activate`, `inhibit`, `catalyze`, `bind`.
+- `node`: `n` (step number), `tag`, `count` (integer only), `sym` (32 icons, `help symbols`). Named ports: `a_port`/`b_port`. Panels: `group` `kind:"panel"` + own `layout`; zoomed callouts: `kind:"inset"` + `zoom_of`. Edits: `svgop` (`help ops`). More (`rel`, `note`, `decision`, `field`, `drop`): `help records`.
+- Evidence: `s` / `s2` are `[UNIT_ID]` values from `source_digest.txt` (never type quotations). `ev`: `stated` (default), `supported` (`why`), `assumed` (not drawn unless `"draw":true` + `issue`), `derived`.
 
-| Check | Recovery |
-| --- | --- |
-| `K1-K6` | `<path Z>`/`C`; 1:1 `viewBox` + `fs>=9` (`slide`); set `reqs`/`fields`; fix `B09` flow. |
-| `B04` | Remove ungrounded number+unit absent from full `units.json`, or cite rationale in `acks`. |
-| `FIX:` | Add `.lbl-halo`; run `tracefig.py edit <name>.svg fix.json --out <name>.svg` (`move`). |
-| `UNDO:` | Run `tracefig.py undo` to restore last complete `versions/` snapshot. |
-| `max-tokens` | Think <=8 lines (no coord math); split EVERY SVG into `part1+part2` (`<=90` lines), `build` early. |
-| Missing data | Never fabricate; log EVERY `N/R` / unstated param in `manifest.json["issues"]` (not just SVG notes). |
+## Core Rules
+
+- Draw only source-stated facts using source terms; numbers must appear in sources (and verbatim in source tables for `chart`).
+- `alias` is matching-only and NEVER drawn—put visible parts, instruments, standards, and materials in `label` or `param`. Never put raw unit IDs in visible text or repeat `param` values in `tag`.
+- Assign `N01, N02, ...` in mention order; link numbered steps with `sequence` edges (`B31`); connect every part via `edge` or `rel` so no box floats (`B30`); keep `count` integer-only (`B29`).
+- Keep one language per figure (put translated source term in `alias`). For multi-figure cases, write figure 1's spec files completely (`<= 40 records/file`) before writing figure 2's, setting `"fig"` on each figure's groups/nodes. Prefer 3–6 flat groups on `double`; text `< 6 pt` fails `K3` (use `slide` or split figures).
+- Write one `req` per deliverable/workorder item; log source gaps as `issue`, never fabricate facts. If the script cannot run at all, follow `help fallback`.
