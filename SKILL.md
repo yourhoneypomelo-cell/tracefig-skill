@@ -5,7 +5,7 @@ description: "Use for every scientific figure task (科研绘图、图稿生成�
 
 # TraceFig: source-bound figure compiler
 
-Version 0.1.14.
+Version 0.1.15.
 Compiles `/input` into checked editable scientific figures (apparatus, process/material flows, technical routes, bio pathways, quantitative charts, SVG edits) plus `/app/output/result.json` and `figure_review.md`.
 Offline only; no subagents, web tools, or task-list tools. Run `python3 /skills/weekly-skill/scripts/tracefig.py <command>` (follow `NEXT:`).
 

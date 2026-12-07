@@ -11,7 +11,7 @@ import re
 import time
 import unicodedata
 
-VERSION = "0.1.14"
+VERSION = "0.1.15"
 MIN_TEXT_PT = 6.0          # smallest text a delivered figure may show (gating, K3)
 MAX_PAGE_HEIGHT_MM = 297.0
 
@@ -205,7 +205,7 @@ def squeeze(text):
     s = norm(text)
     s = re.sub(r"(?<![a-z0-9_.])(\d+(?:\.\d+)?)e\+?(-?\d{1,3})(?![a-z0-9_])", r"\1x10\2", s)
     s = re.sub(u"(?<=\\d)\\s*\u00d7\\s*10\\^?\\+?(-?\\d{1,3})(?![a-z0-9_])", r"x10\1", s)
-    s = s.replace(u"\u00b0", "").replace(u"\u03bc", "u").replace(u"\u00b5", "u")
+    s = s.replace(u"\u00b0", "").replace(u"\u03bc", "u").replace(u"\u00b5", "u").replace(u"\u00b1", "+").replace(u"\u00d7", "x")
     return re.sub(r"[\s\-_.,;:()\[\]{}'\"/\\^]+", "", s)
 
 
@@ -272,6 +272,58 @@ def numbers_in(text):
         if value is not None and math.isfinite(value):
             found.add(float("%.9g" % abs(value)))
     return found
+
+
+_SCI_UNIT_PREFIX_RE = re.compile(
+    u"^\\s*([x\u00d7*]\\s*10(?:\\s*\\^?\\s*[-+\u2212\u2013]?\\d+|[\u2070\u00b9\u00b2\u00b3\u2074\u2075\u2076\u2077\u2078\u2079\u207a\u207b]+)|[eE][-+]?\\d+)(?:\\s+(.*)|\\s*)$"
+)
+_NR_PARAM_VALUES = set(("n/r", "nr", "n/a", "na", "not reported", "unreported", "tbd", "unknown"))
+_REP_KEY_RE = re.compile(
+    u"(?:^|\\b)(?:n|replicates?|biological\\s+replicates?|technical\\s+replicates?|sample\\s+size|trials?|runs?)(?:\\b|$)|\u91cd\u590d|\u6837\u672c\u91cf",
+    re.I,
+)
+_CJK_HEAD_PAREN_RE = re.compile(
+    u"([\u4e00-\u9fff]{4,12})\\s*[\uff08(]([^\uff08\uff09()]{1,48})[\uff09)]"
+)
+
+
+def _param_numbers(record):
+    """Numbers of a param record, combining split scientific multipliers placed in u (e.g. v='2.5', u='×10^5 cells/well')."""
+    v_str = str(record.get("v", "") or "").strip()
+    u_str = str(record.get("u", "") or "").strip()
+    if v_str and u_str and re.match(r"^[-+]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:[.,]\d+)?$", v_str):
+        m = _SCI_UNIT_PREFIX_RE.match(u_str)
+        if m:
+            mult = m.group(1)
+            if not re.match(r"^[eE]", mult) and "^" not in mult and not re.search(u"[\u2070\u00b9\u00b2\u00b3\u2074\u2075\u2076\u2077\u2078\u2079]", mult):
+                mult = re.sub(u"(10)\\s*([-+\u2212\u2013]?\\d+)$", r"\1^\2", mult)
+            joined = v_str + (mult if re.match(r"^[eE]", mult) else (" " + mult))
+            return numbers_in(joined)
+    return numbers_in(v_str)
+
+
+def _param_unit_tail(unit_raw):
+    """Strip a leading scientific power-of-10 multiplier from a param unit before unit grounding checks."""
+    u_str = str(unit_raw or "").strip()
+    m = _SCI_UNIT_PREFIX_RE.match(u_str)
+    return (m.group(2) or "").strip() if m else u_str
+
+
+def format_param_text(record):
+    """Canonical param display string shared across tf_draw, expected_labels, and figure_review."""
+    k_str = "" if record.get("k") is None else str(record.get("k"))
+    v_raw = record.get("v")
+    v_str = "" if v_raw is None else str(v_raw)
+    u_raw = record.get("u")
+    u_str = "" if u_raw in (None, "") else str(u_raw).strip()
+    if v_str.strip().lower() in _NR_PARAM_VALUES:
+        return "%s = %s" % (k_str, v_str)
+    if u_str == "n" and _REP_KEY_RE.search(k_str) and re.search(r"\d", v_str):
+        if k_str.strip().lower() == "n":
+            return "n = %s" % v_str.strip()
+        return "%s: n = %s" % (k_str, v_str.strip())
+    unit = (" " + str(u_raw)) if u_raw not in (None, "") else ""
+    return "%s = %s%s" % (k_str, v_str, unit)
 
 
 STOPWORDS = set("the a an of and or in on at to for with by from into via per is are was were be as that this these "
@@ -2673,7 +2725,7 @@ def run_rules(ledger, units):
     first_fig_id = figs_init[0]["id"] if figs_init else None
     fig_kind_by_id = dict((f["id"], _norm_fig_kind(f.get("kind"))) for f in figs_init)
     for record in params:
-        value_numbers = numbers_in(str(record.get("v", "")))
+        value_numbers = _param_numbers(record)
         missing = sorted(n for n in value_numbers if n not in corpus_numbers)
         rec_fig = ledger._effective_fig(record, first_fig_id)
         is_chart_param = fig_kind_by_id.get(rec_fig) == "chart"
@@ -2682,14 +2734,19 @@ def run_rules(ledger, units):
             ledger.find("B04", "ERROR", record["id"], "value %s: number %s occurs in no source, so the value is not drawn; "
                         "correct the number, or drop the param and list it as an issue" % (
                             record.get("v"), ", ".join("%g" % n for n in missing)))
-        unit = norm(record.get("u", ""))
-        if unit and not is_chart_param and squeeze(unit) not in corpus_squeezed and not unit_known(unit, corpus_norm):
+        raw_u = record.get("u", "")
+        unit = norm(raw_u)
+        unit_tail = norm(_param_unit_tail(raw_u))
+        unit_ok = (not unit) or (squeeze(unit) in corpus_squeezed) or unit_known(unit, corpus_norm)
+        if not unit_ok and unit_tail != unit:
+            unit_ok = (not unit_tail) or (squeeze(unit_tail) in corpus_squeezed) or unit_known(unit_tail, corpus_norm)
+        if unit and not is_chart_param and not unit_ok:
             ledger.find("B04", "WARN", record["id"], "unit_unverified: unit %r not found in the sources" % record.get("u"))
 
     # B07 duplicate labels, B08 duplicate or self edges
     seen = {}
     for node in nodes:
-        key = (norm(node.get("label")), str(node.get("kind") or ""), str(node.get("tag") or ""), str(node.get("fig") or ""))
+        key = (norm(node.get("label")), str(node.get("kind") or ""), str(node.get("tag") or ""), str(ledger._effective_fig(node, first_fig_id) or ""))
         if key in seen:
             ledger.find("B07", "WARN", node["id"], "same label as %s without a distinguishing tag" % seen[key])
         seen[key] = node["id"]
@@ -2824,21 +2881,45 @@ def run_rules(ledger, units):
             continue                       # covered by the "labels are translations" flag until the owner has an alias
         if not cited or owner is None:
             continue
-        value_numbers = numbers_in(str(record.get("v", "")))
+        value_numbers = _param_numbers(record)
         holding = [u for u in expand_to_sentences(cited, units, by_parent) if value_numbers and value_numbers & numbers_in(u["text"])]
         if value_numbers and not holding:
             ledger.find("B20", "WARN", record["id"], "binding_unverified: the cited unit does not contain the value %s" % record.get("v"), cited[0]["text"], hint=True)
             continue
         owner_names = names_of(owner)
+        owner_cjk_names = [str(nm or "").strip() for nm in owner_names if has_cjk(nm) and len(str(nm or "").strip()) >= 5]
+        owner_fig = ledger._effective_fig(owner, first_fig_id)
         ok = False
         conflict = None
         for unit in holding or cited:
-            text = norm(unit["text"])
+            raw_txt = str(unit["text"] or "")
+            text = norm(raw_txt)
             if mentions(owner_names, text):
                 ok = True
                 break
-            first_fig_id = ledger.figs()[0]["id"] if ledger.figs() else None
-            owner_fig = ledger._effective_fig(owner, first_fig_id)
+            text_noparen = norm(re.sub(u"[\uff08(][^\uff08\uff09()]{1,28}[\uff09)]", "", raw_txt))
+            if text_noparen != text and mentions(owner_names, text_noparen):
+                ok = True
+                break
+            if owner_cjk_names and value_numbers:
+                paren_hit = False
+                for pm in _CJK_HEAD_PAREN_RE.finditer(raw_txt):
+                    head, pbody = pm.group(1), pm.group(2)
+                    if not (value_numbers & numbers_in(pbody)):
+                        continue
+                    if any(cn.startswith(head) for cn in owner_cjk_names):
+                        ambig = any(
+                            n["id"] != owner["id"]
+                            and ledger._effective_fig(n, first_fig_id) == owner_fig
+                            and any(str(onm or "").strip().startswith(head) for onm in names_of(n))
+                            for n in nodes
+                        )
+                        if not ambig:
+                            paren_hit = True
+                            break
+                if paren_hit:
+                    ok = True
+                    break
             others = [n for n in nodes if n["id"] != owner["id"]
                       and ledger._effective_fig(n, first_fig_id) == owner_fig
                       and mentions(names_of(n), text)]

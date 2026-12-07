@@ -1367,6 +1367,10 @@ def report(paths, state, units, ledger, result, gates, status, unknown, items, t
         axis = next((i.get("overflow_axis") for i in items if i.get("overflow_axis")), None)
         nxt = "the text is too small for the page: %s, in a new spec file in %s, then: %s build%s" % (
             tf_out.too_small_advice(axis), spec, prefix, undo_hint)
+    elif "K1" in failed or any(("not in the PDF text" in g.get("detail", "") or "labels not in" in g.get("detail", ""))
+                               for g in gates if g["id"] in ("K1", "K2") and g["result"] == "fail"):
+        nxt = "fix the failed SVG/PDF label checks above (verify missing labels and each figure's fig/group assignment) in a new spec file in %s, then: %s build%s" % (
+            spec, prefix, undo_hint)
     elif "K2" in failed or "K3" in failed:
         nxt = "%s build   (the exports are not complete yet; the command resumes them)" % prefix
     elif failed:

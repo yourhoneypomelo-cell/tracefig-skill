@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""TraceFig lean chart engine (v0.1.14). Stdlib + optional matplotlib; zero <polygon>/A-arc. Py3.8."""
+"""TraceFig lean chart engine (v0.1.15). Stdlib + optional matplotlib; zero <polygon>/A-arc. Py3.8."""
 import sys
 sys.dont_write_bytecode = True
 import argparse, csv, hashlib, importlib.util, io, json, math, os, re, subprocess, tempfile  # noqa: E402
@@ -8,7 +8,7 @@ from xml.sax.saxutils import escape as _E, quoteattr as _Q  # noqa: E402
 try: import tf_core  # noqa: E402
 except ImportError: tf_core = None
 
-VERSION = CHART_VERSION = getattr(tf_core, "VERSION", "0.1.14")
+VERSION = CHART_VERSION = getattr(tf_core, "VERSION", "0.1.15")
 PX_PER_MM, PX_PER_PT = 96. / 25.4, 96. / 72.
 CHART_TYPES = ("line", "bar", "grouped_bar", "stacked_bar", "barh", "scatter")
 PAGE_WIDTHS_MM = {"single": 85., "double": 180., "slide": 254.}
@@ -284,7 +284,66 @@ def _page_mm(fig):
   w = round(max(50., min(420., w)), 2); rh = fig.get("height_mm")
   return [w, round(max(60., min(220., float(rh) if rh is not None else (h if h is not None else .58 * w))), 2)]
 
-_sdisp = lambda k, i, sl: str(sl[k]) if (isinstance(sl, dict) and k in sl) else (str(sl[i]) if (isinstance(sl, list) and i < len(sl) and sl[i] is not None) else str(k))
+_COL_UNITS = (
+  ("mmol_g_h", u"mmol g\u207b\u00b9 h\u207b\u00b9"), ("umol_g_h", u"\u00b5mol g\u207b\u00b9 h\u207b\u00b9"),
+  ("mA_cm2", u"mA/cm\u00b2"), ("mL_min", "mL/min"), ("uL_min", u"\u00b5L/min"),
+  ("mg_mL", "mg/mL"), ("ug_mL", u"\u00b5g/mL"), ("mg_L", "mg/L"), ("ug_L", u"\u00b5g/L"),
+  ("g_L", "g/L"), ("U_mL", "U/mL"), ("U_L", "U/L"), ("kJ_mol", "kJ/mol"),
+  ("percent", "%"), ("pct", "%"), ("degC", u"\u00b0C"), ("C", u"\u00b0C"), ("K", "K"),
+  ("min", "min"), ("hr", "h"), ("h", "h"), ("sec", "s"), ("s", "s"),
+  ("mmol", "mmol"), ("umol", u"\u00b5mol"), ("mol", "mol"), ("mM", "mM"), ("uM", u"\u00b5M"), ("nM", "nM"),
+  ("mL", "mL"), ("uL", u"\u00b5L"), ("mg", "mg"), ("ug", u"\u00b5g"), ("kg", "kg"),
+  ("nm", "nm"), ("um", u"\u00b5m"), ("mm", "mm"), ("cm", "cm"),
+  ("MPa", "MPa"), ("kPa", "kPa"), ("bar", "bar"), ("atm", "atm"), ("Pa", "Pa"),
+  ("mV", "mV"), ("mA", "mA"), ("mW", "mW"), ("kHz", "kHz"), ("MHz", "MHz"), ("Hz", "Hz"), ("eV", "eV"),
+  ("ppm", "ppm"), ("ppb", "ppb"), ("rpm", "rpm"), ("V", "V"), ("A", "A"), ("W", "W"), ("g", "g"), ("L", "L"),
+)
+_COL_WORDS = {
+  "temp": "Temperature", "conc": "Concentration", "conv": "Conversion", "sel": "Selectivity",
+  "eff": "Efficiency", "abs": "Absorbance", "od": "OD", "vel": "Velocity", "pres": "Pressure",
+  "press": "Pressure", "vol": "Volume", "wt": "Weight", "pct": "Percentage", "flow": "Flow Rate",
+  "fe": "FE", "ee": "ee", "dcw": "DCW", "cdw": "CDW", "ph": "pH", "uv": "UV", "ir": "IR",
+  "sd": "SD", "sem": "SEM", "co2": "CO2", "h2": "H2", "n2": "N2", "o2": "O2", "ch4": "CH4",
+  "c3h6": "C3H6", "c3h8": "C3H8", "c2h4": "C2H4", "no3": "NO3", "nh3": "NH3", "so2": "SO2",
+}
+
+def _split_col_label(col):
+  s = str(col or "").strip()
+  if not s or "_" not in s or "(" in s or ")" in s or _cjk(s): return s, ""
+  unit = ""
+  stem = s
+  for suf, disp in _COL_UNITS:
+    tag = "_" + suf
+    if stem.endswith(tag) and len(stem) > len(tag):
+      stem, unit = stem[:-len(tag)], disp
+      break
+  parts = []
+  for tok in stem.split("_"):
+    if not tok: continue
+    lo = tok.lower()
+    if lo in _COL_WORDS: parts.append(_COL_WORDS[lo])
+    elif any(c.isupper() for c in tok) and any(c.isdigit() for c in tok): parts.append(tok)
+    elif tok.isupper() and len(tok) <= 5: parts.append(tok)
+    else: parts.append(tok[0].upper() + tok[1:])
+  return (" ".join(parts) if parts else s), unit
+
+def _humanize_col_label(col):
+  stem, unit = _split_col_label(col)
+  return ("%s (%s)" % (stem, unit)) if unit else stem
+
+def _infer_shared_ylabel(y_cols):
+  if not y_cols: return ""
+  if len(y_cols) == 1: return _humanize_col_label(y_cols[0])
+  parsed = [_split_col_label(c) for c in y_cols]
+  units = [u for _, u in parsed if u]
+  if len(units) == len(y_cols) and len(set(units)) == 1:
+    stems = [st for st, _ in parsed if st]
+    if len(stems) == 2 and sum(len(x) for x in stems) <= 30:
+      return "%s / %s (%s)" % (stems[0], stems[1], units[0])
+    return "Value (%s)" % units[0]
+  return ""
+
+_sdisp = lambda k, i, sl, hum=False: str(sl[k]) if (isinstance(sl, dict) and k in sl) else (str(sl[i]) if (isinstance(sl, list) and i < len(sl) and sl[i] is not None) else (_humanize_col_label(k) if hum else str(k)))
 
 def _prep_cell(raw):
   if raw is None or isinstance(raw, bool): return []
@@ -392,7 +451,7 @@ def _extract_series(tbl, fig, rec_w=True):
         mv, ee, rlb, fv = (bkt[0][0], bkt[0][1], bkt[0][3], []) if bkt else (None, None, None, [])
         if bkt and bkt[0][0] is not None: rf.append("data:%s#r%d" % (stem, bkt[0][2]))
       vs.append(mv); es.append(ee); rl.append(rlb); ro.append(fv)
-    return {"key": k, "label": _sdisp(k, i, sl), "column": yc, "err_column": ec, "values": vs, "errors": es, "raw_labels": rl, "replicates": ro, "refs": rf, "axis": ax}
+    return {"key": k, "label": _sdisp(k, i, sl, hum=(not gb)), "column": yc, "err_column": ec, "values": vs, "errors": es, "raw_labels": rl, "replicates": ro, "refs": rf, "axis": ax}
   if gb:
     yc, ec, xkl, gkl, cells = ycs[0], ecs[0], [], [], {}
     for ri, row in enumerate(rows, 2):
@@ -642,7 +701,7 @@ else:
    sc("log");axn.set_minor_formatter(mt.NullFormatter())
    if lt: sl_(lt[0],lt[1]);axn.set_major_locator(mt.FixedLocator(lt[2]));axn.set_major_formatter(mt.FuncFormatter(lambda v,_p:_fl(v,True)))
    else: (sl_(ax.get_ylim()[0],max(ax.get_ylim()[1],hk)) if hk else None);axn.set_major_formatter(mt.FuncFormatter(lambda v,_p:_fl(v,False)))
- if not p["ly"] and (p["bz"] or sv) and ymn: _lim(ax.set_ylim,ax.axhline,1.18 if sv else 1.1,.18)
+ if not p["ly"] and (p["bz"] or sv) and ymn: _lim(ax.set_ylim,ax.axhline,1.14 if sv else 1.09,.14)
  if xn and not p["lx"]: ax.margins(x=.03)
  if ct=="line" and not p["ly"] and not p["ylm"] and ymn and min(ymn)>=0 and ax.get_ylim()[0]<=0: ax.set_ylim(bottom=0.)
  for ls,fn_,lg_,ok in ((p["xlm"],ax.set_xlim,p["lx"],xn),(p["ylm"],ax.set_ylim,p["ly"],True)):
@@ -1042,9 +1101,11 @@ def render_chart(fig, input_dir, work_dir, tools=None, timeout=30.0):
   warns = [w for w in tbl["warnings"] if not (has_gap_w and str(w).startswith("missing->None:"))] + list(prep["warnings"])
   pmm, fid, ttl = _page_mm(fig), str(fig.get("id") or "fig1"), str(fig.get("title") or "").strip()
   rxl, ryl, ry2l = (fig.get(a) if fig.get(a) is not None else fig.get(b) for a, b in (("xlabel", "x_label"), ("ylabel", "y_label"), ("y2label", "y2_label")))
-  dyl = prep["y_cols"][0] if len(prep["y_cols"]) == 1 else ""
-  xl, yl = (str(dyl if rxl is None else rxl).strip(), str(prep["x_col"] if ryl is None else ryl).strip()) if prep["eff_type"] == "barh" else (str(prep["x_col"] if rxl is None else rxl).strip(), str(dyl if ryl is None else ryl).strip())
-  y2l, rn = str((prep["y2_col"] or "") if ry2l is None else ry2l).strip(), fig.get("notes")
+  dxl = _humanize_col_label(prep["x_col"])
+  dyl = _infer_shared_ylabel(prep["y_cols"])
+  dy2l = _humanize_col_label(prep["y2_col"]) if prep["y2_col"] else ""
+  xl, yl = (str(dyl if rxl is None else rxl).strip(), str(dxl if ryl is None else ryl).strip()) if prep["eff_type"] == "barh" else (str(dxl if rxl is None else rxl).strip(), str(dyl if ryl is None else ryl).strip())
+  y2l, rn = str(dy2l if ry2l is None else ry2l).strip(), fig.get("notes")
   ntxt = "  |  ".join(str(n).strip() for n in rn if str(n).strip()) if isinstance(rn, list) else str(rn or "").strip()
   refs = [it for rl in (fig.get("ref_lines") or []) if isinstance(rl, dict) for it in [dict({"lb": str(rl.get("label") or "").strip(), "s": rl.get("s")}, **{k: v for k in ("y", "x") if rl.get(k) is not None for v in (parse_float(rl[k]),) if v is not None})] if "y" in it or "x" in it]
   def plim(k):

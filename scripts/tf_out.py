@@ -703,7 +703,7 @@ def expected_labels(ledger, fig_id):
     first = ledger.figs()[0]["id"] if ledger.figs() else None
 
     def mine_node(record):
-        return (record.get("fig") or first) == fig_id and not record.get("_skip")
+        return ledger._effective_fig(record, first) == fig_id and not record.get("_skip")
 
     texts = [str(fig.get("title"))] if fig.get("title") else []
     nodes = set()
@@ -712,10 +712,10 @@ def expected_labels(ledger, fig_id):
         if mine_node(record):
             nodes.add(record["id"])
             node_records.append(record)
-    # Groups belonging to fig_id: explicit fig==fig_id, or unpinned groups referenced by fig_id nodes
+    # Groups belonging to fig_id: explicit/inherited fig==fig_id, or unpinned groups referenced by fig_id nodes
     groups = {}
     for record in ledger.of_type("group"):
-        if not record.get("_skip") and record.get("fig") in (None, fig_id):
+        if not record.get("_skip") and ledger._explicit_or_inherited_fig(record) in (None, fig_id):
             groups[record["id"]] = record
     # Match tf_draw.compose() recursive group nesting (depth < 4): collect up to 4 levels from outermost
     active_groups = set()
@@ -734,12 +734,11 @@ def expected_labels(ledger, fig_id):
             texts.append(str(record["label"]))
         elif record["t"] == "group" and record["id"] in active_groups and record.get("label"):
             texts.append(str(record["label"]))
-        elif record["t"] == "edge" and record.get("a") in nodes and record.get("b") in nodes and record.get("fig") in (None, fig_id) and record.get("label"):
+        elif record["t"] == "edge" and record.get("a") in nodes and record.get("b") in nodes and ledger._effective_fig(record, first) == fig_id and record.get("label"):
             texts.append(str(record["label"]))
     for record in ledger.of_type("param"):
         if record.get("of") in nodes and not record.get("_skip") and not record.get("_value_withheld"):
-            unit = (" " + str(record["u"])) if record.get("u") not in (None, "") else ""
-            texts.append("%s = %s%s" % (record.get("k"), record.get("v"), unit))
+            texts.append(tf_core.format_param_text(record))
     return [t for t in texts if t.strip()]
 
 
@@ -756,10 +755,10 @@ def inspect_figure(item, ledger, tools, supplied_raster=False):
     drawn_text = tf_core.squeeze(" ".join(facts.get("texts", [])))
     labels = expected_labels(ledger, item["fig"]) if source == "engine" else (item.get("labels") or item.get("expected_labels") or [])
     first_fig = ledger.figs()[0]["id"] if ledger.figs() else item["fig"]
-    fig_nodes = set(r["id"] for r in ledger.of_type("node") if not r.get("_skip") and (r.get("fig") or first_fig) == item["fig"])
+    fig_nodes = set(r["id"] for r in ledger.of_type("node") if not r.get("_skip") and ledger._effective_fig(r, first_fig) == item["fig"])
     wanted = [r["id"] for r in ledger.of_type("node") if r["id"] in fig_nodes] + [
         r["id"] for r in ledger.of_type("edge")
-        if not r.get("_skip") and r.get("fig") in (None, item["fig"]) and (
+        if not r.get("_skip") and ledger._effective_fig(r, first_fig) == item["fig"] and (
             (r.get("a") in fig_nodes and r.get("b") in fig_nodes) or r.get("fig") == item["fig"])]
     # K1
     if not facts["ok"]:
@@ -2284,13 +2283,15 @@ def _fmt_change_val(val, width=42):
 def render_figure_review(case_id, status, rsum, outline, figures, gate_all, i13_check, src_man, excs, deliverables,
                          informational=None, elements=None, requirement_rows=None, change_records=None,
                          ledger=None, stream_register=None, side_files=None, resources_yaml=None,
-                         decisions=None, resolved_acks=None):
+                         decisions=None, resolved_acks=None, connection_ports=None):
     """Render concise, judge-complete standalone figure_review.md (~4-10 KB) for reviewers."""
     disp_status = rsum.get("status", status)
+    i8_m = next((c for c in (informational or ()) if isinstance(c, dict) and c.get("id") == "I8"), None)
+    six_tag = (" | **Six elements**: `%s`" % short(str(i8_m.get("detail") or "").split(";")[0].split(",")[0], 24)) if (i8_m and i8_m.get("result") == "pass") else ""
     lines = ["# Figure Review — %s (`%s`)" % (case_id or "unknown", disp_status), "",
-             "- **Status**: `%s` | **K1-K6**: `%s` | **Figures**: %d | **Min text**: %s pt | **Exceptions**: %d%s" % (
+             "- **Status**: `%s` | **K1-K6**: `%s` | **Figures**: %d | **Min text**: %s pt | **Exceptions**: %d%s%s" % (
                  disp_status, "PASS" if rsum.get("gating_passed") else "PARTIAL",
-                 rsum.get("figures_delivered", 0), rsum.get("smallest_text_pt") or "n/a", len(excs),
+                 rsum.get("figures_delivered", 0), rsum.get("smallest_text_pt") or "n/a", len(excs), six_tag,
                  (" | **plotted_equals_source**: `%s`" % rsum["plotted_equals_source"]) if "plotted_equals_source" in rsum else ""),
              "", "## 1. Outline & Provenance", ""]
     for f in figures:
@@ -2315,8 +2316,7 @@ def render_figure_review(case_id, status, rsum, outline, figures, gate_all, i13_
             owner = p.get("of")
             if not owner:
                 continue
-            unit_s = (" " + str(p["u"])) if p.get("u") not in (None, "") else ""
-            params_by_of.setdefault(owner, []).append("%s=%s%s" % (p.get("k"), p.get("v"), unit_s))
+            params_by_of.setdefault(owner, []).append(tf_core.format_param_text(p))
             perow = elem_by_id.get(p.get("id")) or {}
             for sid in (perow.get("source_id") or []):
                 if sid not in param_src_by_of.setdefault(owner, []):
@@ -2409,6 +2409,20 @@ def render_figure_review(case_id, status, rsum, outline, figures, gate_all, i13_
 
     if outline.get("legend"):
         lines += ["", "- **Legend**: %s" % ", ".join(str(x) for x in outline["legend"])]
+    cp_items = [cp for cp in (connection_ports or ()) if isinstance(cp, dict) and (cp.get("in_ports") or cp.get("out_ports"))]
+    if cp_items:
+        _named_cp = [cp for cp in cp_items if any(":" in str(pt) for pt in list(cp.get("in_ports") or ()) + list(cp.get("out_ports") or ()))]
+        cp_show = (_named_cp or cp_items)[:8]
+        cp_parts = []
+        for cp in cp_show:
+            io_s = []
+            if cp.get("in_ports"):
+                io_s.append("in:" + ",".join(str(x) for x in cp["in_ports"][:3]))
+            if cp.get("out_ports"):
+                io_s.append("out:" + ",".join(str(x) for x in cp["out_ports"][:3]))
+            cp_parts.append("`%s` (%s)" % (cp.get("node") or "?", "; ".join(io_s)))
+        more_cp = (" _(+%d more in `result.json`)_" % (len(cp_items) - len(cp_show))) if len(cp_items) > len(cp_show) else ""
+        lines.append("- **Interface Ports** (%d/%d nodes): %s%s" % (len(cp_show), len(cp_items), "; ".join(cp_parts), more_cp))
 
     info_checks = list(informational) if informational else ([i13_check] if i13_check else [])
     i_last = info_checks[-1]["id"] if info_checks else "I12"
@@ -2636,8 +2650,8 @@ def build_result(paths, state, units, ledger, figures, fig_checks, published, no
 
     # I3: legend equals encodings
     def _fig_edge_kinds(fig_id):
-        fnodes = set(n["id"] for n in nodes if (n.get("fig") or first_fig) == fig_id)
-        return set(e.get("kind", "sequence") for e in edges if e.get("a") in fnodes and e.get("b") in fnodes and e.get("fig") in (None, fig_id))
+        fnodes = set(n["id"] for n in nodes if ledger._effective_fig(n, first_fig) == fig_id)
+        return set(e.get("kind", "sequence") for e in edges if e.get("a") in fnodes and e.get("b") in fnodes and ledger._effective_fig(e, first_fig) == fig_id)
 
     chart_legend = []
     for cf in chart_figs:
@@ -3101,7 +3115,8 @@ def build_result(paths, state, units, ledger, figures, fig_checks, published, no
             change_records=enriched_changes, ledger=ledger, stream_register=stream_register, side_files=side_files,
             resources_yaml=(result.get("runtime") or {}).get("resources_yaml"),
             decisions=result.get("decisions"),
-            resolved_acks=(result.get("human_confirmation") or {}).get("agent_resolved_acks"))
+            resolved_acks=(result.get("human_confirmation") or {}).get("agent_resolved_acks"),
+            connection_ports=connection_ports)
         rm = write_figure_review(out_dir, md)
         if rm: published["figure_review.md"] = rm
         result["files"] = dict(sorted(published.items()))
@@ -3223,6 +3238,18 @@ def _prepare_fitz_svg(raw_svg, w_mm=None, h_mm=None):
         return match.group(2).translate(sub_map if match.group(1).startswith("-") else sup_map)
 
     flat_svg = re.sub(r'<tspan\s+baseline-shift="([^"]*)"[^>]*>(.*?)</tspan>', _fitz_sub, raw_svg, flags=re.S)
+    # PyMuPDF renders fill="url(#linearGradient)" as solid black (0,0,0): flatten to bottom stop hex color
+    grad_map = {}
+    for gm in re.finditer(r'<linearGradient\b[^>]*\bid=["\']([^"\']+)["\'][^>]*>(.*?)</linearGradient>', flat_svg, flags=re.S | re.I):
+        stops = re.findall(r'stop-color\s*=\s*["\'](#[0-9a-fA-F]{3,8})["\']', gm.group(2), flags=re.I)
+        if stops:
+            grad_map[gm.group(1)] = stops[-1]
+    if grad_map:
+        def _repl_grad(m):
+            attr, gid = m.group(1), m.group(2)
+            hx = grad_map.get(gid)
+            return ('%s="%s"' % (attr, hx)) if hx else m.group(0)
+        flat_svg = re.sub(r'\b(fill|stroke)\s*=\s*["\']url\(#([^)\'"]+)\)\s*["\']', _repl_grad, flat_svg)
     flat_svg = re.sub(r'<text(?![^>]*\bfont-family\s*=)(?=[\s>])', '<text font-family="sans-serif"', flat_svg)
     root_m = re.search(r"<svg\b[^>]*>", flat_svg)
     if root_m:
@@ -3270,7 +3297,7 @@ def worker_main(mode, args_file):
                     pass
             import threading
             from playwright.sync_api import sync_playwright
-            play, browser = None, None
+            play, browser, opened_contexts = None, None, []
             try:
                 play = sync_playwright().start()
                 launch_kwargs = {"headless": True, "args": [f for f in CHROME_FLAGS if f != "--headless"]}
@@ -3307,6 +3334,7 @@ def worker_main(mode, args_file):
                                 viewport={"width": int(width_px + 0.999), "height": int(height_px + 0.999)},
                                 device_scale_factor=scale,
                             )
+                            opened_contexts.append(context)
                             page = context.new_page()
                             page.set_content(tf_core.read_text(job["html"]), wait_until="domcontentloaded")
                             page.pdf(path=job["pdf"], width="%smm" % job["w_mm"], height="%smm" % job["h_mm"],
@@ -3325,12 +3353,6 @@ def worker_main(mode, args_file):
                             jres["ok"] = os.path.isfile(job["pdf"])
                         except Exception as jerr:
                             jres["error"] = "%s: %s" % (type(jerr).__name__, str(jerr).splitlines()[0][:160] if str(jerr) else "")
-                        finally:
-                            if context is not None:
-                                try:
-                                    context.close()
-                                except Exception:
-                                    pass
                         jres["seconds"] = round(time.time() - j_start, 2)
                         per_job[jid] = jres
                     result["jobs"] = per_job
@@ -3397,7 +3419,12 @@ def worker_main(mode, args_file):
 
                 wd_t = threading.Thread(target=_wd, daemon=True)
                 wd_t.start()
-                # (d) Close browser & stop Playwright on the MAIN THREAD (greenlet owner!)
+                # (d) Close contexts, browser & stop Playwright on the MAIN THREAD (greenlet owner!) under watchdog
+                for _ctx in opened_contexts:
+                    try:
+                        _ctx.close()
+                    except Exception:
+                        pass
                 try:
                     if browser is not None:
                         browser.close()

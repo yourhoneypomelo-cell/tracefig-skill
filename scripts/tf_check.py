@@ -1169,7 +1169,7 @@ def test_lifecycle(data, root, report):
     )
 
     # SV-1 safety + tf_chart VERSION sync + pw_batch
-    v22_ok = (tf_chart.VERSION == tf_chart.CHART_VERSION == tf_core.VERSION == "0.1.14")
+    v22_ok = (tf_chart.VERSION == tf_chart.CHART_VERSION == tf_core.VERSION == "0.1.15")
     rt22_pos = all(
         (exp in re.sub(r"<[^>]+>", "", tf_draw.rich_text(raw)))
         and (tf_core.squeeze(raw) == tf_core.squeeze(re.sub(r"<[^>]+>", "", tf_draw.rich_text(raw))))
@@ -1225,6 +1225,77 @@ def test_lifecycle(data, root, report):
                sq_homo_ok and si18_ok and uk22_ok and k12_ok and v22_ok and rt22_pos and rt22_safe and c22_ok and batch22_ok and ack_i9_ok,
                "homo=%s si18=%s(bad=%d) uk=%s k12=%s ver=%s rt=%s/%s ch=%s batch=%s ack_i9=%s" % (
                    sq_homo_ok, si18_ok, len(b04_bad), uk22_ok, k12_ok, v22_ok, rt22_pos, rt22_safe, c22_ok, batch22_ok, ack_i9_ok))
+
+    # 21. v0.1.15 guards (Check #23)
+    u23 = tf_core.Units()
+    u23.add("S1", "material", "m.json", "AMPK activates ULK1. Pump delivers buffer. Seeded at 2.5 × 10^5 cells/well.")
+    u23.add("S2", "material", "m.json", u"液相产物汇入冰浴（4 °C）微升收集瓶供离线 LC-MS 定量分析。前驱体溶液（含 100 µg/mL TiO2 纳米颗粒悬浮液）由双通道注射泵以 100 µL/min 泵入微反应器（50 °C）。")
+    l23 = tf_core.Ledger()
+    l23.records = [
+        {"t": "fig", "id": "F1", "name": "f1", "kind": "mechanism", "title": "Pathway F1"},
+        {"t": "group", "id": "G1", "label": "Cytosol", "fig": "F1", "s": "S1"},
+        {"t": "node", "id": "N1", "label": "Pump", "group": "G1", "s": "S1"},
+        {"t": "node", "id": "N2", "label": "ULK1", "group": "G1", "s": "S1"},
+        {"t": "edge", "id": "E1", "a": "N1", "b": "N2", "kind": "activate", "label": "sig1", "s": "S1"},
+        {"t": "fig", "id": "F2", "name": "f2", "kind": "route", "title": "Route F2"},
+        {"t": "group", "id": "G2", "label": "Seeding", "fig": "F2", "s": "S1"},
+        {"t": "node", "id": "N21", "label": "HEK293T cell seeding", "group": "G2", "s": "S1"},
+        {"t": "node", "id": "N22", "label": "Pump", "group": "G2", "s": "S1"},
+        {"t": "edge", "id": "E21", "a": "N21", "b": "N22", "kind": "sequence", "label": "24 h", "s": "S1"},
+        {"t": "param", "id": "P_OK", "of": "N21", "k": "seeding", "v": "2.5", "u": u"\u00d710^5 cells/well", "s": "S1"},
+        {"t": "param", "id": "P_BAD", "of": "N21", "k": "bad", "v": "2.8", "u": u"\u00d710^5 cells/well", "s": "S1"},
+        {"t": "node", "id": "NC", "label": u"冰浴微升收集瓶", "group": "G2", "s": "S2"},
+        {"t": "node", "id": "NL", "label": u"离线 LC-MS 定量分析", "group": "G2", "s": "S2"},
+        {"t": "node", "id": "NP", "label": u"前驱体溶液储液瓶", "group": "G2", "s": "S2"},
+        {"t": "node", "id": "NM", "label": u"双通道注射泵", "group": "G2", "s": "S2"},
+        {"t": "node", "id": "NR", "label": u"微反应器", "group": "G2", "s": "S2"},
+        {"t": "param", "id": "PI", "of": "NC", "k": "T", "v": "4", "u": u"\u00b0C", "s": "S2"},
+        {"t": "param", "id": "PT", "of": "NP", "k": "c", "v": "100", "u": u"\u00b5g/mL", "s": "S2"},
+        {"t": "param", "id": "PS", "of": "NP", "k": "Tr", "v": "50", "u": u"\u00b0C", "s": "S2"},
+        {"t": "req", "id": "R1", "text": "figs", "status": "met", "by": ["F1", "F2"]},
+    ]
+    l23.by_id = dict((r["id"], r) for r in l23.records)
+    tf_core.run_rules(l23, u23)
+    ef1, ef2 = tf_out.expected_labels(l23, "F1"), tf_out.expected_labels(l23, "F2")
+    mf_ok_23 = ("HEK293T cell seeding" not in ef1 and "HEK293T cell seeding" in ef2 and "ULK1" in ef1 and "ULK1" not in ef2
+                and not any(f.get("rule") == "B07" for f in l23.findings))
+    b04_ok_23 = (not any(f.get("rule") == "B04" and f.get("id") == "P_OK" for f in l23.findings)
+                 and any(f.get("rule") == "B04" and f.get("level") == "ERROR" and f.get("id") == "P_BAD" for f in l23.findings))
+    b19s = set(f.get("id") for f in l23.findings if f.get("rule") == "B19" and f.get("level") == "CONFLICT")
+    b19_ok_23 = ("PI" not in b19s) and ("PT" not in b19s) and ("PS" in b19s)
+    s23, m23 = tf_draw.render_figure(l23, l23.get("F1"), tf_draw.style_of(tf_core.Paths()), u23)
+    sp23 = os.path.join(p22.stage, "mf_f1.svg")
+    tf_core.write_text(sp23, s23)
+    pr23 = tf_out.export_figure(sp23, os.path.join(p22.out, "mf_f1.pdf"), os.path.join(p22.out, "mf_f1.png"), m23["page_mm"], 150, time.time() + 60.0, t22, p22)
+    c23 = tf_out.inspect_figure({"id": "F1", "fig": "F1", "name": "mf_f1", "svg": sp23, "pdf": pr23.get("pdf"), "png": pr23.get("png"),
+                                 "page_mm": m23["page_mm"], "dpi": 150, "source": "engine", "smallest_text_pt": m23.get("smallest_text_pt"),
+                                 "backend": pr23.get("backend"), "glyphs_ok": pr23.get("glyphs_ok")}, l23, t22)
+    mf_k12_ok = all(any(c["id"] == k and c["result"] == "pass" for c in c23) for k in ("K1", "K2"))
+    grad_ok_23 = ('<linearGradient id="node-card-grad"' in s23) and ('fill="url(#' not in tf_out._prepare_fitz_svg(s23))
+    try:
+        import fitz as _fz23
+        _ts = tf_out._prepare_fitz_svg('<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="20mm" viewBox="0 0 151 75"><defs><linearGradient id="g0" x1="0%" y1="0%" x2="0%" y2="100%"><stop offset="0%" stop-color="#ffffff"/><stop offset="100%" stop-color="#f4f7fb"/></linearGradient></defs><rect x="4" y="4" width="143" height="67" fill="url(#g0)"/></svg>')
+        _px = _fz23.open(stream=_fz23.open(stream=_ts.encode("utf-8"), filetype="svg").convert_to_pdf(), filetype="pdf")[0].get_pixmap(dpi=96)
+        grad_ok_23 = grad_ok_23 and min(_px.pixel(_px.width // 2, _px.height // 2)[:3]) >= 230
+    except ImportError:
+        pass
+    tf_core.write_text(os.path.join(p22.input, "pdh23.csv"), "temp_C,conversion_pct,selectivity_pct\n450,22.5,94.1\n500,38.0,91.2\n550,51.4,86.8\n")
+    sc23, mc23 = tf_chart.render_chart({"id": "FC1", "name": "pdh23", "kind": "chart", "chart_type": "line", "data": "pdh23.csv", "x": "temp_C", "y": ["conversion_pct", "selectivity_pct"], "title": "PDH"}, p22.input, p22.work, tools=t22, timeout=25.0)
+    dm23 = mc23.get("data_mapping") or {}
+    ch_hum_ok = (u"Temperature (\u00b0C)" in sc23 and "Conversion / Selectivity (%)" in sc23 and "Conversion (%)" in sc23
+                 and "temp_C" not in re.sub(r"<desc>.*?</desc>", "", sc23, flags=re.S)
+                 and dm23.get("x_column") == "temp_C" and dm23.get("y_columns") == ["conversion_pct", "selectivity_pct"] and dm23.get("plotted_equals_source") is True)
+    typo_ok_23 = (u"\u00b1" in tf_draw.rich_text("62.0 +/- 1.8 %") and tf_core.squeeze("62.0 +/- 1.8 %") == tf_core.squeeze(u"62.0 \u00b1 1.8 %")
+                  and u"\u00d7 g" in tf_draw.rich_text("14,000 x g") and tf_core.squeeze("14,000 x g") == tf_core.squeeze(u"14,000 \u00d7 g")
+                  and '70%">2</tspan>RR' in tf_draw.rich_text("CO2RR") and '70%">77</tspan>Ag' in tf_draw.rich_text("Pd77Ag23")
+                  and tf_core.format_param_text({"k": "t", "v": "N/R", "u": u"\u00b5m"}) == "t = N/R"
+                  and tf_core.format_param_text({"k": "replicates", "v": "3", "u": "n"}) == "replicates: n = 3"
+                  and tf_draw.icon_for({"label": u"质量流量计"}, True) == "controller")
+    _mpwb = re.search(r'elif mode == "pw_batch":(.*?)write_json\(args\["result"\]', tf_core.read_text(os.path.join(os.path.dirname(os.path.abspath(__file__)), "tf_out.py")), flags=re.S)
+    pwb_defer_ok = bool(_mpwb) and ("context.close()" not in _mpwb.group(1))
+    report.add("lifecycle", "v0.1.15 guards: multi-fig, split sci B04, CJK paren B19, chart humanize, gradients/fitz_svg, pw_batch defer",
+               mf_ok_23 and mf_k12_ok and b04_ok_23 and b19_ok_23 and ch_hum_ok and typo_ok_23 and grad_ok_23 and pwb_defer_ok,
+               "mf=%s/%s b04=%s b19=%s ch=%s typo=%s grad=%s pwb=%s" % (mf_ok_23, mf_k12_ok, b04_ok_23, b19_ok_23, ch_hum_ok, typo_ok_23, grad_ok_23, pwb_defer_ok))
 
 
 def test_contract_matrix():
