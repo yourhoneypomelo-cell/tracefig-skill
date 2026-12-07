@@ -1169,7 +1169,7 @@ def test_lifecycle(data, root, report):
     )
 
     # SV-1 safety + tf_chart VERSION sync + pw_batch
-    v22_ok = (tf_chart.VERSION == tf_chart.CHART_VERSION == tf_core.VERSION == "0.1.15")
+    v22_ok = (tf_chart.VERSION == tf_chart.CHART_VERSION == tf_core.VERSION == "0.1.16")
     rt22_pos = all(
         (exp in re.sub(r"<[^>]+>", "", tf_draw.rich_text(raw)))
         and (tf_core.squeeze(raw) == tf_core.squeeze(re.sub(r"<[^>]+>", "", tf_draw.rich_text(raw))))
@@ -1271,19 +1271,30 @@ def test_lifecycle(data, root, report):
                                  "page_mm": m23["page_mm"], "dpi": 150, "source": "engine", "smallest_text_pt": m23.get("smallest_text_pt"),
                                  "backend": pr23.get("backend"), "glyphs_ok": pr23.get("glyphs_ok")}, l23, t22)
     mf_k12_ok = all(any(c["id"] == k and c["result"] == "pass" for c in c23) for k in ("K1", "K2"))
-    grad_ok_23 = ('<linearGradient id="node-card-grad"' in s23) and ('fill="url(#' not in tf_out._prepare_fitz_svg(s23))
+    flat_ok_23 = ('<linearGradient' not in s23) and ('fill="url(#' not in s23)
     try:
         import fitz as _fz23
         _ts = tf_out._prepare_fitz_svg('<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="20mm" viewBox="0 0 151 75"><defs><linearGradient id="g0" x1="0%" y1="0%" x2="0%" y2="100%"><stop offset="0%" stop-color="#ffffff"/><stop offset="100%" stop-color="#f4f7fb"/></linearGradient></defs><rect x="4" y="4" width="143" height="67" fill="url(#g0)"/></svg>')
         _px = _fz23.open(stream=_fz23.open(stream=_ts.encode("utf-8"), filetype="svg").convert_to_pdf(), filetype="pdf")[0].get_pixmap(dpi=96)
-        grad_ok_23 = grad_ok_23 and min(_px.pixel(_px.width // 2, _px.height // 2)[:3]) >= 230
+        flat_ok_23 = flat_ok_23 and ('fill="url(#' not in _ts) and min(_px.pixel(_px.width // 2, _px.height // 2)[:3]) >= 230
     except ImportError:
         pass
     tf_core.write_text(os.path.join(p22.input, "pdh23.csv"), "temp_C,conversion_pct,selectivity_pct\n450,22.5,94.1\n500,38.0,91.2\n550,51.4,86.8\n")
     sc23, mc23 = tf_chart.render_chart({"id": "FC1", "name": "pdh23", "kind": "chart", "chart_type": "line", "data": "pdh23.csv", "x": "temp_C", "y": ["conversion_pct", "selectivity_pct"], "title": "PDH"}, p22.input, p22.work, tools=t22, timeout=25.0)
     dm23 = mc23.get("data_mapping") or {}
+    ch_safe_23 = (
+        tf_chart._humanize_col_label("time_h") == "Time (h)"
+        and tf_chart._humanize_col_label("mass_g") == "Mass (g)"
+        and u"\u00b0" not in tf_chart._humanize_col_label("group_C")
+        and "(A)" not in tf_chart._humanize_col_label("strain_A")
+        and "Weight" not in tf_chart._humanize_col_label("wt_A")
+        and "(L)" not in tf_chart._humanize_col_label("sample_L")
+        and "(s)" not in tf_chart._humanize_col_label("control_s")
+        and "(W)" not in tf_chart._humanize_col_label("method_W")
+        and all(tf_chart._sdisp(k, 0, None, hum=True) == k for k in ("group_C", "strain_A", "wt_A", "sample_L", "control_s", "method_W"))
+    )
     ch_hum_ok = (u"Temperature (\u00b0C)" in sc23 and "Conversion / Selectivity (%)" in sc23 and "Conversion (%)" in sc23
-                 and "temp_C" not in re.sub(r"<desc>.*?</desc>", "", sc23, flags=re.S)
+                 and "temp_C" not in re.sub(r"<desc>.*?</desc>", "", sc23, flags=re.S) and ch_safe_23
                  and dm23.get("x_column") == "temp_C" and dm23.get("y_columns") == ["conversion_pct", "selectivity_pct"] and dm23.get("plotted_equals_source") is True)
     typo_ok_23 = (u"\u00b1" in tf_draw.rich_text("62.0 +/- 1.8 %") and tf_core.squeeze("62.0 +/- 1.8 %") == tf_core.squeeze(u"62.0 \u00b1 1.8 %")
                   and u"\u00d7 g" in tf_draw.rich_text("14,000 x g") and tf_core.squeeze("14,000 x g") == tf_core.squeeze(u"14,000 \u00d7 g")
@@ -1291,11 +1302,14 @@ def test_lifecycle(data, root, report):
                   and tf_core.format_param_text({"k": "t", "v": "N/R", "u": u"\u00b5m"}) == "t = N/R"
                   and tf_core.format_param_text({"k": "replicates", "v": "3", "u": "n"}) == "replicates: n = 3"
                   and tf_draw.icon_for({"label": u"质量流量计"}, True) == "controller")
+    md23 = tf_out.render_figure_review("C23", "complete", {"status": "complete", "gating_passed": True, "figures_delivered": 1, "smallest_text_pt": 7.0},
+                                       {}, [], [], None, "", [], {}, informational=[{"id": "I8", "name": "six elements", "result": "pass", "detail": "6/6 covered: entities, relations"}])
+    six_ok_23 = ("**Six elements**: `6/6 covered`" in md23.splitlines()[2]) and ("6/6 covered: entities" not in md23.splitlines()[2])
     _mpwb = re.search(r'elif mode == "pw_batch":(.*?)write_json\(args\["result"\]', tf_core.read_text(os.path.join(os.path.dirname(os.path.abspath(__file__)), "tf_out.py")), flags=re.S)
-    pwb_defer_ok = bool(_mpwb) and ("context.close()" not in _mpwb.group(1))
-    report.add("lifecycle", "v0.1.15 guards: multi-fig, split sci B04, CJK paren B19, chart humanize, gradients/fitz_svg, pw_batch defer",
-               mf_ok_23 and mf_k12_ok and b04_ok_23 and b19_ok_23 and ch_hum_ok and typo_ok_23 and grad_ok_23 and pwb_defer_ok,
-               "mf=%s/%s b04=%s b19=%s ch=%s typo=%s grad=%s pwb=%s" % (mf_ok_23, mf_k12_ok, b04_ok_23, b19_ok_23, ch_hum_ok, typo_ok_23, grad_ok_23, pwb_defer_ok))
+    pwb_ok_23 = bool(_mpwb) and ("context.close()" in _mpwb.group(1))
+    report.add("lifecycle", "v0.1.16 guards: multi-fig, split sci B04, CJK paren B19, safe chart humanize, flat AAA/fitz_svg, six_tag, pw_batch",
+               mf_ok_23 and mf_k12_ok and b04_ok_23 and b19_ok_23 and ch_hum_ok and typo_ok_23 and flat_ok_23 and six_ok_23 and pwb_ok_23,
+               "mf=%s/%s b04=%s b19=%s ch=%s typo=%s flat=%s six=%s pwb=%s" % (mf_ok_23, mf_k12_ok, b04_ok_23, b19_ok_23, ch_hum_ok, typo_ok_23, flat_ok_23, six_ok_23, pwb_ok_23))
 
 
 def test_contract_matrix():

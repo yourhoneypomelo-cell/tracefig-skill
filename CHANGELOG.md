@@ -1,13 +1,15 @@
 # Changelog
 
+## 0.1.16
+
+- **Clean isolated surgical hardening over 0.1.14/0.1.15**:
+  - **Stem-gated chart humanization (`tf_chart.py`)**: single-letter unit suffixes (`_C/_K/_h/_s/_g/_L/_V/_A/_W`) match only physical-quantity stems (`temp_C`, `time_h`, `mass_g`, etc.); removed `"wt"`/`"abs"` word expansions; series legend humanization applies only to unit-bearing columns so identifier keys (`group_C`, `strain_A`, `wt_A`, `sample_L`, `control_s`, `method_W`) stay verbatim.
+  - **Flat AAA surfaces & bounded `pw_batch` RAM**: reverted engine `<linearGradient>` fills to flat WCAG AAA hex (`0.0 px` drift; `_prepare_fitz_svg()` retains supplied-SVG gradient flattening), restored per-job `context.close()` in `pw_batch`, and fixed `figure_review.md` `Six elements` pill split on `:` (`6/6 covered`).
+  - **Retained 0.1.15 logic wins & Check `#23`**: multi-fig `_effective_fig()`, split sci `_param_numbers()`, CJK paren `B19` (`19/19` mutations), `squeeze()` `±`/`×`, `CO2RR`/alloy subscripts, `format_param_text()`, `质量流量计` -> `controller`.
+
 ## 0.1.15
 
-- **Surgical live-bug fixes & zero-routing-risk craft polish over 0.1.14 (0.0 px coordinate/crossing drift)**:
-  - **Multi-figure `group -> fig` consistency**: aligned `expected_labels()`, `inspect_figure()`, `_fig_edge_kinds()`, and `B07` with `Ledger._effective_fig()`, eliminating false `K1`/`K2` missing-label failures when figure-2 nodes inherit `fig` from their `group`; improved `tracefig.py` `NEXT:` guidance so label-mismatch `K1`/`K2` prints actionable `fig`/label hints instead of claiming exports are incomplete.
-  - **Split scientific notation & Chinese parenthetical grounding**: added `_param_numbers()` / `_param_unit_tail()` in `B04`/`B19`/`B20` so `v="2.5", u="×10^5 cells/well"` resolves to `250000` (while ungrounded values remain withheld); added parenthetical-stripped and unambiguous CJK head-before-parenthetical matching in `B19` with zero recall loss (`19/19 vs 0/19` planted mutations).
-  - **Quantitative chart header humanization (`tf_chart.py`)**: raw fallback `snake_case` CSV column headers (e.g. `temp_C`, `conversion_pct`, `selectivity_pct`) are humanized to display labels (`Temperature (°C)`, `Conversion (%)`, `Selectivity (%)`) with auto-inferred shared Y-axis labels when `ylabel` is omitted, while keeping verbatim raw column names in `data_mapping` for provenance; tightened top y-axis headroom slightly.
-  - **Export hardening, typography & subtle gradients**: deferred `pw_batch` `context.close()` until AFTER flushing worker `result.json` under the 2.0 s watchdog; added subtle WCAG AAA vertical `<linearGradient>` fills on cards and zone frames (`0.0 px` geometry drift) with automatic hex stop flattening inside `_prepare_fitz_svg()`; added 1-char `squeeze()` monoid homomorphisms (`± -> +`, `× -> x`), `+/- -> ±`, `<num> x g -> <num> × g`, `CO2RR`/`N2RR`/`NO3RR` & curated alloy subscripts (`Pd77Ag23`, `Pt3Ni`, etc.), shared `format_param_text()` (`N/R µm -> N/R`, `replicates = 3 n -> replicates: n = 3`), `质量流量计`/`mass flow meter` -> `controller` icon alias, and compact `Interface Ports` + `Six Elements` lines in `figure_review.md`.
-  - **Regression Check `#23`**: locks all five 0.1.15 fixes including live `fitz_svg` gradient flattening non-black RGB verification.
+- **Surgical fixes over 0.1.14 (`0.0 px` geometry drift)**: multi-fig `_effective_fig()` alignment (`expected_labels()`, `inspect_figure()`, `_fig_edge_kinds()`, `B07`, actionable `K1`/`K2` `NEXT:`), split scientific `_param_numbers()`/`_param_unit_tail()`, CJK parenthetical `B19`, `tf_chart.py` fallback `snake_case` humanization + shared Y-axis + tighter headroom, `squeeze()` `±`/`×`, `+/- -> ±`, `× g`, `CO2RR`/alloy subscripts, shared `format_param_text()`, `质量流量计` -> `controller`, `Interface Ports` + `Six elements` summary, `_prepare_fitz_svg()` gradient flattening, and Check `#23`.
 
 ## 0.1.14
 

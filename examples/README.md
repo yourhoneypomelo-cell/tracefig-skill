@@ -1,6 +1,6 @@
 # TraceFig Public Synthetic Examples
 
-Version 0.1.15. Label: `public-synthetic-example-only`.
+Version 0.1.16. Label: `public-synthetic-example-only`.
 All examples and tests in this folder use `SYN-` IDs and synthetic text written solely for offline verification. No formal challenge case or hidden benchmark is included.
 
 ## 1. Minimal Invocation Example (`public-synthetic-example-only`)

@@ -1,5 +1,5 @@
 {
-  "version": "0.1.15",
+  "version": "0.1.16",
   "note": "Parametric pictogram symbols (32 canonical icons) and named interface ports loaded at runtime by TraceFig (scripts/tf_core.py and scripts/tf_draw.py). Key order defines matching priority (specific multi-word and electrochemical/optics symbols before generic bio/vessel/analyzer).",
   "generic_ports": {
     "left": {"side": "left", "direction": "any"},

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""TraceFig lean chart engine (v0.1.15). Stdlib + optional matplotlib; zero <polygon>/A-arc. Py3.8."""
+"""TraceFig lean chart engine (v0.1.16). Stdlib + optional matplotlib; zero <polygon>/A-arc. Py3.8."""
 import sys
 sys.dont_write_bytecode = True
 import argparse, csv, hashlib, importlib.util, io, json, math, os, re, subprocess, tempfile  # noqa: E402
@@ -8,7 +8,7 @@ from xml.sax.saxutils import escape as _E, quoteattr as _Q  # noqa: E402
 try: import tf_core  # noqa: E402
 except ImportError: tf_core = None
 
-VERSION = CHART_VERSION = getattr(tf_core, "VERSION", "0.1.15")
+VERSION = CHART_VERSION = getattr(tf_core, "VERSION", "0.1.16")
 PX_PER_MM, PX_PER_PT = 96. / 25.4, 96. / 72.
 CHART_TYPES = ("line", "bar", "grouped_bar", "stacked_bar", "barh", "scatter")
 PAGE_WIDTHS_MM = {"single": 85., "double": 180., "slide": 254.}
@@ -289,20 +289,31 @@ _COL_UNITS = (
   ("mA_cm2", u"mA/cm\u00b2"), ("mL_min", "mL/min"), ("uL_min", u"\u00b5L/min"),
   ("mg_mL", "mg/mL"), ("ug_mL", u"\u00b5g/mL"), ("mg_L", "mg/L"), ("ug_L", u"\u00b5g/L"),
   ("g_L", "g/L"), ("U_mL", "U/mL"), ("U_L", "U/L"), ("kJ_mol", "kJ/mol"),
-  ("percent", "%"), ("pct", "%"), ("degC", u"\u00b0C"), ("C", u"\u00b0C"), ("K", "K"),
-  ("min", "min"), ("hr", "h"), ("h", "h"), ("sec", "s"), ("s", "s"),
+  ("percent", "%"), ("pct", "%"), ("degC", u"\u00b0C"),
+  ("min", "min"), ("hr", "h"), ("sec", "s"),
   ("mmol", "mmol"), ("umol", u"\u00b5mol"), ("mol", "mol"), ("mM", "mM"), ("uM", u"\u00b5M"), ("nM", "nM"),
   ("mL", "mL"), ("uL", u"\u00b5L"), ("mg", "mg"), ("ug", u"\u00b5g"), ("kg", "kg"),
   ("nm", "nm"), ("um", u"\u00b5m"), ("mm", "mm"), ("cm", "cm"),
   ("MPa", "MPa"), ("kPa", "kPa"), ("bar", "bar"), ("atm", "atm"), ("Pa", "Pa"),
   ("mV", "mV"), ("mA", "mA"), ("mW", "mW"), ("kHz", "kHz"), ("MHz", "MHz"), ("Hz", "Hz"), ("eV", "eV"),
-  ("ppm", "ppm"), ("ppb", "ppb"), ("rpm", "rpm"), ("V", "V"), ("A", "A"), ("W", "W"), ("g", "g"), ("L", "L"),
+  ("ppm", "ppm"), ("ppb", "ppb"), ("rpm", "rpm"),
+)
+_COL_SINGLE_UNITS = (
+  ("C", u"\u00b0C", frozenset(("temp", "temperature", "t"))),
+  ("K", "K", frozenset(("temp", "temperature", "t"))),
+  ("h", "h", frozenset(("time", "duration", "age", "hold", "incubation", "residence", "delay", "tau"))),
+  ("s", "s", frozenset(("time", "duration", "hold", "delay", "tau", "latency"))),
+  ("g", "g", frozenset(("mass", "weight", "load", "loading", "dose", "catalyst"))),
+  ("L", "L", frozenset(("vol", "volume", "capacity"))),
+  ("V", "V", frozenset(("voltage", "potential", "bias", "emf", "ocv", "overpotential"))),
+  ("A", "A", frozenset(("current", "curr", "amp"))),
+  ("W", "W", frozenset(("power", "watt", "wattage", "irradiance"))),
 )
 _COL_WORDS = {
   "temp": "Temperature", "conc": "Concentration", "conv": "Conversion", "sel": "Selectivity",
-  "eff": "Efficiency", "abs": "Absorbance", "od": "OD", "vel": "Velocity", "pres": "Pressure",
-  "press": "Pressure", "vol": "Volume", "wt": "Weight", "pct": "Percentage", "flow": "Flow Rate",
-  "fe": "FE", "ee": "ee", "dcw": "DCW", "cdw": "CDW", "ph": "pH", "uv": "UV", "ir": "IR",
+  "eff": "Efficiency", "od": "OD", "vel": "Velocity", "pres": "Pressure",
+  "press": "Pressure", "vol": "Volume", "pct": "Percentage", "flow": "Flow Rate",
+  "fe": "FE", "dcw": "DCW", "cdw": "CDW", "ph": "pH", "uv": "UV", "ir": "IR",
   "sd": "SD", "sem": "SEM", "co2": "CO2", "h2": "H2", "n2": "N2", "o2": "O2", "ch4": "CH4",
   "c3h6": "C3H6", "c3h8": "C3H8", "c2h4": "C2H4", "no3": "NO3", "nh3": "NH3", "so2": "SO2",
 }
@@ -317,6 +328,15 @@ def _split_col_label(col):
     if stem.endswith(tag) and len(stem) > len(tag):
       stem, unit = stem[:-len(tag)], disp
       break
+  if not unit:
+    for suf, disp, allow in _COL_SINGLE_UNITS:
+      tag = "_" + suf
+      if stem.endswith(tag) and len(stem) > len(tag):
+        cand = stem[:-len(tag)]
+        last_tok = [t for t in cand.split("_") if t][-1].lower() if cand.strip("_") else ""
+        if last_tok in allow:
+          stem, unit = cand, disp
+          break
   parts = []
   for tok in stem.split("_"):
     if not tok: continue
@@ -331,6 +351,10 @@ def _humanize_col_label(col):
   stem, unit = _split_col_label(col)
   return ("%s (%s)" % (stem, unit)) if unit else stem
 
+def _humanize_series_key(col):
+  stem, unit = _split_col_label(col)
+  return ("%s (%s)" % (stem, unit)) if unit else str(col)
+
 def _infer_shared_ylabel(y_cols):
   if not y_cols: return ""
   if len(y_cols) == 1: return _humanize_col_label(y_cols[0])
@@ -343,7 +367,7 @@ def _infer_shared_ylabel(y_cols):
     return "Value (%s)" % units[0]
   return ""
 
-_sdisp = lambda k, i, sl, hum=False: str(sl[k]) if (isinstance(sl, dict) and k in sl) else (str(sl[i]) if (isinstance(sl, list) and i < len(sl) and sl[i] is not None) else (_humanize_col_label(k) if hum else str(k)))
+_sdisp = lambda k, i, sl, hum=False: str(sl[k]) if (isinstance(sl, dict) and k in sl) else (str(sl[i]) if (isinstance(sl, list) and i < len(sl) and sl[i] is not None) else (_humanize_series_key(k) if hum else str(k)))
 
 def _prep_cell(raw):
   if raw is None or isinstance(raw, bool): return []

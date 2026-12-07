@@ -4142,32 +4142,6 @@ def render_figure(ledger, fig, style=None, units=None):
         'width="%smm" height="%smm" viewBox="0 0 %s %s" font-family=%s data-tracefig="%s" data-fig=%s>' % (
             fmt(page_w_mm), fmt(page_h_mm), fmt(W), fmt(H), quoteattr(family), tf_core.VERSION, quoteattr(fig["id"])))
     add("<title>%s</title>" % escape(title or fig.get("name", "figure")))
-    def _blend_hex(hex_c, target="#ffffff", t=0.58):
-        m1 = re.match(r"^#([0-9a-fA-F]{6})$", str(hex_c or "").strip())
-        m2 = re.match(r"^#([0-9a-fA-F]{6})$", str(target or "").strip())
-        if not (m1 and m2):
-            return hex_c
-        h1, h2 = m1.group(1), m2.group(1)
-        rgb = [int(round(int(h1[i:i + 2], 16) * (1.0 - t) + int(h2[i:i + 2], 16) * t)) for i in (0, 2, 4)]
-        return "#%02x%02x%02x" % (rgb[0], rgb[1], rgb[2])
-
-    group_fills = dict((gid, group_fill(gid)) for gid in figure.groups)
-    grp_grad_defs = []
-    grp_grad_ids = {}
-    for hx in sorted(set(group_fills.values())):
-        hxl = str(hx or "").strip().lower()
-        if re.match(r"^#[0-9a-f]{6}$", hxl) and hxl != "#ffffff":
-            gid_key = "grp-grad-%s" % hxl[1:]
-            grp_grad_ids[hxl] = gid_key
-            grp_grad_defs.append(
-                '<linearGradient id="%s" x1="0%%" y1="0%%" x2="0%%" y2="100%%">'
-                '<stop offset="0%%" stop-color="%s"/><stop offset="100%%" stop-color="%s"/>'
-                '</linearGradient>' % (gid_key, _blend_hex(hxl, "#ffffff", 0.52), hxl)
-            )
-    base_node_fill = str(style["node"]["fill"] or "#ffffff").strip().lower()
-    node_bot = "#f4f7fb" if base_node_fill == "#ffffff" else base_node_fill
-    node_top = "#ffffff" if base_node_fill == "#ffffff" else _blend_hex(base_node_fill, "#ffffff", 0.45)
-
     add('<defs>'
         '<filter id="node-shadow" x="-15%" y="-25%" width="130%" height="160%">'
         '<feDropShadow dx="0" dy="1.1" stdDeviation="1.4" flood-color="#0f172a" flood-opacity="0.08"/>'
@@ -4175,17 +4149,7 @@ def render_figure(ledger, fig, style=None, units=None):
         '<filter id="pill-shadow" x="-20%" y="-35%" width="140%" height="180%">'
         '<feDropShadow dx="0" dy="0.9" stdDeviation="1.1" flood-color="#0f172a" flood-opacity="0.16"/>'
         '</filter>'
-        '<linearGradient id="node-card-grad" x1="0%" y1="0%" x2="0%" y2="100%">'
-        '<stop offset="0%" stop-color="' + node_top + '"/><stop offset="100%" stop-color="' + node_bot + '"/>'
-        '</linearGradient>'
-        '<linearGradient id="node-dec-grad" x1="0%" y1="0%" x2="0%" y2="100%">'
-        '<stop offset="0%" stop-color="#fffef7"/><stop offset="100%" stop-color="#fef3c7"/>'
-        '</linearGradient>'
-        '<linearGradient id="node-mile-grad" x1="0%" y1="0%" x2="0%" y2="100%">'
-        '<stop offset="0%" stop-color="#f8fcff"/><stop offset="100%" stop-color="#e0f2fe"/>'
-        '</linearGradient>'
-        + "".join(grp_grad_defs)
-        + '</defs>')
+        '</defs>')
 
     def layer(name):
         add('<g id="layer-%s" inkscape:groupmode="layer" inkscape:label="%s">' % (name, name))
@@ -4234,10 +4198,8 @@ def render_figure(ledger, fig, style=None, units=None):
         gx, gy, gw, gh = X(box[0]), Y(box[1]), S(box[2]), S(box[3])
         add('<g id=%s data-kind="group" data-src=%s><title>%s</title>%s' % (
             quoteattr(gid), quoteattr(_data_src(record)), escape(str(record.get("label", ""))), desc_str(record)))
-        gf_raw = group_fills.get(gid, "#ffffff")
-        gf_paint = ("url(#%s)" % grp_grad_ids[gf_raw.lower()]) if gf_raw.lower() in grp_grad_ids else gf_raw
         add('<rect x="%s" y="%s" width="%s" height="%s" rx="%s" fill="%s" stroke="%s" stroke-width="%s"%s/>' % (
-            fmt(gx), fmt(gy), fmt(gw), fmt(gh), fmt(rx), gf_paint,
+            fmt(gx), fmt(gy), fmt(gw), fmt(gh), fmt(rx), group_fill(gid),
             g_stroke, fmt(S(g_width)), dash))
         if is_comp and mem in ("double", "double_dashed"):
             ins = S(3.2)
@@ -4346,11 +4308,11 @@ def render_figure(ledger, fig, style=None, units=None):
             quoteattr(_data_src(record)), escape(str(record.get("label", ""))), desc_str(record)))
         symbol = str(record.get("sym", "")).lower()
         if symbol == "decision":
-            n_fill = "url(#node-dec-grad)"
+            n_fill = "#fffbeb"
         elif symbol in ("milestone", "terminal", "start", "end"):
-            n_fill = "url(#node-mile-grad)"
+            n_fill = "#f0f9ff"
         else:
-            n_fill = "url(#node-card-grad)"
+            n_fill = style["node"]["fill"]
         paint = 'fill="%s" stroke="%s" stroke-width="%s" filter="url(#node-shadow)"%s' % (
             n_fill, style["node"]["stroke"], fmt(S(style["node"]["width"])), dash)
         n_acc = _node_accent(item, figure, style)

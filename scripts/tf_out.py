@@ -2287,7 +2287,7 @@ def render_figure_review(case_id, status, rsum, outline, figures, gate_all, i13_
     """Render concise, judge-complete standalone figure_review.md (~4-10 KB) for reviewers."""
     disp_status = rsum.get("status", status)
     i8_m = next((c for c in (informational or ()) if isinstance(c, dict) and c.get("id") == "I8"), None)
-    six_tag = (" | **Six elements**: `%s`" % short(str(i8_m.get("detail") or "").split(";")[0].split(",")[0], 24)) if (i8_m and i8_m.get("result") == "pass") else ""
+    six_tag = (" | **Six elements**: `%s`" % short(str(i8_m.get("detail") or "").split(";")[0].split(":")[0].strip(), 24)) if (i8_m and i8_m.get("result") == "pass") else ""
     lines = ["# Figure Review — %s (`%s`)" % (case_id or "unknown", disp_status), "",
              "- **Status**: `%s` | **K1-K6**: `%s` | **Figures**: %d | **Min text**: %s pt | **Exceptions**: %d%s%s" % (
                  disp_status, "PASS" if rsum.get("gating_passed") else "PARTIAL",
@@ -3297,7 +3297,7 @@ def worker_main(mode, args_file):
                     pass
             import threading
             from playwright.sync_api import sync_playwright
-            play, browser, opened_contexts = None, None, []
+            play, browser = None, None
             try:
                 play = sync_playwright().start()
                 launch_kwargs = {"headless": True, "args": [f for f in CHROME_FLAGS if f != "--headless"]}
@@ -3334,7 +3334,6 @@ def worker_main(mode, args_file):
                                 viewport={"width": int(width_px + 0.999), "height": int(height_px + 0.999)},
                                 device_scale_factor=scale,
                             )
-                            opened_contexts.append(context)
                             page = context.new_page()
                             page.set_content(tf_core.read_text(job["html"]), wait_until="domcontentloaded")
                             page.pdf(path=job["pdf"], width="%smm" % job["w_mm"], height="%smm" % job["h_mm"],
@@ -3353,6 +3352,12 @@ def worker_main(mode, args_file):
                             jres["ok"] = os.path.isfile(job["pdf"])
                         except Exception as jerr:
                             jres["error"] = "%s: %s" % (type(jerr).__name__, str(jerr).splitlines()[0][:160] if str(jerr) else "")
+                        finally:
+                            if context is not None:
+                                try:
+                                    context.close()
+                                except Exception:
+                                    pass
                         jres["seconds"] = round(time.time() - j_start, 2)
                         per_job[jid] = jres
                     result["jobs"] = per_job
@@ -3419,12 +3424,7 @@ def worker_main(mode, args_file):
 
                 wd_t = threading.Thread(target=_wd, daemon=True)
                 wd_t.start()
-                # (d) Close contexts, browser & stop Playwright on the MAIN THREAD (greenlet owner!) under watchdog
-                for _ctx in opened_contexts:
-                    try:
-                        _ctx.close()
-                    except Exception:
-                        pass
+                # (d) Close browser & stop Playwright on the MAIN THREAD (greenlet owner!) under watchdog
                 try:
                     if browser is not None:
                         browser.close()
