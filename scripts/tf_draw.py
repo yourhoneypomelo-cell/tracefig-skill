@@ -226,8 +226,8 @@ _ZONE_RULES = tuple((k, re.compile(pat)) for k, pat in (
     ("separation", r"(?:\b(?:separat\w*|condens\w*|heat\s+recovery|scrubber\w*|demethaniz\w*|deethaniz\w*|depropaniz\w*|distill\w*|purif\w*|filtrat\w*|centrifug\w*)\b|分离|精馏|冷凝|提纯|萃取|吸收)"),
     ("analysis", r"(?:\b(?:analy\w*|(?:rt-?q?|q|dd)?pcr|western|assay\w*|statist\w*|chromatograph\w*|spectrom\w*|hplc|gc-?ms|lc-?ms|elisa)\b|分析|检测|取样|统计)"),
     ("waste", r"(?:\b(?:waste|tail\s*gas|exhaust|off-?gas|purge|vent)\b|尾气|废|排放|环保)"),
-    ("feed", r"(?:\b(?:feed\w*|preheat\w*|humidif\w*|mixing|cell\s+culture)\b|配气|进料|加湿|蒸[汽气]|种子|灭菌|混合|原料|供气|进样|准备)"),
-    ("reaction", r"(?:\b(?:(?:photo|bio|electro)?react\w*|furnace\w*|starvation|perturbation|treatment|synthes\w*|cataly\w*)\b|反应|培养|发酵|摇瓶|菌株|合成|催化|转化)"),
+    ("feed", r"(?:\b(?:feed\w*|preheat\w*|mixing|cell\s+culture)\b|配气|进料|蒸[汽气]|种子|灭菌|混合|原料|供气|进样|准备)"),
+    ("reaction", r"(?:\b(?:react\w*|furnace\w*|starvation|perturbation|treatment|synthes\w*|cataly\w*)\b|反应|培养|发酵|摇瓶|菌株|合成|催化|转化)"),
 ))
 
 
@@ -236,8 +236,6 @@ def _group_palette(grec, style=None):
     Returns (key, palette_dict, is_compartment) or (None, None, False) for panels/unmatched."""
     if not isinstance(grec, dict) or is_panel(grec):
         return None, None, False
-    if is_inset(grec):
-        return "inset", {"fill": "#f0f9ff", "header": "#e0f2fe", "bar": "#0284c7", "border": "#0284c7"}, False
     cpals = (style.get("compartment_palettes") if isinstance(style, dict) else None) or _COMPARTMENT_PALETTES
     gpals = (style.get("group_palettes") if isinstance(style, dict) else None) or _GROUP_PALETTES
     tone = tf_core.norm(grec.get("tone") or "").replace("-", "_").replace(" ", "_")
@@ -263,8 +261,6 @@ def _group_palette(grec, style=None):
 
 
 def _node_accent(item, figure, style):
-    if item.get("hero_subtype") == "cold_trap":
-        return _icon_palette("vessel", style)[2]
     if item.get("icon"):
         return _icon_palette(item["icon"], style)[2]
     gid, seen = (item.get("record") or {}).get("group"), set()
@@ -610,723 +606,6 @@ def icon_svg(kind, x, y, size, stroke, width=1.0, palette=None):
     else:
         parts = []
     return '<g class="icon" data-icon="%s">%s</g>' % (escape(str(kind)), "".join(parts))
-
-
-HERO_STAGE_H = 38.0
-_HERO_VESSEL_ICONS = frozenset(("bioreactor", "echem", "furnace", "column", "exchanger"))
-_APPARATUS_HERO_ICONS = frozenset((
-    "vessel", "column", "pump", "valve", "exchanger", "tank", "cylinder", "furnace",
-    "analyzer", "controller", "sensor", "filter", "mixer", "syringe", "centrifuge",
-    "light", "echem", "bioreactor", "membrane", "compressor", "detector", "power",
-    "electrode", "chip", "optics_lens",
-))
-
-_HERO_SUB_BUBBLER = re.compile(
-    u"(?:\\bbubbl\\w*|\\bsaturat\\w*|\\bscrubb\\w*|\\bwash\\s*bottle|\\babsorption|\u9f13\u6ce1|\u9971\u548c|\u5438\u6536|\u6d17\u6c14)"
-)
-_HERO_SUB_COLD_TRAP = re.compile(
-    u"(?:\\bcold\\s*trap|\\bmoisture\\s*trap|\\bu-?tube|\\bdehumid\\w*|\\bice[\\s-]*bath|\\btrap\\b|\u51b7\u9631|\u9664\u6e7f|\u5e72\u71e5\u7ba1)"
-)
-_HERO_SUB_PHOTO = re.compile(
-    u"(?:\\bphoto\\w*|\\birradiation|\\bquartz\\s*window|\u5149\u50ac\u5316|\u5149\u53cd\u5e94)"
-)
-_HERO_SUB_CONDENSER = re.compile(
-    u"(?:\\bcondens\\w*|\\bspiral|\\bcoil|\\bliebig|\u51b7\u51dd|\u76d8\u7ba1)"
-)
-_HERO_SUB_FLOW_CELL = re.compile(
-    u"(?:\\bflow\\s*cell|\\bzero[\\s-]*gap|\\belectrolyz\\w*|\\belectrolyser|\\bfuel\\s*cell|\u6d41\u52a8\u6c60|\u7535\u89e3\u69fd|\u96f6\u95f4\u9699)"
-)
-_HERO_SUB_MFC = re.compile(u"(?:\\bmfc\\b|\\bmass\\s*flow|\u8d28\u91cf\u6d41\u91cf)")
-_HERO_SUB_CHROM = re.compile(
-    u"(?:\\bgc(?:\\b|-)|\\bhplc\\b|\\buplc\\b|\\bic\\b|\\bics-|\\bchromatograph\\w*|\u8272\u8c31)"
-)
-_HERO_SUB_SPEC = re.compile(
-    u"(?:\\braman\\b|\\bftir\\b|\\buv-?vis\\b|\\bspectr\\w*|\\bxrd\\b|\\bxps\\b|\\bmicroscop\\w*|\u8367\u5149|\u5149\u8c31|\u62c9\u66fc|\u7ea2\u5916|\u7535\u955c|\u663e\u5fae\u955c)"
-)
-_HERO_SUB_PERI = re.compile(u"(?:\\bperistaltic|\u8815\u52a8)")
-_HERO_SUB_SYR = re.compile(u"(?:\\bsyringe|\u6ce8\u5c04)")
-_HERO_SUB_GAS_MIX = re.compile(
-    u"(?:\\bgas\\b|\\bcross\\b|\\bmanifold|\\bt-?piece|\\bmixing\\s*chamber|\u6df7\u6c14|\u6df7\u5408\u5ba4|\u6df7\u5408\u8154|\u56db\u901a)"
-)
-
-
-def _hero_subtype(icon, record):
-    """Deterministic bilingual EN/ZH equipment cutaway subtype resolver."""
-    ic = str(icon or "").strip().lower()
-    if not ic:
-        return ""
-    rec = record if isinstance(record, dict) else {}
-    parts = [str(rec.get("label", ""))] + [str(a) for a in tf_core.as_list(rec.get("alias"))]
-    txt = tf_core.norm(" ".join(parts))
-    if ic == "vessel":
-        if _HERO_SUB_BUBBLER.search(txt):
-            return "bubbler"
-        if _HERO_SUB_COLD_TRAP.search(txt):
-            return "cold_trap"
-        if _HERO_SUB_PHOTO.search(txt):
-            return "photoreactor"
-        return "vessel"
-    if ic == "tank":
-        if _HERO_SUB_BUBBLER.search(txt):
-            return "bubbler"
-        if _HERO_SUB_COLD_TRAP.search(txt):
-            return "cold_trap"
-        return "tank"
-    if ic == "exchanger":
-        if _HERO_SUB_COLD_TRAP.search(txt):
-            return "cold_trap"
-        if _HERO_SUB_CONDENSER.search(txt):
-            return "condenser"
-        return "exchanger"
-    if ic == "echem":
-        if _HERO_SUB_FLOW_CELL.search(txt):
-            return "flow_cell"
-        return "echem"
-    if ic in ("controller", "valve"):
-        if _HERO_SUB_MFC.search(txt):
-            return "mfc"
-        return ic
-    if ic in ("analyzer", "detector"):
-        if _HERO_SUB_CHROM.search(txt):
-            return "chromatograph"
-        if _HERO_SUB_SPEC.search(txt):
-            return "spectrometer"
-        return ic
-    if ic == "pump":
-        if _HERO_SUB_PERI.search(txt):
-            return "peristaltic"
-        if _HERO_SUB_SYR.search(txt):
-            return "syringe_pump"
-        return "pump"
-    if ic == "mixer":
-        if _HERO_SUB_GAS_MIX.search(txt):
-            return "gas_mixer"
-        return "mixer"
-    return ic
-
-
-def _is_hero_node(node, icon, fig_kind, groups):
-    """Whether a node is eligible for the ledger-driven hero cutaway equipment renderer."""
-    if not icon:
-        return False
-    sym = str((node or {}).get("sym", "")).strip().lower()
-    if sym in tf_core.FLOWCHART_SHAPES:
-        return False
-    fk = str(fig_kind or "").lower()
-    not_route = not in_route_panel(node, groups)
-    if fk == "apparatus":
-        return icon in _APPARATUS_HERO_ICONS and (not_route or bool(sym))
-    if fk in ("process", "flow", "route"):
-        return not_route and icon in _HERO_VESSEL_ICONS
-    return False
-
-
-def hero_svg(subtype, icon, x, y, w, h, stroke, width=1.0, palette=None):
-    """Publication-grade multi-tone shaded cutaway vector equipment illustration centered inside (x, y, w, h)
-    on a 48 x 26 local canvas (uniformly scaled without distortion). Plain PyMuPDF-safe primitives only:
-    zero <polygon>, zero elliptical A/a path arcs, zero SVG gradients, zero <text>."""
-    st = str(subtype or icon or "").strip().lower()
-    ic = str(icon or st or "").strip().lower()
-    if isinstance(palette, (list, tuple)) and len(palette) >= 3:
-        bg_c, mid_c, acc_c = palette[0], palette[1], palette[2]
-    else:
-        bg_c, mid_c, acc_c = _icon_palette(ic)
-    k = min(max(w, 1.0) / 48.0, max(h, 1.0) / 26.0)
-    ox = x + (w - 48.0 * k) / 2.0
-    oy = y + (h - 26.0 * k) / 2.0
-
-    def p(px, py):
-        return "%s,%s" % (fmt(ox + px * k), fmt(oy + py * k))
-
-    def rect(rx0, ry0, rw, rh, style_str, rad=0.0):
-        rx_a = (' rx="%s"' % fmt(rad * k)) if rad > 0 else ""
-        return '<rect x="%s" y="%s" width="%s" height="%s"%s %s/>' % (
-            fmt(ox + rx0 * k), fmt(oy + ry0 * k), fmt(rw * k), fmt(rh * k), rx_a, style_str)
-
-    def circ(cx, cy, rad, style_str):
-        return '<circle cx="%s" cy="%s" r="%s" %s/>' % (
-            fmt(ox + cx * k), fmt(oy + cy * k), fmt(rad * k), style_str)
-
-    def ell(cx, cy, rx, ry, style_str):
-        return '<ellipse cx="%s" cy="%s" rx="%s" ry="%s" %s/>' % (
-            fmt(ox + cx * k), fmt(oy + cy * k), fmt(rx * k), fmt(ry * k), style_str)
-
-    def path(d, style_str):
-        return '<path d="%s" %s/>' % (d, style_str)
-
-    def pl(pts, style_str, closed=False):
-        return path("M" + " L".join(p(qx, qy) for qx, qy in pts) + (" Z" if closed else ""), style_str)
-
-    def segs(pairs, style_str):
-        return path(" ".join("M%s L%s" % (p(a, b), p(c, d)) for a, b, c, d in pairs), style_str)
-
-    caps = 'stroke-linecap="round" stroke-linejoin="round"'
-
-    def sk(col, m=1.0, op=None, dash=None):
-        op_s = (' stroke-opacity="%s"' % op) if op else ""
-        da_s = (' stroke-dasharray="%s"' % " ".join(fmt(v * k) for v in dash)) if dash else ""
-        return 'fill="none" stroke="%s" stroke-width="%s"%s%s %s' % (col, fmt(width * m), op_s, da_s, caps)
-
-    def fs(fill_c, st_c=None, m=1.0, op=None):
-        st_s = 'stroke="none"' if st_c is None else ('stroke="%s" stroke-width="%s" %s' % (st_c, fmt(width * m), caps))
-        op_s = (' fill-opacity="%s"' % op) if op else ""
-        return 'fill="%s"%s %s' % (fill_c, op_s, st_s)
-
-    s = sk(stroke, 0.98)
-    s_thin = sk(stroke, 0.68)
-    s_micro = sk(stroke, 0.50)
-    s_thick = sk(stroke, 1.32)
-    s_acc = sk(acc_c, 1.02)
-    s_acc_thin = sk(acc_c, 0.72)
-    s_acc_thick = sk(acc_c, 1.35)
-    f_w = fs("#ffffff", stroke, 0.92)
-    f_bg = fs(bg_c, stroke, 0.92)
-    f_mid = fs(mid_c, stroke, 0.92)
-    f_steel = fs("#f1f5f9", stroke, 0.92)
-    f_slate = fs("#cbd5e1", stroke, 0.85)
-    f_brass = fs("#fde68a", "#92400e", 0.85)
-    flat_w = fs("#ffffff")
-    flat_bg = fs(bg_c)
-    flat_mid = fs(mid_c)
-    flat_acc = fs(acc_c)
-    flat_steel = fs("#f1f5f9")
-    flat_sh = fs("#cbd5e1")
-    spec = fs("#ffffff", op="0.72")
-    spec_hi = fs("#ffffff", op="0.82")
-    spec_s = 'fill="none" stroke="#ffffff" stroke-width="%s" stroke-opacity="0.85" stroke-linecap="round"' % fmt(width * 0.9)
-
-    if st == "cylinder":
-        cd = "M%s C%s %s %s C%s %s %s L%s L%s Z" % (
-            p(13.5, 9.8), p(13.5, 6.9), p(16.2, 5.2), p(19.5, 5.2),
-            p(22.8, 5.2), p(25.5, 6.9), p(25.5, 9.8), p(25.5, 24.0), p(13.5, 24.0))
-        parts = [
-            rect(13.0, 23.4, 13.0, 1.4, f_slate, 0.5),
-            path(cd, flat_bg),
-            rect(21.4, 9.8, 3.8, 14.0, flat_mid),
-            rect(13.8, 10.2, 11.4, 2.3, fs(acc_c, op="0.24")),
-            rect(15.0, 9.2, 1.8, 13.6, spec, 0.8),
-            rect(15.6, 13.8, 7.8, 8.2, fs("#ffffff", acc_c, 0.55, "0.52"), 1.0),
-            circ(17.6, 16.0, 0.55, flat_acc), circ(20.4, 15.6, 0.45, flat_acc),
-            circ(19.2, 18.2, 0.55, flat_acc), circ(21.4, 19.8, 0.50, flat_acc),
-            circ(17.4, 20.1, 0.45, flat_acc),
-            path(cd, s),
-            segs(((13.8, 10.2, 25.2, 10.2), (13.8, 12.5, 25.2, 12.5)), s_acc_thin),
-            rect(17.7, 3.5, 3.6, 1.9, f_brass, 0.5),
-            segs(((19.5, 1.8, 19.5, 3.5),), sk("#92400e", 1.15)),
-            rect(16.2, 1.2, 6.6, 1.2, fs("#d97706", "#78350f", 0.72), 0.5),
-            segs(((21.3, 4.4, 25.0, 4.4), (25.0, 4.4, 25.0, 9.0), (25.0, 9.0, 41.5, 9.0)), sk("#92400e", 1.1)),
-            rect(28.0, 7.6, 4.4, 2.8, f_brass, 0.6),
-            rect(39.8, 7.4, 1.8, 3.2, f_slate, 0.4),
-            circ(30.2, 4.2, 2.8, fs("#ffffff", stroke, 0.88)),
-            path("M%s Q%s %s" % (p(28.4, 3.6), p(30.2, 2.1), p(32.0, 3.6)), sk("#c2410c", 0.7)),
-            segs(((30.2, 4.2, 31.7, 2.9),), sk("#c2410c", 0.85)),
-            circ(30.2, 4.2, 0.55, fs(stroke)),
-            circ(36.2, 5.4, 2.3, fs("#ffffff", stroke, 0.82)),
-            segs(((36.2, 5.4, 37.5, 4.3),), s_acc_thin),
-            circ(36.2, 5.4, 0.48, fs(stroke)),
-            segs(((30.2, 7.0, 30.2, 7.6), (36.2, 7.7, 36.2, 9.0)), sk("#92400e", 0.85)),
-        ]
-    elif st == "furnace":
-        coils_top = ((9.8, 8.9), (11.6, 6.6), (13.4, 8.9), (15.2, 6.6), (17.0, 8.9), (18.8, 6.6),
-                     (20.6, 8.9), (22.4, 6.6), (25.6, 6.6), (27.4, 8.9), (29.2, 6.6), (31.0, 8.9),
-                     (32.8, 6.6), (34.6, 8.9), (36.4, 6.6), (38.2, 8.9))
-        coils_bot = ((9.8, 17.1), (11.6, 19.4), (13.4, 17.1), (15.2, 19.4), (17.0, 17.1), (18.8, 19.4),
-                     (20.6, 17.1), (22.4, 19.4), (24.2, 17.1), (26.0, 19.4), (27.8, 17.1), (29.6, 19.4),
-                     (31.4, 17.1), (33.2, 19.4), (35.0, 17.1), (36.8, 19.4), (38.2, 17.1))
-        parts = [
-            rect(9.0, 22.0, 3.2, 2.6, f_slate, 0.6),
-            rect(35.8, 22.0, 3.2, 2.6, f_slate, 0.6),
-            rect(5.5, 3.8, 37.0, 18.4, flat_steel, 2.2),
-            rect(5.5, 3.8, 3.0, 18.4, flat_sh, 1.2),
-            rect(39.5, 3.8, 3.0, 18.4, flat_sh, 1.2),
-            rect(8.5, 4.4, 31.0, 1.2, spec, 0.5),
-            rect(8.5, 5.5, 31.0, 15.0, fs("#fef3c7", "#d97706", 0.65), 1.2),
-            rect(11.4, 6.3, 25.2, 13.4, fs("#fed7aa", op="0.82"), 1.0),
-            rect(15.2, 7.6, 17.6, 10.8, fs("#fb923c", op="0.46"), 1.0),
-            pl(coils_top[:8], sk("#c2410c", 0.92)),
-            pl(coils_top[8:], sk("#c2410c", 0.92)),
-            pl(coils_bot, sk("#c2410c", 0.92)),
-            rect(5.5, 3.8, 37.0, 18.4, s, 2.2),
-            rect(1.4, 10.5, 45.2, 5.0, flat_w, 0.6),
-            rect(1.4, 10.5, 45.2, 5.0, fs("#e0f2fe", op="0.32"), 0.6),
-            rect(17.2, 10.9, 1.8, 4.2, fs("#e2e8f0")),
-            rect(29.0, 10.9, 1.8, 4.2, fs("#e2e8f0")),
-            rect(19.0, 10.9, 10.0, 4.2, fs("#fdba74", op="0.72")),
-            circ(20.4, 12.2, 0.72, fs("#c2410c")), circ(22.2, 13.6, 0.72, fs("#9a3412")),
-            circ(24.0, 12.1, 0.68, fs("#c2410c")), circ(25.8, 13.7, 0.72, fs("#c2410c")),
-            circ(27.6, 12.4, 0.70, fs("#9a3412")), circ(21.4, 12.8, 0.55, fs("#ea580c")),
-            circ(26.6, 12.1, 0.58, fs("#ea580c")),
-            rect(2.4, 11.0, 43.2, 0.9, spec_hi, 0.4),
-            segs(((1.4, 10.5, 46.6, 10.5), (1.4, 15.5, 46.6, 15.5)), s),
-            rect(0.9, 9.2, 2.1, 7.6, f_slate, 0.5),
-            rect(45.0, 9.2, 2.1, 7.6, f_slate, 0.5),
-            rect(22.2, 0.8, 3.6, 2.0, f_slate, 0.6),
-            segs(((24.0, 2.8, 24.0, 13.0),), sk("#334155", 1.05)),
-            circ(24.0, 13.0, 0.85, fs("#dc2626", stroke, 0.55)),
-        ]
-    elif st == "bubbler":
-        liq = "M%s L%s L%s Q%s %s L%s Q%s %s Z" % (
-            p(14.4, 13.2), p(33.6, 13.2), p(33.6, 19.6), p(33.6, 22.2), p(30.8, 22.2),
-            p(17.2, 22.2), p(14.4, 22.2), p(14.4, 19.6))
-        parts = [
-            rect(10.5, 22.6, 27.0, 2.2, f_slate, 0.8),
-            rect(13.5, 22.9, 21.0, 0.7, fs("#f97316", op="0.55"), 0.35),
-            rect(14.0, 6.4, 20.0, 16.2, flat_w, 3.2),
-            path(liq, flat_mid),
-            ell(24.0, 13.2, 9.5, 1.35, fs(bg_c, acc_c, 0.72)),
-            rect(15.4, 7.8, 1.6, 13.0, spec, 0.75),
-            rect(20.0, 3.4, 8.0, 3.2, f_slate, 0.8),
-            rect(14.0, 6.4, 20.0, 16.2, s, 3.2),
-            path("M%s L%s Q%s %s L%s" % (p(5.0, 2.4), p(20.2, 2.4), p(22.0, 2.4), p(22.0, 4.2), p(22.0, 19.6)), sk(stroke, 1.1)),
-            rect(20.6, 19.4, 2.8, 1.5, f_w, 0.5),
-            circ(22.0, 17.8, 1.0, fs("#ffffff", acc_c, 0.72)),
-            circ(23.5, 16.0, 0.85, fs("#ffffff", acc_c, 0.72)),
-            circ(21.3, 14.6, 0.75, fs("#ffffff", acc_c, 0.72)),
-            circ(23.0, 13.6, 0.62, fs("#ffffff", acc_c, 0.68)),
-            path("M%s L%s Q%s %s L%s" % (p(26.2, 9.6), p(26.2, 4.2), p(26.2, 2.4), p(28.0, 2.4), p(43.0, 2.4)), sk(stroke, 1.1)),
-            segs(((5.0, 1.5, 5.0, 3.3), (43.0, 1.5, 43.0, 3.3)), s_thin),
-        ]
-    elif st == "cold_trap":
-        utube = "M%s L%s Q%s %s L%s C%s %s %s L%s Q%s %s L%s" % (
-            p(5.2, 4.0), p(16.2, 4.0), p(18.0, 4.0), p(18.0, 5.8), p(18.0, 18.8),
-            p(18.0, 22.0), p(30.0, 22.0), p(30.0, 18.8), p(30.0, 5.8),
-            p(30.0, 4.0), p(31.8, 4.0), p(42.8, 4.0))
-        parts = [
-            rect(11.0, 8.2, 26.0, 16.2, f_steel, 2.4),
-            rect(12.6, 10.4, 22.8, 12.6, fs("#e0f2fe", "#0284c7", 0.65), 1.4),
-            rect(12.8, 16.4, 22.4, 6.4, fs("#bae6fd", op="0.82"), 1.0),
-            rect(14.0, 11.2, 3.2, 2.4, fs("#ffffff", "#38bdf8", 0.65, "0.86"), 0.5),
-            rect(22.4, 11.4, 3.2, 2.3, fs("#ffffff", "#38bdf8", 0.65, "0.86"), 0.5),
-            rect(30.8, 11.1, 3.0, 2.4, fs("#ffffff", "#38bdf8", 0.65, "0.86"), 0.5),
-            path(utube, sk("#ffffff", 3.1)),
-            path(utube, sk(stroke, 1.35)),
-            path(utube, sk("#ffffff", 0.55)),
-            path("M%s C%s %s %s L%s C%s %s %s Z" % (
-                p(18.8, 19.0), p(19.6, 21.6), p(28.4, 21.6), p(29.2, 19.0),
-                p(27.8, 19.0), p(27.2, 20.5), p(20.8, 20.5), p(20.2, 19.0)), fs("#0284c7", op="0.72")),
-            circ(18.0, 15.2, 0.62, fs("#0284c7")), circ(30.0, 14.2, 0.55, fs("#0284c7")),
-            circ(24.0, 20.4, 0.65, fs("#0369a1")),
-            segs(((5.2, 2.8, 5.2, 5.2), (42.8, 2.8, 42.8, 5.2)), s_thin),
-        ]
-    elif st == "photoreactor":
-        parts = [
-            pl(((15.0, 0.8), (33.0, 0.8), (31.0, 6.4), (17.0, 6.4)), fs("#fde047", op="0.28"), True),
-            segs(((19.0, 1.0, 19.0, 5.6), (24.0, 1.0, 24.0, 5.6), (29.0, 1.0, 29.0, 5.6)), sk("#d97706", 0.95)),
-            pl(((18.0, 4.4), (19.0, 5.8), (20.0, 4.4)), sk("#d97706", 0.85)),
-            pl(((23.0, 4.4), (24.0, 5.8), (25.0, 4.4)), sk("#d97706", 0.85)),
-            pl(((28.0, 4.4), (29.0, 5.8), (30.0, 4.4)), sk("#d97706", 0.85)),
-            rect(11.4, 8.2, 25.2, 16.0, fs("#bae6fd", "#0284c7", 0.85), 2.8),
-            segs(((6.5, 20.4, 11.4, 20.4), (36.6, 11.4, 41.5, 11.4)), sk("#0284c7", 1.1)),
-            rect(15.2, 8.4, 17.6, 13.8, flat_w, 2.0),
-            rect(15.5, 14.8, 17.0, 7.1, fs(bg_c, op="0.72"), 1.6),
-            rect(16.0, 16.8, 16.0, 2.2, fs("#fed7aa", "#c2410c", 0.72), 0.6),
-            circ(18.2, 17.9, 0.55, fs("#c2410c")), circ(21.2, 17.7, 0.55, fs("#9a3412")),
-            circ(24.0, 18.0, 0.55, fs("#c2410c")), circ(26.8, 17.7, 0.55, fs("#9a3412")),
-            circ(29.8, 17.9, 0.55, fs("#c2410c")),
-            rect(16.2, 9.4, 1.3, 11.2, spec, 0.6),
-            rect(15.2, 8.4, 17.6, 13.8, s, 2.0),
-            rect(14.2, 6.2, 19.6, 2.2, fs("#e0f2fe", "#0284c7", 0.85), 0.5),
-            rect(16.0, 6.6, 16.0, 0.7, spec_hi, 0.3),
-            rect(12.4, 5.8, 2.0, 3.0, f_slate, 0.4),
-            rect(33.6, 5.8, 2.0, 3.0, f_slate, 0.4),
-            segs(((7.2, 12.2, 15.2, 12.2), (32.8, 15.6, 40.8, 15.6)), s),
-        ]
-    elif st == "vessel":
-        liq = "M%s L%s L%s Q%s %s L%s Q%s %s Z" % (
-            p(14.4, 13.4), p(33.6, 13.4), p(33.6, 19.2), p(33.6, 23.4), p(29.4, 23.4),
-            p(18.6, 23.4), p(14.4, 23.4), p(14.4, 19.2))
-        parts = [
-            rect(14.0, 5.2, 20.0, 18.6, flat_w, 5.0),
-            path(liq, flat_mid),
-            ell(24.0, 13.4, 9.4, 1.35, fs(bg_c, acc_c, 0.72)),
-            rect(15.6, 7.2, 1.6, 13.2, spec, 0.75),
-            segs(((24.0, 5.2, 24.0, 19.0), (19.0, 18.6, 29.0, 18.6)), sk(stroke, 0.95)),
-            circ(28.0, 16.4, 0.75, spec_hi), circ(29.2, 14.8, 0.52, spec_hi),
-            rect(14.0, 5.2, 20.0, 18.6, s, 5.0),
-            rect(17.4, 2.8, 13.2, 2.6, f_slate, 0.8),
-            segs(((24.0, 0.8, 24.0, 2.8), (20.8, 0.8, 27.2, 0.8)), s),
-            segs(((7.0, 10.2, 14.0, 10.2), (34.0, 18.2, 41.0, 18.2)), s),
-            rect(6.4, 8.8, 1.5, 2.8, f_slate, 0.3),
-            rect(40.1, 16.8, 1.5, 2.8, f_slate, 0.3),
-        ]
-    elif st == "bioreactor":
-        broth = "M%s L%s L%s Q%s %s L%s Q%s %s Z" % (
-            p(15.0, 11.8), p(33.0, 11.8), p(33.0, 19.6), p(33.0, 23.6), p(29.0, 23.6),
-            p(19.0, 23.6), p(15.0, 23.6), p(15.0, 19.6))
-        parts = [
-            rect(12.2, 9.6, 23.6, 12.6, fs("#e0f2fe", "#0284c7", 0.75), 3.4),
-            segs(((8.4, 19.6, 12.2, 19.6), (35.8, 12.2, 39.6, 12.2)), sk("#0284c7", 0.95)),
-            rect(14.6, 6.2, 18.8, 17.8, flat_w, 4.6),
-            path(broth, fs("#bbf7d0")),
-            ell(24.0, 11.8, 8.8, 1.25, fs("#dcfce7", "#166534", 0.72)),
-            rect(16.0, 7.6, 1.5, 13.6, spec, 0.7),
-            segs(((24.0, 4.6, 24.0, 20.0), (19.0, 14.8, 29.0, 14.8), (19.4, 18.6, 28.6, 18.6),
-                  (19.6, 13.8, 19.6, 15.8), (28.4, 13.8, 28.4, 15.8),
-                  (20.0, 17.6, 20.0, 19.6), (28.0, 17.6, 28.0, 19.6)), sk(stroke, 0.92)),
-            ell(24.0, 21.8, 5.2, 0.95, sk("#166534", 0.9)),
-            circ(20.2, 20.2, 0.75, fs("#ffffff", "#166534", 0.65)),
-            circ(22.6, 17.0, 0.68, fs("#ffffff", "#166534", 0.65)),
-            circ(26.2, 20.0, 0.75, fs("#ffffff", "#166534", 0.65)),
-            circ(27.0, 16.6, 0.62, fs("#ffffff", "#166534", 0.65)),
-            circ(24.8, 13.4, 0.58, fs("#ffffff", "#166534", 0.65)),
-            segs(((31.2, 3.6, 29.4, 16.4),), sk("#1e4b7a", 1.15)),
-            rect(30.4, 2.4, 2.2, 1.8, fs("#38bdf8", "#1e4b7a", 0.7), 0.4),
-            rect(14.6, 6.2, 18.8, 17.8, s, 4.6),
-            rect(13.8, 4.4, 20.4, 1.9, f_slate, 0.6),
-            rect(20.6, 0.9, 6.8, 3.5, fs("#64748b", stroke, 0.88), 0.8),
-            rect(21.6, 1.5, 4.8, 0.8, spec, 0.4),
-        ]
-    elif st == "condenser":
-        coil_hot = "M%s C%s %s %s C%s %s %s C%s %s %s C%s %s %s" % (
-            p(11.4, 13.0), p(12.2, 7.6), p(14.8, 7.6), p(15.6, 13.0),
-            p(16.4, 18.4), p(19.0, 18.4), p(19.8, 13.0),
-            p(20.6, 7.6), p(23.2, 7.6), p(24.0, 13.0),
-            p(24.8, 18.4), p(27.4, 18.4), p(28.2, 13.0))
-        coil_cool = "M%s C%s %s %s C%s %s %s" % (
-            p(28.2, 13.0), p(29.0, 7.6), p(31.6, 7.6), p(32.4, 13.0),
-            p(33.2, 18.4), p(35.8, 18.4), p(36.6, 13.0))
-        parts = [
-            rect(9.4, 5.2, 29.2, 15.6, fs("#e0f2fe", "#0284c7", 0.92), 3.2),
-            rect(10.0, 13.2, 28.0, 7.2, fs("#bae6fd", op="0.72"), 2.0),
-            rect(11.2, 6.2, 25.6, 1.3, spec_hi, 0.6),
-            segs(((15.2, 1.4, 15.2, 5.2), (32.8, 20.8, 32.8, 24.6)), sk("#0284c7", 1.25)),
-            segs(((13.8, 1.4, 16.6, 1.4), (31.4, 24.6, 34.2, 24.6)), sk("#0284c7", 0.85)),
-            segs(((2.2, 13.0, 11.4, 13.0),), sk("#c2410c", 1.25)),
-            segs(((36.6, 13.0, 45.8, 13.0),), sk("#0369a1", 1.25)),
-            path(coil_hot, sk("#ffffff", 2.4)),
-            path(coil_cool, sk("#ffffff", 2.4)),
-            path(coil_hot, sk("#c2410c", 1.15)),
-            path(coil_cool, sk("#0369a1", 1.15)),
-            rect(9.4, 5.2, 29.2, 15.6, s, 3.2),
-            circ(40.2, 14.5, 0.68, fs("#0284c7")), circ(43.2, 14.5, 0.62, fs("#0369a1")),
-            rect(8.6, 10.8, 1.8, 4.4, f_slate, 0.4),
-            rect(37.6, 10.8, 1.8, 4.4, f_slate, 0.4),
-        ]
-    elif st == "exchanger":
-        parts = [
-            rect(7.2, 5.6, 33.6, 14.8, flat_steel, 4.4),
-            rect(12.2, 6.2, 23.6, 6.8, fs("#fed7aa", op="0.52")),
-            rect(12.2, 13.0, 23.6, 6.8, fs("#bae6fd", op="0.52")),
-            rect(11.0, 6.4, 26.0, 1.1, spec, 0.5),
-            segs(((12.2, 5.8, 12.2, 20.2), (35.8, 5.8, 35.8, 20.2)), s_thick),
-            segs(((16.6, 6.0, 16.6, 16.2), (21.4, 9.8, 21.4, 20.0),
-                  (26.6, 6.0, 26.6, 16.2), (31.4, 9.8, 31.4, 20.0)), sk("#64748b", 1.05)),
-            segs(((12.2, 9.4, 35.8, 9.4), (12.2, 11.4, 35.8, 11.4)), sk("#c2410c", 1.05)),
-            segs(((12.2, 14.6, 35.8, 14.6), (12.2, 16.6, 35.8, 16.6)), sk("#0369a1", 1.05)),
-            rect(7.2, 5.6, 33.6, 14.8, s, 4.4),
-            segs(((16.6, 1.6, 16.6, 5.6), (31.4, 20.4, 31.4, 24.4),
-                  (1.8, 10.4, 7.2, 10.4), (40.8, 15.6, 46.2, 15.6)), s),
-            segs(((14.8, 1.6, 18.4, 1.6), (29.6, 24.4, 33.2, 24.4)), s_thin),
-        ]
-    elif st == "flow_cell":
-        parts = [
-            rect(6.5, 3.6, 4.0, 18.8, fs("#334155", stroke, 0.9), 0.8),
-            rect(37.5, 3.6, 4.0, 18.8, fs("#334155", stroke, 0.9), 0.8),
-            rect(10.5, 4.4, 3.6, 17.2, fs("#475569", stroke, 0.78)),
-            rect(14.1, 4.4, 8.4, 17.2, fs("#dbeafe", stroke, 0.72)),
-            rect(22.5, 4.4, 3.0, 17.2, fs("#ccfbf1", "#0f766e", 0.65)),
-            segs(((24.0, 4.8, 24.0, 21.2),), sk("#0f766e", 1.15, dash=(2.0, 1.5))),
-            rect(25.5, 4.4, 5.6, 17.2, fs("#e0f2fe", stroke, 0.72)),
-            rect(31.1, 4.4, 3.0, 17.2, fs("#fbbf24", "#92400e", 0.78)),
-            circ(32.6, 8.2, 0.45, fs("#92400e")), circ(32.6, 13.0, 0.45, fs("#92400e")), circ(32.6, 17.8, 0.45, fs("#92400e")),
-            rect(34.1, 4.4, 3.4, 17.2, fs("#f8fafc", stroke, 0.72)),
-            segs(((5.0, 6.0, 43.0, 6.0), (5.0, 20.0, 43.0, 20.0)), s_micro),
-            segs(((18.3, 1.4, 18.3, 4.4), (18.3, 21.6, 18.3, 24.6),
-                  (28.3, 1.4, 28.3, 4.4), (28.3, 21.6, 28.3, 24.6),
-                  (41.5, 9.5, 46.0, 9.5), (41.5, 16.5, 46.0, 16.5)), s_thin),
-            segs(((12.3, 1.2, 12.3, 4.4), (32.6, 1.2, 32.6, 4.4)), sk("#c2410c", 1.15)),
-        ]
-    elif st == "echem":
-        ed = "M%s L%s Q%s %s L%s Q%s %s L%s Z" % (
-            p(9.6, 7.6), p(9.6, 20.8), p(9.6, 23.8), p(12.6, 23.8),
-            p(35.4, 23.8), p(38.4, 23.8), p(38.4, 20.8), p(38.4, 7.6))
-        el_liq = "M%s L%s L%s Q%s %s L%s Q%s %s Z" % (
-            p(10.0, 13.2), p(38.0, 13.2), p(38.0, 20.6), p(38.0, 23.4), p(35.2, 23.4),
-            p(12.8, 23.4), p(10.0, 23.4), p(10.0, 20.6))
-        parts = [
-            path(ed, flat_w),
-            path(el_liq, flat_bg),
-            ell(24.0, 13.2, 13.8, 1.3, fs("#f0f9ff", "#0369a1", 0.68)),
-            rect(11.0, 8.6, 1.4, 12.8, spec, 0.65),
-            rect(13.8, 5.6, 3.6, 14.4, fs("#1e4b7a", stroke, 0.78), 0.5),
-            rect(16.6, 10.6, 1.0, 8.8, fs("#f59e0b")),
-            rect(22.6, 5.4, 2.8, 11.4, f_w, 0.6),
-            path("M%s L%s Q%s %s L%s" % (p(23.5, 16.8), p(23.5, 18.2), p(23.5, 19.6), p(21.4, 19.6), p(20.0, 19.6)), s_thin),
-            segs(((24.0, 5.4, 24.0, 15.6),), sk("#0f766e", 0.9)),
-            rect(31.0, 5.6, 3.4, 14.2, fs("#fde68a", stroke, 0.78), 0.5),
-            segs(((31.2, 12.2, 34.2, 15.2), (31.2, 15.2, 34.2, 18.2), (34.2, 12.2, 31.2, 15.2), (34.2, 15.2, 31.2, 18.2)), sk("#92400e", 0.55)),
-            path(ed, s),
-            rect(8.6, 5.8, 30.8, 2.0, f_slate, 0.7),
-            path("M%s L%s L%s L%s M%s L%s" % (p(15.6, 5.6), p(15.6, 1.8), p(32.7, 1.8), p(32.7, 5.6), p(24.0, 5.4), p(24.0, 1.8)), s_thin),
-            circ(15.6, 1.8, 0.85, fs("#1e4b7a")), circ(24.0, 1.8, 0.85, fs("#0f766e")), circ(32.7, 1.8, 0.85, fs("#c2410c")),
-        ]
-    elif st == "column":
-        parts = [
-            rect(17.2, 2.6, 13.6, 20.8, flat_w, 4.6),
-            rect(17.5, 2.9, 13.0, 6.4, fs("#e0f2fe"), 3.8),
-            rect(17.5, 9.3, 13.0, 7.0, fs("#ccfbf1", op="0.80")),
-            rect(17.5, 16.3, 13.0, 6.8, fs("#fed7aa", op="0.72"), 3.6),
-            rect(18.5, 4.4, 1.4, 16.8, spec, 0.65),
-            segs(((17.6, 6.6, 28.4, 6.6), (28.4, 6.6, 28.4, 8.6),
-                  (19.6, 9.8, 30.4, 9.8), (19.6, 9.8, 19.6, 11.8),
-                  (17.6, 13.0, 28.4, 13.0), (28.4, 13.0, 28.4, 15.0),
-                  (19.6, 16.2, 30.4, 16.2), (19.6, 16.2, 19.6, 18.2),
-                  (17.6, 19.4, 28.4, 19.4)), s_acc),
-            circ(21.2, 6.3, 0.6, flat_acc), circ(25.0, 6.3, 0.6, flat_acc),
-            circ(23.0, 9.5, 0.6, flat_acc), circ(26.8, 9.5, 0.6, flat_acc),
-            circ(21.2, 12.7, 0.6, flat_acc), circ(25.0, 12.7, 0.6, flat_acc),
-            circ(23.0, 15.9, 0.6, flat_acc), circ(26.8, 15.9, 0.6, flat_acc),
-            circ(21.2, 19.1, 0.6, flat_acc), circ(25.0, 19.1, 0.6, flat_acc),
-            rect(17.2, 2.6, 13.6, 20.8, s, 4.6),
-            path("M%s L%s L%s" % (p(24.0, 2.6), p(24.0, 1.1), p(36.0, 1.1)), s),
-            path("M%s L%s L%s" % (p(24.0, 23.4), p(24.0, 24.8), p(36.0, 24.8)), s),
-            segs(((9.0, 13.0, 17.2, 13.0),), s),
-            rect(8.4, 11.6, 1.4, 2.8, f_slate, 0.3),
-        ]
-    elif st == "light":
-        parts = [
-            pl(((27.0, 7.0), (46.6, 4.2), (46.6, 21.8), (27.0, 19.0)), fs("#fde047", op="0.26"), True),
-            pl(((27.0, 9.4), (46.6, 7.6), (46.6, 18.4), (27.0, 16.6)), fs("#38bdf8", op="0.16"), True),
-            rect(2.6, 5.0, 15.8, 16.0, f_steel, 2.2),
-            rect(3.0, 16.8, 15.0, 3.8, flat_sh, 1.2),
-            rect(4.0, 5.8, 13.2, 1.2, spec, 0.5),
-            segs(((5.6, 7.6, 5.6, 18.4), (8.0, 7.6, 8.0, 18.4), (10.4, 7.6, 10.4, 18.4)), sk("#64748b", 0.9)),
-            path("M%s Q%s %s" % (p(12.6, 7.6), p(17.6, 13.0), p(12.6, 18.4)), s_thin),
-            circ(15.0, 13.0, 2.1, fs("#fef08a", "#d97706", 0.85)),
-            rect(18.4, 7.6, 5.2, 10.8, f_slate, 0.8),
-            path("M%s Q%s %s Q%s %s Z" % (p(22.4, 7.6), p(24.8, 13.0), p(22.4, 18.4), p(20.6, 13.0), p(22.4, 7.6)), fs("#bae6fd", "#0284c7", 0.85)),
-            rect(25.4, 6.6, 1.8, 12.8, fs("#38bdf8", "#0284c7", 0.85, "0.72"), 0.4),
-            segs(((28.4, 9.2, 45.4, 7.6), (28.4, 13.0, 46.0, 13.0), (28.4, 16.8, 45.4, 18.4)), sk("#0284c7", 0.95)),
-            pl(((43.8, 6.6), (45.6, 7.6), (44.0, 8.8)), sk("#0284c7", 0.85)),
-            pl(((44.4, 11.8), (46.2, 13.0), (44.4, 14.2)), sk("#0284c7", 0.85)),
-            pl(((44.0, 17.2), (45.6, 18.4), (43.8, 19.4)), sk("#0284c7", 0.85)),
-        ]
-    elif st == "mfc":
-        parts = [
-            segs(((1.6, 18.0, 9.0, 18.0), (39.0, 18.0, 46.4, 18.0)), s_thick),
-            rect(6.8, 15.6, 2.4, 4.8, f_slate, 0.4),
-            rect(38.8, 15.6, 2.4, 4.8, f_slate, 0.4),
-            rect(9.2, 13.8, 29.6, 8.6, f_steel, 1.4),
-            rect(9.6, 19.0, 28.8, 3.0, flat_sh, 0.8),
-            rect(9.8, 16.6, 28.4, 2.8, fs("#e0f2fe", "#0284c7", 0.65), 0.6),
-            segs(((15.0, 18.0, 32.0, 18.0),), sk("#0284c7", 0.9)),
-            pl(((30.4, 17.0), (32.4, 18.0), (30.4, 19.0)), sk("#0284c7", 0.85)),
-            rect(29.0, 6.2, 7.4, 7.6, f_steel, 1.0),
-            segs(((30.4, 8.2, 35.0, 8.2), (30.4, 10.0, 35.0, 10.0), (30.4, 11.8, 35.0, 11.8)), sk("#d97706", 0.95)),
-            rect(11.0, 2.8, 16.6, 11.0, fs("#475569", stroke, 0.9), 1.6),
-            rect(12.6, 4.4, 13.4, 6.4, fs("#ecfeff", "#0284c7", 0.68), 0.8),
-            rect(14.0, 8.0, 2.0, 2.2, fs("#0284c7")),
-            rect(16.8, 6.6, 2.0, 3.6, fs("#0284c7")),
-            rect(19.6, 5.4, 2.0, 4.8, fs("#0369a1")),
-            rect(22.4, 6.8, 2.0, 3.4, fs("#38bdf8")),
-            circ(24.6, 12.2, 0.85, fs("#16a34a")),
-            rect(13.2, 11.8, 6.8, 0.9, fs("#cbd5e1"), 0.4),
-        ]
-    elif st == "chromatograph":
-        peaks = ((17.2, 16.2), (19.0, 16.2), (20.4, 9.0), (21.8, 16.2), (24.4, 16.2),
-                 (26.0, 7.4), (27.6, 16.2), (30.6, 16.2), (32.4, 11.2), (34.2, 16.2),
-                 (36.2, 16.2), (37.4, 13.0), (38.8, 16.2))
-        parts = [
-            rect(8.0, 23.6, 4.4, 1.4, fs("#64748b"), 0.4),
-            rect(35.6, 23.6, 4.4, 1.4, fs("#64748b"), 0.4),
-            rect(4.4, 4.2, 39.2, 19.6, f_steel, 2.2),
-            rect(4.8, 20.4, 38.4, 3.0, flat_sh, 1.0),
-            rect(6.0, 5.0, 36.0, 1.0, spec, 0.5),
-            rect(6.8, 6.8, 7.2, 14.2, f_bg, 1.2),
-            circ(10.4, 10.8, 2.2, fs("#ffffff", acc_c, 0.85)),
-            circ(10.4, 10.8, 0.8, flat_acc),
-            segs(((10.4, 1.6, 10.4, 10.0),), s_thick),
-            rect(8.8, 1.2, 3.2, 1.4, f_slate, 0.4),
-            rect(16.0, 6.4, 24.8, 11.6, fs("#ffffff", stroke, 0.82), 1.2),
-            pl(peaks, fs(mid_c, op="0.72"), True),
-            pl(peaks, s_acc),
-            segs(((17.0, 16.2, 39.6, 16.2),), s_micro),
-            circ(18.0, 20.8, 1.0, fs("#16a34a")),
-            circ(21.4, 20.8, 1.0, fs("#0284c7")),
-            circ(24.8, 20.8, 1.0, flat_acc),
-            rect(28.4, 19.8, 11.8, 2.0, f_w, 0.6),
-        ]
-    elif st == "spectrometer":
-        spec_d = "M%s L%s C%s %s %s C%s %s %s C%s %s %s C%s %s %s L%s" % (
-            p(26.4, 15.8), p(28.0, 15.8), p(29.2, 15.8), p(29.8, 8.0), p(31.2, 8.0),
-            p(32.6, 8.0), p(33.0, 15.4), p(34.6, 15.4), p(35.8, 15.4), p(36.2, 10.2), p(37.4, 10.2),
-            p(38.6, 10.2), p(39.0, 15.8), p(40.2, 15.8), p(41.0, 15.8))
-        parts = [
-            rect(3.8, 3.8, 40.4, 19.8, f_steel, 2.2),
-            rect(4.2, 20.6, 39.6, 2.6, flat_sh, 1.0),
-            rect(6.0, 6.0, 17.6, 14.4, fs("#ecfeff", stroke, 0.78), 1.2),
-            pl(((7.2, 11.2), (14.4, 10.2), (20.2, 13.2), (14.4, 16.2), (7.2, 15.2)), fs("#0284c7", op="0.24"), True),
-            rect(8.4, 9.4, 3.2, 7.6, fs("#bae6fd", "#0369a1", 0.78), 0.5),
-            path("M%s Q%s %s Q%s %s Z" % (p(14.4, 8.4), p(16.6, 13.2), p(14.4, 18.0), p(12.2, 13.2), p(14.4, 8.4)), fs("#ffffff", "#0284c7", 0.85)),
-            path("M%s L%s Q%s %s Q%s %s L%s Z" % (
-                p(19.6, 10.2), p(21.4, 10.2), p(22.6, 10.2), p(22.6, 13.2), p(22.6, 16.2), p(21.4, 16.2), p(19.6, 16.2)), f_mid),
-            rect(25.2, 6.0, 16.8, 11.6, fs("#ffffff", stroke, 0.82), 1.2),
-            path(spec_d + " L%s L%s Z" % (p(41.0, 16.4), p(26.4, 16.4)), fs(mid_c, op="0.62")),
-            path(spec_d, s_acc),
-            circ(27.2, 20.0, 0.9, fs("#16a34a")), circ(30.4, 20.0, 0.9, flat_acc),
-            rect(33.4, 19.2, 8.2, 1.6, f_w, 0.5),
-        ]
-    elif st == "peristaltic":
-        tube_d = "M%s L%s C%s %s %s C%s %s %s C%s %s %s L%s" % (
-            p(4.0, 19.6), p(14.4, 19.6), p(12.2, 12.0), p(16.6, 4.4), p(24.0, 4.4),
-            p(31.4, 4.4), p(35.8, 12.0), p(33.6, 19.6), p(34.8, 19.6), p(36.0, 19.6), p(37.6, 19.6), p(44.0, 19.6))
-        parts = [
-            rect(11.6, 20.4, 24.8, 3.6, f_slate, 1.2),
-            circ(24.0, 12.4, 10.2, f_steel),
-            circ(24.0, 12.4, 8.2, fs("#e2e8f0", stroke, 0.65)),
-            path(tube_d, sk("#0369a1", 2.9)),
-            path(tube_d, sk(mid_c, 1.7)),
-            circ(24.0, 12.4, 3.0, fs("#64748b", stroke, 0.82)),
-            segs(((24.0, 12.4, 24.0, 6.2), (24.0, 12.4, 18.6, 15.6), (24.0, 12.4, 29.4, 15.6)), s_thick),
-            circ(24.0, 6.2, 2.0, fs("#ffffff", acc_c, 0.9)), circ(24.0, 6.2, 0.65, flat_acc),
-            circ(18.6, 15.6, 2.0, fs("#ffffff", acc_c, 0.9)), circ(18.6, 15.6, 0.65, flat_acc),
-            circ(29.4, 15.6, 2.0, fs("#ffffff", acc_c, 0.9)), circ(29.4, 15.6, 0.65, flat_acc),
-            circ(24.0, 12.4, 1.1, flat_w),
-            rect(3.2, 18.2, 1.8, 2.8, f_slate, 0.3), rect(43.0, 18.2, 1.8, 2.8, f_slate, 0.3),
-        ]
-    elif st == "syringe_pump":
-        parts = [
-            rect(4.0, 15.8, 40.0, 7.2, f_steel, 1.6),
-            rect(4.4, 20.2, 39.2, 2.4, flat_sh, 0.8),
-            segs(((6.4, 18.2, 24.8, 18.2),), sk("#64748b", 1.1)),
-            rect(26.8, 17.2, 14.8, 4.2, fs("#ecfeff", "#0284c7", 0.68), 0.7),
-            segs(((28.6, 19.3, 39.6, 19.3),), sk("#0284c7", 0.95)),
-            rect(7.2, 5.2, 3.4, 10.6, fs("#64748b", stroke, 0.85), 0.7),
-            segs(((10.6, 9.8, 18.0, 9.8),), s_thick),
-            rect(14.4, 5.8, 19.8, 8.0, flat_w, 0.8),
-            rect(19.6, 6.2, 14.2, 7.2, flat_mid),
-            rect(15.2, 6.6, 18.0, 1.3, spec_hi, 0.5),
-            rect(17.8, 6.2, 2.0, 7.2, fs("#334155")),
-            rect(14.4, 5.8, 19.8, 8.0, s, 0.8),
-            segs(((14.4, 4.0, 14.4, 15.4), (18.4, 5.8, 18.4, 8.2), (22.0, 5.8, 22.0, 8.2),
-                  (25.6, 5.8, 25.6, 8.2), (29.2, 5.8, 29.2, 8.2), (32.8, 5.8, 32.8, 7.6)), s_thin),
-            pl(((34.2, 8.2), (37.2, 9.1), (37.2, 10.5), (34.2, 11.4)), f_slate, True),
-            segs(((37.2, 9.8, 45.2, 9.8),), s),
-        ]
-    elif st == "gas_mixer":
-        parts = [
-            segs(((3.4, 13.0, 14.6, 13.0), (33.4, 13.0, 44.6, 13.0),
-                  (24.0, 1.2, 24.0, 5.0), (24.0, 21.0, 24.0, 24.8)), s_thick),
-            rect(11.4, 10.6, 3.2, 4.8, f_slate, 0.5),
-            rect(33.4, 10.6, 3.2, 4.8, f_slate, 0.5),
-            rect(21.6, 3.0, 4.8, 2.4, f_slate, 0.5),
-            rect(21.6, 20.6, 4.8, 2.4, f_slate, 0.5),
-            rect(14.6, 5.2, 18.8, 15.6, f_steel, 3.0),
-            circ(24.0, 13.0, 6.0, fs("#e0f2fe", stroke, 0.88)),
-            path("M%s Q%s %s" % (p(19.8, 10.2), p(21.6, 8.2), p(24.2, 8.0)), spec_s),
-            path("M%s C%s %s %s C%s %s %s" % (
-                p(19.6, 13.0), p(20.6, 9.6), p(25.0, 9.6), p(24.0, 13.0),
-                p(23.0, 16.4), p(27.4, 16.4), p(28.4, 13.0)), sk("#0369a1", 1.15)),
-            path("M%s Q%s %s Q%s %s" % (p(21.4, 15.8), p(24.0, 13.2), p(26.6, 10.2), p(27.8, 11.4), p(26.4, 13.2)), sk("#0f766e", 0.95)),
-            circ(24.0, 13.0, 1.0, flat_acc),
-        ]
-    elif st == "valve":
-        parts = [
-            segs(((2.8, 16.0, 12.8, 16.0), (35.2, 16.0, 45.2, 16.0), (24.0, 16.0, 24.0, 24.4)), s_thick),
-            rect(10.8, 13.6, 2.2, 4.8, f_slate, 0.4),
-            rect(35.0, 13.6, 2.2, 4.8, f_slate, 0.4),
-            rect(21.6, 22.4, 4.8, 2.0, f_slate, 0.4),
-            pl(((13.0, 10.6), (13.0, 21.4), (24.0, 16.0)), f_bg, True),
-            pl(((35.0, 10.6), (35.0, 21.4), (24.0, 16.0)), f_mid, True),
-            pl(((19.6, 22.4), (28.4, 22.4), (24.0, 16.0)), f_steel, True),
-            segs(((24.0, 16.0, 24.0, 5.2),), s_thick),
-            rect(21.6, 8.0, 4.8, 2.6, f_slate, 0.5),
-            rect(15.6, 2.8, 16.8, 2.8, fs(acc_c, stroke, 0.88), 1.3),
-            rect(17.4, 3.4, 13.2, 0.8, spec, 0.4),
-            circ(24.0, 16.0, 2.1, fs("#ffffff", acc_c, 0.95)),
-            circ(24.0, 16.0, 0.85, flat_acc),
-        ]
-    elif st == "tank":
-        td = "M%s L%s C%s %s %s C%s %s %s L%s" % (
-            p(10.4, 6.6), p(10.4, 21.0), p(10.4, 23.0), p(16.2, 24.2), p(24.0, 24.2),
-            p(31.8, 24.2), p(37.6, 23.0), p(37.6, 21.0), p(37.6, 6.6))
-        tliq = "M%s L%s C%s %s %s C%s %s %s L%s Z" % (
-            p(10.8, 13.4), p(10.8, 20.8), p(10.8, 22.6), p(16.4, 23.8), p(24.0, 23.8),
-            p(31.6, 23.8), p(37.2, 22.6), p(37.2, 20.8), p(37.2, 13.4))
-        parts = [
-            path(td + " Z", flat_w),
-            path(tliq, flat_mid),
-            ell(24.0, 13.4, 13.2, 1.9, fs(bg_c, acc_c, 0.72)),
-            rect(12.6, 9.0, 2.2, 12.4, spec, 1.0),
-            path(td, s),
-            ell(24.0, 6.6, 13.6, 3.0, f_bg),
-            segs(((24.0, 1.4, 24.0, 5.2), (37.6, 10.6, 40.4, 10.6), (40.4, 10.6, 40.4, 20.2), (37.6, 20.2, 40.4, 20.2)), s_thin),
-            rect(39.7, 13.4, 1.4, 6.4, flat_acc, 0.5),
-            segs(((4.6, 11.4, 10.4, 11.4), (37.6, 18.8, 43.4, 18.8)), s),
-        ]
-    elif st == "sensor":
-        parts = [
-            rect(7.2, 11.0, 22.0, 4.0, f_slate, 1.2),
-            rect(8.4, 11.6, 19.6, 0.9, spec, 0.4),
-            pl(((4.0, 13.0), (7.2, 11.4), (7.2, 14.6)), fs("#dc2626", stroke, 0.75), True),
-            circ(35.0, 12.4, 7.6, f_bg),
-            circ(35.0, 12.4, 5.8, fs("#ffffff", stroke, 0.65)),
-            path("M%s Q%s %s" % (p(30.8, 10.2), p(35.0, 7.0), p(39.2, 10.2)), s_acc),
-            segs(((35.0, 12.4, 38.8, 8.8),), sk("#c2410c", 1.2)),
-            circ(35.0, 12.4, 1.25, fs(stroke)),
-            segs(((35.0, 20.0, 35.0, 24.4), (31.0, 24.4, 39.0, 24.4)), s_thin),
-        ]
-    elif st == "controller":
-        parts = [
-            rect(6.0, 3.2, 36.0, 17.6, f_steel, 2.2),
-            rect(8.4, 5.4, 21.6, 12.2, fs("#ffffff", stroke, 0.82), 1.0),
-            segs(((9.6, 8.8, 28.8, 8.8),), sk("#94a3b8", 0.65, dash=(2.0, 1.5))),
-            path("M%s L%s Q%s %s Q%s %s L%s" % (
-                p(9.6, 15.6), p(13.2, 15.6), p(15.6, 7.0), p(18.6, 8.4),
-                p(21.6, 9.8), p(24.0, 8.8), p(28.6, 8.8)), s_acc_thick),
-            rect(32.0, 5.6, 7.8, 6.2, fs("#ecfeff", "#0284c7", 0.65), 0.8),
-            rect(33.2, 7.4, 5.4, 1.4, fs("#0284c7"), 0.4),
-            rect(33.2, 9.6, 3.6, 1.2, fs("#16a34a"), 0.4),
-            circ(33.6, 15.0, 1.2, fs("#16a34a")),
-            circ(37.4, 15.0, 1.2, flat_acc),
-            segs(((15.0, 20.8, 15.0, 24.0), (33.0, 20.8, 33.0, 24.0), (11.0, 24.0, 37.0, 24.0)), s),
-        ]
-    elif st == "power":
-        parts = [
-            rect(5.4, 3.8, 37.2, 18.4, f_steel, 2.2),
-            rect(6.8, 4.6, 34.4, 1.1, spec, 0.5),
-            rect(8.2, 6.8, 14.8, 12.4, fs("#ffffff", acc_c, 0.82), 1.2),
-            pl(((17.2, 8.0), (12.4, 13.6), (15.6, 13.6), (14.0, 18.2), (18.8, 12.6), (15.6, 12.6)), fs("#fde68a", "#c2410c", 0.9), True),
-            rect(25.4, 6.8, 14.4, 6.4, fs("#fef3c7", "#c2410c", 0.72), 1.0),
-            path("M%s Q%s %s Q%s %s Q%s %s" % (
-                p(26.8, 10.0), p(29.0, 7.2), p(31.2, 10.0), p(33.4, 12.8), p(35.6, 10.0), p(37.2, 8.2), p(38.4, 10.0)), sk("#c2410c", 1.1)),
-            circ(29.0, 17.6, 2.0, fs("#dc2626", stroke, 0.82)),
-            circ(36.0, 17.6, 2.0, fs("#334155", stroke, 0.82)),
-            circ(29.0, 17.6, 0.65, flat_w), circ(36.0, 17.6, 0.65, flat_w),
-        ]
-    elif st == "optics_lens":
-        parts = [
-            pl(((2.8, 7.6), (22.6, 7.6), (43.8, 12.4), (22.6, 17.2), (2.8, 17.2)), fs("#38bdf8", op="0.22"), True),
-            segs(((2.4, 12.4, 44.6, 12.4),), sk("#94a3b8", 0.65, dash=(2.5, 2.0))),
-            pl(((2.8, 7.6), (22.6, 7.6), (43.6, 12.4)), sk("#0284c7", 0.95)),
-            pl(((2.8, 17.2), (22.6, 17.2), (43.6, 12.4)), sk("#0284c7", 0.95)),
-            rect(21.2, 21.0, 2.8, 3.6, f_slate, 0.4),
-            rect(17.0, 23.6, 11.2, 1.4, fs("#64748b"), 0.5),
-            path("M%s Q%s %s Q%s %s Z" % (p(22.6, 3.2), p(28.4, 12.4), p(22.6, 21.6), p(16.8, 12.4), p(22.6, 3.2)), fs("#bae6fd", "#0284c7", 0.95)),
-            path("M%s Q%s %s" % (p(20.8, 6.2), p(18.8, 12.4), p(20.8, 18.6)), spec_s),
-            circ(43.6, 12.4, 1.4, fs("#d97706", "#92400e", 0.7)),
-        ]
-    elif st == "pump":
-        parts = [
-            pl(((17.2, 20.0), (14.4, 24.0), (33.6, 24.0), (30.8, 20.0)), f_slate, True),
-            segs(((3.4, 13.0, 14.6, 13.0), (24.0, 3.6, 43.8, 3.6)), s_thick),
-            rect(3.0, 10.6, 1.8, 4.8, f_slate, 0.4),
-            rect(42.8, 1.6, 1.8, 4.2, f_slate, 0.4),
-            circ(24.0, 13.0, 8.8, f_bg),
-            path("M%s Q%s %s" % (p(18.2, 8.6), p(20.6, 6.0), p(24.4, 5.6)), spec_s),
-            pl(((20.2, 8.2), (20.2, 17.8), (30.8, 13.0)), fs(mid_c, acc_c, 1.0), True),
-            circ(23.4, 13.0, 1.6, flat_acc),
-        ]
-    else:
-        # Clean equipment frame + centered scaled canonical cutaway icon for remaining apparatus subtypes
-        parts = [
-            segs(((3.2, 13.0, 11.2, 13.0), (36.8, 13.0, 44.8, 13.0)), s),
-            rect(11.0, 2.2, 26.0, 21.6, f_steel, 3.0),
-            rect(12.2, 3.0, 23.6, 1.2, spec, 0.5),
-            icon_svg(ic, ox + 13.0 * k, oy + 2.0 * k, 22.0 * k, stroke, width * 0.95, palette=(bg_c, mid_c, acc_c)),
-        ]
-    return '<g class="hero-icon" data-hero="1" data-icon="%s" data-subtype="%s">%s</g>' % (
-        escape(ic), escape(st), "".join(parts))
 
 
 def _merge_style_dict(base, override):
@@ -2310,16 +1589,16 @@ _TEMP_CTX_RE = re.compile(
     re.I,
 )
 _NON_TEMP_C_RE = re.compile(
-    r"\b(?:c-?rate|cycl\w*|discharg\w*|charg\w*|galvanostat\w*|battery|coulomb\w*|"
-    r"figure|fig\.?|panel|table|part|step|method|lane|track|group|scheme|section)\b",
+    r"\b(?:c-?rate|rate|capacity|column|cycl\w*|discharg\w*|charg\w*|galvanostat\w*|battery|coulomb\w*|"
+    r"figure|fig\.?|panel|table|part|step|method|lane|track|group|scheme|section|condition|sample)\b",
     re.I,
 )
 
 
 def _norm_ascii_units(s):
-    """Normalize unambiguous numeric-preceded ASCII SI micro units (um/uL/ug/uM/umol/uA/uV/uW -> micro sign)
-    and Celsius temperatures (e.g. 'T = 180 C', '350-550 C', 'cold trap (4 C)', '85 C' -> '°C') while
-    preserving battery C-rates ('0.5 C', '1 C') and panel labels ('Figure 1 C'). K1/K2-invariant via tf_core.squeeze()."""
+    """Normalize unambiguous numeric ASCII micro units (um/uL/ug/uM/umol/uA/uV/uW -> micro sign) and
+    explicit-context Celsius temperatures (temp cue, negative, or range -> °C) without touching C-rates
+    or non-temperature strings like '18 C column' or 'Figure 1 C'. Strictly K1/K2-invariant via squeeze()."""
     if not s or not re.search(r"\d", s):
         return s
     if "u" in s:
@@ -2330,8 +1609,6 @@ def _norm_ascii_units(s):
         def _repl_c(m):
             num, sp = m.group(1), m.group(2)
             if has_temp or num.startswith("-") or any(c in num for c in u"-\u2013\u2014"):
-                return num + sp + u"\u00b0C"
-            if "." not in num and int(num) >= 15:
                 return num + sp + u"\u00b0C"
             return m.group(0)
 
@@ -2780,10 +2057,6 @@ def is_panel(group):
     return str(group.get("kind", "")).lower() == "panel"
 
 
-def is_inset(group):
-    return isinstance(group, dict) and (str(group.get("kind", "")).lower() == "inset" or bool(group.get("zoom_of")))
-
-
 def in_route_panel(node, groups):
     """Whether a node stands in a panel laid out as a route (bands or columns), where no pictogram is suggested."""
     gid, seen = node.get("group"), set()
@@ -2796,10 +2069,8 @@ def in_route_panel(node, groups):
 
 
 def group_title(figure, group):
-    """The title of a group; a panel's begins with its letter, (a), (b), ..., and an inset's begins with Zoom / 局部放大."""
+    """The title of a group; a panel's begins with its letter, (a), (b), ..., unless the label carries one."""
     label = str(group.get("label", ""))
-    if is_inset(group) and label and not re.search(u"(?:zoom|inset|\u653e\u5927)", label, re.I):
-        label = (u"\u5c40\u90e8\u653e\u5927: " if tf_core.has_cjk(label) else "Zoom: ") + label
     letter = getattr(figure, "letters", {}).get(group.get("id"))
     if letter and not re.match(r"^\s*(\(?[a-zA-Z]\)|[a-zA-Z][.:]\s)", label):
         return "(%s) %s" % (letter, label)
@@ -2902,142 +2173,8 @@ def _legend_layout(legend_items, legend_px, max_row_w):
     return rows, row_widths, legend_w, legend_h
 
 
-_RAIL_TRAIL_STOP = frozenset((
-    "and", "or", "of", "the", "for", "with", "in", "on", "to", "by", "from", "at", "&", "-", "/",
-))
-_RAIL_FALLBACK_PALS = (
-    ("#1e4b7a", "#e4eef7", "#b6cbe0"),
-    ("#9a4a12", "#f4eadb", "#decbb0"),
-    ("#0f6b63", "#e0f0ed", "#b2d3cd"),
-    ("#43389b", "#e9e6f6", "#c5c0de"),
-    ("#1e40af", "#e3ebfa", "#b6c8ed"),
-    ("#6d3221", "#ede6e3", "#cfbfba"),
-)
-
-
-def _trim_rail_label(text, max_chars=22):
-    """Concise single-line label for process step-rail without breaking words or CJK morphemes."""
-    s = re.sub(r"\s+", " ", str(text or "")).strip()
-    if not s or len(s) <= max_chars:
-        return s
-    base = re.sub(u"\\s*[\uff08(][^\uff09)]*[\uff09)]\\s*$", "", s).strip()
-    if base and len(base) <= max_chars:
-        return base
-    s = base or s
-    if tf_core.has_cjk(s):
-        spans = _morpheme_spans(s)
-        cut = max_chars - 1
-        while cut > 3 and any(ms < cut < me for ms, me in spans):
-            cut -= 1
-        trimmed = s[:cut].rstrip(u" \u3001\uff0c,\u4e0e\u548c\u53ca\u7684\u2014-")
-        return (trimmed or s[:max_chars - 1]) + u"\u2026"
-    words = s.split(" ")
-    kept, cur = [], 0
-    for w in words:
-        add = len(w) + (1 if kept else 0)
-        if kept and cur + add > max_chars:
-            break
-        kept.append(w)
-        cur += add
-    while len(kept) > 1 and kept[-1].lower().rstrip(",;:") in _RAIL_TRAIL_STOP:
-        kept.pop()
-    res = " ".join(kept).rstrip(",;:-")
-    if len(res) > max_chars:
-        res = res[:max_chars - 1].rstrip() + u"\u2026"
-    return res
-
-
-def _step_rail_spec(figure, fig, style, rail_px, max_row_w, include_rail=True):
-    """Resolve optional process step-rail items and layout rows.
-    Returns (rail_rows, rail_row_widths, rail_w, rail_h, rail_explicit)."""
-    raw_rail = fig.get("step_rail")
-    if raw_rail is False or not include_rail:
-        return [], [], 0.0, 0.0, False
-    explicit = isinstance(raw_rail, list) and len(raw_rail) > 0
-    if not explicit and str(fig.get("kind", "")).lower() != "apparatus":
-        return [], [], 0.0, 0.0, False
-    raw_entries = []
-    if explicit:
-        for idx, entry in enumerate(raw_rail[:6]):
-            if isinstance(entry, dict):
-                lbl = str(entry.get("label", "")).strip()
-                probe = {"label": lbl, "tone": entry.get("tone")}
-            else:
-                lbl = str(entry or "").strip()
-                probe = {"label": lbl}
-            if not lbl:
-                continue
-            _, gpal, _ = _group_palette(probe, style)
-            if gpal:
-                pal = (gpal.get("bar", "#1e4b7a"), gpal.get("header", "#e8eef7"), gpal.get("border", "#cbd5e1"))
-            else:
-                pal = ("#1e3a5f", "#e8eef7", "#cbd5e1")
-            raw_entries.append((len(raw_entries) + 1, lbl, pal[0], pal[1], pal[2]))
-    else:
-        top_groups = [
-            (gid, it) for gid, it in figure.groups.items()
-            if not it["record"].get("parent") and not is_panel(it["record"]) and not is_inset(it["record"])
-        ]
-        if not (3 <= len(top_groups) <= 6):
-            return [], [], 0.0, 0.0, False
-        top_groups.sort(key=lambda pair: (round(pair[1]["box"][1] / 80.0), pair[1]["box"][0], pair[0]))
-        for idx, (gid, it) in enumerate(top_groups):
-            rec = it["record"]
-            lbl = str(rec.get("label", "")).strip()
-            if not lbl:
-                continue
-            _, gpal, _ = _group_palette(rec, style)
-            if gpal:
-                pal = (gpal.get("bar", "#1e4b7a"), gpal.get("header", "#e8eef7"), gpal.get("border", "#cbd5e1"))
-            else:
-                pal = ("#1e3a5f", "#e8eef7", "#cbd5e1")
-            raw_entries.append((len(raw_entries) + 1, lbl, pal[0], pal[1], pal[2]))
-    if not raw_entries:
-        return [], [], 0.0, 0.0, explicit
-    chev_w = 14.0
-
-    def _build_items(cap):
-        out_it = []
-        for num, raw_l, bar_c, fill_c, bdr_c in raw_entries:
-            tl = _trim_rail_label(raw_l, cap) if cap else raw_l
-            pw = 22.0 + text_width(tl, rail_px, bold=True) + 7.0
-            out_it.append((num, tl, bar_c, fill_c, bdr_c, pw))
-        tot = sum(x[5] for x in out_it) + chev_w * max(0, len(out_it) - 1)
-        return out_it, tot
-
-    items, tot_w = _build_items(None if explicit else 22)
-    if not explicit and tot_w > max_row_w:
-        for cap in (18, 15, 12):
-            cand_it, cand_w = _build_items(cap)
-            items, tot_w = cand_it, cand_w
-            if tot_w <= max_row_w:
-                break
-        if tot_w > max_row_w * 1.06:
-            return [], [], 0.0, 0.0, False
-    if tot_w <= max_row_w or len(items) < 4:
-        rows = [items]
-        row_ws = [tot_w]
-    else:
-        best_k, best_pair = 1, None
-        for k in range(1, len(items)):
-            w1 = sum(x[5] for x in items[:k]) + chev_w * max(0, k - 1)
-            w2 = sum(x[5] for x in items[k:]) + chev_w * max(0, len(items) - k - 1)
-            key = (max(w1, w2), abs(w1 - w2))
-            if best_pair is None or key < best_pair:
-                best_pair = key
-                best_k = k
-        rows = [items[:best_k], items[best_k:]]
-        row_ws = [
-            sum(x[5] for x in rows[0]) + chev_w * max(0, len(rows[0]) - 1),
-            sum(x[5] for x in rows[1]) + chev_w * max(0, len(rows[1]) - 1),
-        ]
-    rail_w = max(row_ws) if row_ws else 0.0
-    rail_h = 24.0 * len(rows)
-    return rows, row_ws, rail_w, rail_h, explicit
-
-
-def _prepare_chrome(figure, fig, style, ledger=None, include_rail=True):
-    """Single source of truth for title, process step-rail, wrapped legend rows, and bottom notes shared by
+def _prepare_chrome(figure, fig, style, ledger=None):
+    """Single source of truth for title, wrapped legend rows, and bottom notes shared by
     _chrome_extents() and render_figure()."""
     fonts = style["font_pt"]
     node_labels = [str(i["record"].get("label", "")) for i in figure.nodes.values()]
@@ -3048,7 +2185,6 @@ def _prepare_chrome(figure, fig, style, ledger=None, include_rail=True):
     title = str(fig.get("title", "")).strip()
     title_px = fonts["title"] * PX_PER_PT
     legend_px = fonts["legend"] * PX_PER_PT
-    rail_px = fonts["edge"] * PX_PER_PT
     kinds = []
     for item in figure.edges:
         kind = item["record"].get("kind") if item["record"].get("kind") in style["edges"] else "sequence"
@@ -3063,13 +2199,10 @@ def _prepare_chrome(figure, fig, style, ledger=None, include_rail=True):
         legend_items.append(("assumed", legend_zh.get("assumed", style["assumed"]["label"]) if lang_zh else style["assumed"]["label"]))
     leg_max_w = max(figure.width, 320.0)
     legend_rows, legend_row_widths, legend_w, legend_h = _legend_layout(legend_items, legend_px, leg_max_w)
-    rail_max_w = max(figure.width, legend_w, 440.0)
-    rail_rows, rail_row_widths, rail_w, rail_h, rail_explicit = _step_rail_spec(
-        figure, fig, style, rail_px, rail_max_w, include_rail=include_rail)
-    title_max_w = max(figure.width, legend_w, rail_w, 360.0)
+    title_max_w = max(figure.width, legend_w, 360.0)
     title_lines = wrap(title, title_px, title_max_w, max_lines=None, bold=True) if title else []
     title_h = (len(title_lines) * title_px * 1.32 + 6.0) if title_lines else 0.0
-    content_w = max(figure.width, legend_w, rail_w, max([text_width(l, title_px, bold=True) for l in title_lines] or [0.0]))
+    content_w = max(figure.width, legend_w, max([text_width(l, title_px, bold=True) for l in title_lines] or [0.0]))
     note_px = fonts["edge"] * PX_PER_PT
     note_wrap_w = max(content_w - 8.0, min(content_w, 320.0), 180.0)
     note_entries, seen_notes = [], set()
@@ -3095,18 +2228,16 @@ def _prepare_chrome(figure, fig, style, ledger=None, include_rail=True):
     return {
         "lang_zh": lang_zh,
         "title": title, "title_px": title_px, "title_lines": title_lines, "title_h": title_h,
-        "rail_px": rail_px, "rail_rows": rail_rows, "rail_row_widths": rail_row_widths,
-        "rail_w": rail_w, "rail_h": rail_h, "rail_explicit": rail_explicit,
         "legend_px": legend_px, "legend_items": legend_items, "legend_rows": legend_rows,
         "legend_row_widths": legend_row_widths, "legend_w": legend_w, "legend_h": legend_h,
         "note_px": note_px, "note_entries": note_entries, "notes_h": notes_h,
-        "content_w": content_w, "chrome_h": title_h + rail_h + notes_h + legend_h,
+        "content_w": content_w, "chrome_h": title_h + notes_h + legend_h,
     }
 
 
-def _chrome_extents(figure, fig, style, ledger=None, include_rail=True):
-    """Compute exact (content_w, chrome_h) for title + step-rail + legend + wrapped notes, matching render_figure() (D51)."""
-    ch = _prepare_chrome(figure, fig, style, ledger, include_rail=include_rail)
+def _chrome_extents(figure, fig, style, ledger=None):
+    """Compute exact (content_w, chrome_h) for title + legend + wrapped notes, matching render_figure() (D51)."""
+    ch = _prepare_chrome(figure, fig, style, ledger)
     return ch["content_w"], ch["chrome_h"]
 
 
@@ -3116,32 +2247,20 @@ def fit(figure, fig, style, ledger=None):
     margin = style["margin_mm"] * PX_PER_MM
     page_w_mm = page_width_mm(fig, style)
     fixed_h = page_height_mm(fig)
+    content_w, chrome_h = _chrome_extents(figure, fig, style, ledger)
+    content_h = figure.height + chrome_h
+    avail_w = max(page_w_mm * PX_PER_MM - 2 * margin, 40.0)
+    scale = min(1.0, avail_w / max(content_w, 1.0))
     min_scale = max(fonts["min"] / float(fonts["label"]),
                     tf_core.MIN_TEXT_PT / float(min(fonts["param"], fonts["edge"], fonts["legend"])))
-
-    def _calc_scale(include_rail):
-        ch = _prepare_chrome(figure, fig, style, ledger, include_rail=include_rail)
-        content_w, chrome_h = ch["content_w"], ch["chrome_h"]
-        content_h = figure.height + chrome_h
-        avail_w = max(page_w_mm * PX_PER_MM - 2 * margin, 40.0)
-        sc = min(1.0, avail_w / max(content_w, 1.0))
-        if sc < min_scale and not fig.get("page_fixed"):
-            wider = min(style["pages"]["slide"], (content_w * min_scale + 2 * margin) / PX_PER_MM)
-            if wider > page_w_mm and isinstance(fig.get("page", "double"), str) and str(fig.get("page", "double")).lower() in style["pages"]:
-                avail_w = max(round(wider + 0.5) * PX_PER_MM - 2 * margin, 40.0)
-                sc = min(1.0, avail_w / max(content_w, 1.0))
-        max_h = max((fixed_h or tf_core.MAX_PAGE_HEIGHT_MM) * PX_PER_MM - 2 * margin, 40.0)
-        if content_h * sc > max_h:
-            sc = max_h / max(content_h, 1.0)
-        return sc, ch
-
-    scale, ch = _calc_scale(True)
-    cur_bpt = min(fonts["param"], fonts["edge"], fonts["legend"]) * scale
-    if ch["rail_rows"] and ((not ch["rail_explicit"] and cur_bpt < 6.3)
-                            or (ch["rail_explicit"] and cur_bpt < tf_core.MIN_TEXT_PT + 0.05)):
-        scale_nr, _ = _calc_scale(False)
-        if scale_nr > scale + 1e-6:
-            scale = scale_nr
+    if scale < min_scale and not fig.get("page_fixed"):
+        wider = min(style["pages"]["slide"], (content_w * min_scale + 2 * margin) / PX_PER_MM)
+        if wider > page_w_mm and isinstance(fig.get("page", "double"), str) and str(fig.get("page", "double")).lower() in style["pages"]:
+            avail_w = max(round(wider + 0.5) * PX_PER_MM - 2 * margin, 40.0)
+            scale = min(1.0, avail_w / max(content_w, 1.0))
+    max_h = max((fixed_h or tf_core.MAX_PAGE_HEIGHT_MM) * PX_PER_MM - 2 * margin, 40.0)
+    if content_h * scale > max_h:
+        scale = max_h / max(content_h, 1.0)
     return scale
 
 
@@ -3178,10 +2297,10 @@ def _layout_aesthetic(option, fig, style, ledger=None):
             0 if le_bad == 0 else -le_bad, 0 if soft_bad == 0 else -soft_bad, round(score, 4), round(scale, 4))
 
 
-def best_layout(ledger, fig, style, _bio_auto=True, _hero_mode="full"):
+def best_layout(ledger, fig, style, _bio_auto=True):
     """Pick the cleanest, most balanced arrangement of groups (avoiding sparse corner chasms and tiny text)."""
     geom_cache = {}
-    first = layout_figure(ledger, fig, style, _gc=geom_cache, _bio_auto=_bio_auto, _hero_mode=_hero_mode)
+    first = layout_figure(ledger, fig, style, _gc=geom_cache, _bio_auto=_bio_auto)
     outer, inner = figure_direction(fig)
     flip = {"LR": "TB", "TB": "LR"}
     candidates = [(True, first)]
@@ -3189,8 +2308,7 @@ def best_layout(ledger, fig, style, _bio_auto=True, _hero_mode="full"):
     for o, i in ((flip[outer], inner), (outer, flip[inner]), (flip[outer], flip[inner])):
         if (o, i) not in seen:
             seen.add((o, i))
-            candidates.append((False, layout_figure(ledger, fig, style, outer_override=o, inner_override=i,
-                                                    _gc=geom_cache, _bio_auto=_bio_auto, _hero_mode=_hero_mode)))
+            candidates.append((False, layout_figure(ledger, fig, style, outer_override=o, inner_override=i, _gc=geom_cache, _bio_auto=_bio_auto)))
 
     def _rank(pair):
         is_def, opt = pair
@@ -3216,7 +2334,7 @@ def best_layout(ledger, fig, style, _bio_auto=True, _hero_mode="full"):
         k3_rescue = (best_score[1] == 0)
         pre_floor, skip_top = 0.0, []
         if k3_rescue:
-            attempts = ((0.50, 1.0), (1.35, 1.0), (1.65, 1.0), (1.35, 0.90), (1.0, 0.78), (0.72, 0.78), (0.50, 0.78), (1.35, 0.78), (0.65, 0.68), (0.85, 0.68), (0.46, 0.62))
+            attempts = ((0.50, 1.0), (1.35, 1.0), (1.65, 1.0), (1.0, 0.78), (0.72, 0.78), (0.50, 0.78), (1.35, 0.78), (0.65, 0.68), (0.85, 0.68), (0.46, 0.62))
             dirs = (("TB", "LR"), ("LR", "LR"), ("LR", "TB"), ("TB", "TB"))
             if best_score[0] == 0 and best_score[2] == 0:
                 fpt = style["font_pt"]
@@ -3233,8 +2351,7 @@ def best_layout(ledger, fig, style, _bio_auto=True, _hero_mode="full"):
         done = False
         for wmult, gscale in attempts:
             for o, i in dirs:
-                opt = layout_figure(ledger, fig, style, outer_override=o, inner_override=i, wrap_mult=wmult, gap_scale=gscale,
-                                    _gc=geom_cache, _mps=pre_floor, _sb=skip_top, _bio_auto=_bio_auto, _hero_mode=_hero_mode)
+                opt = layout_figure(ledger, fig, style, outer_override=o, inner_override=i, wrap_mult=wmult, gap_scale=gscale, _gc=geom_cache, _mps=pre_floor, _sb=skip_top, _bio_auto=_bio_auto)
                 if opt is None:
                     continue
                 cand = (False, opt)
@@ -3249,20 +2366,18 @@ def best_layout(ledger, fig, style, _bio_auto=True, _hero_mode="full"):
             if done:
                 break
         if k3_rescue and best_score[1] == 0 and skip_top and skip_top[0][0] > best_score[6] + 0.02:
-            opt = layout_figure(ledger, fig, style, *skip_top[0][1:], _gc=geom_cache, _bio_auto=_bio_auto, _hero_mode=_hero_mode)
+            opt = layout_figure(ledger, fig, style, *skip_top[0][1:], _gc=geom_cache, _bio_auto=_bio_auto)
             cs = _rank((False, opt))
             if cs > best_score:
                 best_pair, best_score = (False, opt), cs
     return best_pair[1]
 
 
-def layout_figure(ledger, fig, style, outer_override=None, inner_override=None, wrap_mult=1.0, gap_scale=1.0,
-                  _gc=None, _mps=0.0, _sb=None, _bio_auto=True, _hero_mode="full"):
+def layout_figure(ledger, fig, style, outer_override=None, inner_override=None, wrap_mult=1.0, gap_scale=1.0, _gc=None, _mps=0.0, _sb=None, _bio_auto=True):
     fonts = style["font_pt"]
     label_px = fonts["label"] * PX_PER_PT
     param_px = fonts["param"] * PX_PER_PT
     figure = Figure()
-    figure.hero_mode = _hero_mode
     nodes = [n for n in ledger.members(fig["id"], "node") if not n.get("_skip")]
     groups = dict((g["id"], g) for g in ledger.members(fig["id"], "group") if not g.get("_skip"))
     # Defensive multi-figure inheritance: include unskipped ancestor groups without a conflicting explicit fig
@@ -3288,9 +2403,6 @@ def layout_figure(ledger, fig, style, outer_override=None, inner_override=None, 
         params.setdefault(param["of"], []).append((param, "%s = %s%s" % (param.get("k"), param.get("v"), unit)))
 
     sizes = {}
-    fig_kind = str(fig.get("kind", "")).lower()
-    auto_hero_count = 0
-    any_hero_eligible = False
     for node in nodes:
         label = str(node.get("label", node["id"]))
         if node.get("tag"):
@@ -3303,55 +2415,21 @@ def layout_figure(ledger, fig, style, outer_override=None, inner_override=None, 
         _, has_head_sup = has_sub_sup(head_text)
         tail_text = plines[-1][1] if plines else (lines[-1] if lines else "")
         has_tail_sub, _ = has_sub_sup(tail_text)
-        text_block_w = max([text_width(l, label_px, bold=True) for l in lines] + [text_width(t, param_px) for p, t in plines])
-        text_block_h = len(lines) * label_px * 1.28 + len(plines) * param_px * 1.32
-        sub_sup_pad = (3.5 if has_tail_sub else 0.0) + (2.5 if has_head_sup else 0.0)
+        width = max([text_width(l, label_px, bold=True) for l in lines] + [text_width(t, param_px) for p, t in plines]) + 2 * PAD_X
+        height = (len(lines) * label_px * 1.28 + len(plines) * param_px * 1.32 + 2 * PAD_Y
+                  + (5 if plines else 0) + (3.5 if has_tail_sub else 0.0) + (2.5 if has_head_sup else 0.0))
+        width, height = max(width, 64.0), max(height, 32.0)
+        if str(node.get("sym", "")).lower() == "decision":
+            width, height = width * 1.35, height * 1.5
+        fig_kind = str(fig.get("kind", "")).lower()
         not_route = not in_route_panel(node, groups)
         icon = icon_for(node, fig_kind == "apparatus" and not_route,
                         bio_auto=_bio_auto and fig_kind in ("mechanism", "pathway") and not_route)
-        auto_hero = False
-        if (_hero_mode != "off" and icon is None and fig_kind in ("process", "flow", "route")
-                and not_route and auto_hero_count < 3
-                and not tf_core.norm(node.get("sym", ""))
-                and str(node.get("kind", "")).lower() not in ("milestone", "material")):
-            raw_lbl = str(node.get("label", ""))
-            outside = re.sub(u"[\uff08(][^\uff09)]*[\uff09)]", " ", raw_lbl)
-            hv = _match_icon_text(tf_core.norm(outside), allowed=_HERO_VESSEL_ICONS)
-            if hv:
-                icon = hv
-                auto_hero = True
-                auto_hero_count += 1
-        hero_eligible = _is_hero_node(node, icon, fig_kind, groups)
-        if hero_eligible:
-            any_hero_eligible = True
-        hero_sub = _hero_subtype(icon, node) if hero_eligible else None
-        hero_mode_node = _hero_mode if (hero_eligible and _hero_mode in ("full", "compact")) else "off"
-        if str(node.get("sym", "")).lower() == "decision":
-            width = max(text_block_w + 2 * PAD_X, 64.0) * 1.35
-            height = max(text_block_h + 2 * PAD_Y + (5 if plines else 0) + sub_sup_pad, 32.0) * 1.5
-            if icon:
-                width, height = width + ICON_W, max(height, 36.0)
-            hero_mode_node = "off"
-        elif hero_mode_node == "full":
-            width = max(text_block_w + 2 * PAD_X, 92.0)
-            height = max(HERO_STAGE_H + 3.0 + text_block_h + 2 * PAD_Y + (5 if plines else 0) + sub_sup_pad,
-                         HERO_STAGE_H + 26.0)
-        elif hero_mode_node == "compact":
-            width = max(text_block_w + 2 * PAD_X, 64.0) + 32.0
-            height = max(text_block_h + 2 * PAD_Y + (5 if plines else 0) + sub_sup_pad, 40.0)
-        else:
-            width = max(text_block_w + 2 * PAD_X, 64.0)
-            height = max(text_block_h + 2 * PAD_Y + (5 if plines else 0) + sub_sup_pad, 32.0)
-            if icon:
-                width, height = width + ICON_W, max(height, 36.0)
+        if icon:
+            width, height = width + ICON_W, max(height, 36.0)
         sizes[node["id"]] = (width, height)
-        figure.nodes[node["id"]] = {
-            "record": node, "lines": lines, "params": plines, "icon": icon,
-            "has_tail_sub": has_tail_sub, "has_head_sup": has_head_sup,
-            "hero_mode": hero_mode_node, "hero_subtype": hero_sub,
-            "hero_eligible": hero_eligible, "auto_hero": auto_hero,
-        }
-    figure.has_hero_eligible = any_hero_eligible
+        figure.nodes[node["id"]] = {"record": node, "lines": lines, "params": plines, "icon": icon,
+                                    "has_tail_sub": has_tail_sub, "has_head_sup": has_head_sup}
 
     def top_group(node):
         gid = node.get("group")
@@ -3501,7 +2579,7 @@ def layout_figure(ledger, fig, style, outer_override=None, inner_override=None, 
                                        attach=rel_attachments(child_members), spread_loose=True, ext_linked=ext_child,
                                        row_gap=r_gap, gap_scale=gap_scale)
                 grand_frames = {}
-            title = group_title(figure, groups[child])
+            title = str(groups[child].get("label", ""))
             badge_w = text_width(title, fonts["group"] * PX_PER_PT, bold=True) + 20.0
             width = max(size[0] + 2 * c_pad, badge_w + 2 * c_pad)
             shift = (width - size[0]) / 2.0
@@ -4916,104 +3994,47 @@ def render_figure(ledger, fig, style=None, units=None):
         for item in cand.edges:
             kind = item["record"].get("kind") if item["record"].get("kind") in style["edges"] else "sequence"
             item["kind"] = kind
+        ch_ = _prepare_chrome(cand, fig, style, ledger)
+        cw_ = ch_["content_w"]
+        ch_h = ch_["title_h"] + cand.height + ch_["notes_h"] + ch_["legend_h"]
+        pw_mm = page_width_mm(fig, style)
+        fh_ = page_height_mm(fig)
+        aw_ = max(pw_mm * PX_PER_MM - 2 * margin, 40.0)
+        sc_ = min(1.0, aw_ / cw_) if cw_ > 0 else 1.0
+        min_sc = max(fonts["min"] / float(fonts["label"]),
+                     tf_core.MIN_TEXT_PT / float(min(fonts["param"], fonts["edge"], fonts["legend"])))
+        if sc_ < min_sc and not fig.get("page_fixed"):
+            wider = min(style["pages"]["slide"], (cw_ * min_sc + 2 * margin) / PX_PER_MM)
+            if wider > pw_mm and isinstance(fig.get("page", "double"), str) and str(fig.get("page", "double")).lower() in style["pages"]:
+                pw_mm = round(wider + 0.5)
+                aw_ = max(pw_mm * PX_PER_MM - 2 * margin, 40.0)
+                sc_ = min(1.0, aw_ / cw_)
+        mh_ = max((fh_ or style["max_height_mm"]) * PX_PER_MM - 2 * margin, 40.0)
+        if ch_h * sc_ > mh_ and not fh_:
+            # a tall figure gets a taller page (up to A4 height) before its text is shrunk
+            mh_ = min(max(tf_core.MAX_PAGE_HEIGHT_MM * PX_PER_MM - 2 * margin, 40.0), max(mh_, ch_h * max(sc_, min_sc)))
+        w_sc = sc_                     # what the width of the page allows; below it, the height is the limit
+        if ch_h * sc_ > mh_:
+            sc_ = mh_ / ch_h
+        b_pt = min(fonts["param"], fonts["edge"], fonts["legend"]) * sc_
+        s_txts = [str(it["record"].get("n")) for it in cand.nodes.values() if it["record"].get("n") not in (None, "")]
+        if s_txts:
+            min_bpt = min(
+                max(float(tf_core.MIN_TEXT_PT), fonts["label"] * (0.75 if len(st) >= 2 else 0.80) * sc_)
+                for st in s_txts
+            )
+            sm_pt = round(min(b_pt, min_bpt), 2)
+        else:
+            sm_pt = round(b_pt, 2)
+        iss_ = getattr(cand, "issues", {}) or {}
+        det_b = 1 if (detour(cand) * sc_ / PX_PER_MM > 5.8) else 0
+        hb_ = (len(iss_.get("overlaps", [])) + len(iss_.get("crossings", []))
+               + len(iss_.get("title_crossings", [])) + len(iss_.get("labels", []))
+               + len(iss_.get("bad_entries", [])) + det_b)
+        return ch_, cw_, ch_h, pw_mm, fh_, aw_, sc_, min_sc, mh_, w_sc, sm_pt, hb_
 
-        def _eval(include_rail):
-            ch_ = _prepare_chrome(cand, fig, style, ledger, include_rail=include_rail)
-            cw_ = ch_["content_w"]
-            ch_h = ch_["title_h"] + ch_["rail_h"] + cand.height + ch_["notes_h"] + ch_["legend_h"]
-            pw_mm = page_width_mm(fig, style)
-            fh_ = page_height_mm(fig)
-            aw_ = max(pw_mm * PX_PER_MM - 2 * margin, 40.0)
-            sc_ = min(1.0, aw_ / cw_) if cw_ > 0 else 1.0
-            min_sc = max(fonts["min"] / float(fonts["label"]),
-                         tf_core.MIN_TEXT_PT / float(min(fonts["param"], fonts["edge"], fonts["legend"])))
-            if sc_ < min_sc and not fig.get("page_fixed"):
-                wider = min(style["pages"]["slide"], (cw_ * min_sc + 2 * margin) / PX_PER_MM)
-                if wider > pw_mm and isinstance(fig.get("page", "double"), str) and str(fig.get("page", "double")).lower() in style["pages"]:
-                    pw_mm = round(wider + 0.5)
-                    aw_ = max(pw_mm * PX_PER_MM - 2 * margin, 40.0)
-                    sc_ = min(1.0, aw_ / cw_)
-            mh_ = max((fh_ or style["max_height_mm"]) * PX_PER_MM - 2 * margin, 40.0)
-            if ch_h * sc_ > mh_ and not fh_:
-                # a tall figure gets a taller page (up to A4 height) before its text is shrunk
-                mh_ = min(max(tf_core.MAX_PAGE_HEIGHT_MM * PX_PER_MM - 2 * margin, 40.0), max(mh_, ch_h * max(sc_, min_sc)))
-            w_sc = sc_                     # what the width of the page allows; below it, the height is the limit
-            if ch_h * sc_ > mh_:
-                sc_ = mh_ / ch_h
-            b_pt = min(fonts["param"], fonts["edge"], fonts["legend"]) * sc_
-            s_txts = [str(it["record"].get("n")) for it in cand.nodes.values() if it["record"].get("n") not in (None, "")]
-            if s_txts:
-                min_bpt = min(
-                    max(float(tf_core.MIN_TEXT_PT), fonts["label"] * (0.75 if len(st) >= 2 else 0.80) * sc_)
-                    for st in s_txts
-                )
-                sm_pt = round(min(b_pt, min_bpt), 2)
-            else:
-                sm_pt = round(b_pt, 2)
-            iss_ = getattr(cand, "issues", {}) or {}
-            det_b = 1 if (detour(cand) * sc_ / PX_PER_MM > 5.8) else 0
-            hb_ = (len(iss_.get("overlaps", [])) + len(iss_.get("crossings", []))
-                   + len(iss_.get("title_crossings", [])) + len(iss_.get("labels", []))
-                   + len(iss_.get("bad_entries", [])) + det_b)
-            return ch_, cw_, ch_h, pw_mm, fh_, aw_, sc_, min_sc, mh_, w_sc, sm_pt, hb_, b_pt
-
-        res = _eval(True)
-        rail_drop = (
-            (not res[0]["rail_explicit"] and (res[10] < 6.3 or res[12] < 6.3))
-            or (res[0]["rail_explicit"] and (res[10] < tf_core.MIN_TEXT_PT + 0.05 or res[12] < tf_core.MIN_TEXT_PT + 0.05))
-        )
-        if res[0]["rail_rows"] and rail_drop:
-            res_nr = _eval(False)
-            if res_nr[6] > res[6] + 1e-6 or res_nr[10] > res[10] + 1e-6:
-                res = res_nr
-        return res
-
-    figure = best_layout(ledger, fig, style, _hero_mode="full")
-    m_cur = _prepare_metrics(figure)
-    ch, content_w, content_h, page_w_mm, fixed_h, avail_w, scale, min_scale, max_h, width_scale, smallest_pt, hard_bad, body_pt = m_cur
-    if getattr(figure, "has_hero_eligible", False):
-        cur_iss = getattr(figure, "issues", {}) or {}
-        ok_full = (
-            hard_bad == 0
-            and smallest_pt >= tf_core.MIN_TEXT_PT - 0.01
-            and body_pt >= tf_core.MIN_TEXT_PT + 0.15
-            and not reading_order_breaks(figure)
-            and detour(figure) * scale / PX_PER_MM <= 5.8
-            and len(cur_iss.get("label_edges", [])) == 0
-            and len(cur_iss.get("frame_hugs", [])) == 0
-        )
-        if not ok_full or int(cur_iss.get("edge_crossings", 0)) > 3:
-            cand_off = best_layout(ledger, fig, style, _hero_mode="off")
-            m_off = _prepare_metrics(cand_off)
-            off_iss = getattr(cand_off, "issues", {}) or {}
-            off_ro = len(reading_order_breaks(cand_off))
-            off_det = detour(cand_off) * m_off[6] / PX_PER_MM
-            off_ec = int(off_iss.get("edge_crossings", 0))
-            off_le = len(off_iss.get("label_edges", []))
-            off_fh = len(off_iss.get("frame_hugs", []))
-
-            def _hero_passes(cand, met):
-                iss_c = getattr(cand, "issues", {}) or {}
-                det_c = detour(cand) * met[6] / PX_PER_MM
-                return (
-                    met[11] <= m_off[11]
-                    and met[10] >= min(tf_core.MIN_TEXT_PT - 0.01, m_off[10] - 0.01)
-                    and met[12] >= min(tf_core.MIN_TEXT_PT, m_off[12] - 0.01)
-                    and len(reading_order_breaks(cand)) <= off_ro
-                    and det_c <= max(5.8, off_det + 0.1)
-                    and len(iss_c.get("label_edges", [])) <= off_le
-                    and len(iss_c.get("frame_hugs", [])) <= off_fh
-                    and int(iss_c.get("edge_crossings", 0)) <= off_ec + 2
-                )
-
-            if not _hero_passes(figure, m_cur):
-                cand_cmp = best_layout(ledger, fig, style, _hero_mode="compact")
-                m_cmp = _prepare_metrics(cand_cmp)
-                if _hero_passes(cand_cmp, m_cmp):
-                    figure, m_cur = cand_cmp, m_cmp
-                else:
-                    figure, m_cur = cand_off, m_off
-                ch, content_w, content_h, page_w_mm, fixed_h, avail_w, scale, min_scale, max_h, width_scale, smallest_pt, hard_bad, body_pt = m_cur
+    figure = best_layout(ledger, fig, style)
+    ch, content_w, content_h, page_w_mm, fixed_h, avail_w, scale, min_scale, max_h, width_scale, smallest_pt, hard_bad = _prepare_metrics(figure)
     if str(fig.get("kind", "")).lower() in ("mechanism", "pathway"):
         has_auto_bio = any(it.get("icon") and not str((it.get("record") or {}).get("sym") or "").strip() for it in figure.nodes.values())
         cur_iss = getattr(figure, "issues", {}) or {}
@@ -5021,7 +4042,7 @@ def render_figure(ledger, fig, style=None, units=None):
         cur_le = len(cur_iss.get("label_edges", []))
         if has_auto_bio and (hard_bad > 0 or smallest_pt < tf_core.MIN_TEXT_PT or cur_ec >= 18
                              or (smallest_pt < 6.4 and (len(figure.nodes) < 18 or cur_le > 0 or cur_ec > 14))):
-            fb = best_layout(ledger, fig, style, _bio_auto=False, _hero_mode="off")
+            fb = best_layout(ledger, fig, style, _bio_auto=False)
             fb_m = _prepare_metrics(fb)
             fb_iss = getattr(fb, "issues", {}) or {}
             fb_ec = int(fb_iss.get("edge_crossings", 0))
@@ -5030,15 +4051,11 @@ def render_figure(ledger, fig, style=None, units=None):
                     or (smallest_pt < 6.4 and fb_m[10] > smallest_pt + 1e-6 and fb_m[11] <= hard_bad)
                     or (fb_m[10] >= tf_core.MIN_TEXT_PT and fb_m[11] <= hard_bad and fb_le <= cur_le and cur_ec - fb_ec >= 6)):
                 figure = fb
-                ch, content_w, content_h, page_w_mm, fixed_h, avail_w, scale, min_scale, max_h, width_scale, smallest_pt, hard_bad, body_pt = fb_m
+                ch, content_w, content_h, page_w_mm, fixed_h, avail_w, scale, min_scale, max_h, width_scale, smallest_pt, hard_bad = fb_m
     title = ch["title"]
     title_px = ch["title_px"]
     title_lines = ch["title_lines"]
     title_h = ch["title_h"]
-    rail_px = ch["rail_px"]
-    rail_rows = ch["rail_rows"]
-    rail_row_widths = ch["rail_row_widths"]
-    rail_h = ch["rail_h"]
     legend_px = ch["legend_px"]
     legend_items = ch["legend_items"]
     legend_rows = ch["legend_rows"]
@@ -5068,7 +4085,7 @@ def render_figure(ledger, fig, style=None, units=None):
         return ox + (value + sx) * scale
 
     def Y(value):
-        return oy + (title_h + rail_h + value + sy) * scale
+        return oy + (title_h + value + sy) * scale
 
     def S(value):
         return value * scale
@@ -5148,18 +4165,14 @@ def render_figure(ledger, fig, style=None, units=None):
 
     layer("groups")
     group_px = fonts["group"] * PX_PER_PT
-    inset_tethers = []
     for gid in sorted(figure.groups, key=lambda g: (group_depth(g), figure.groups[g]["box"][1], figure.groups[g]["box"][0], g)):
         item = figure.groups[gid]
         record, box = item["record"], item["box"]
         is_p = is_panel(record)
-        is_in = is_inset(record)
         _, gpal, is_comp = group_pals.get(gid, (None, None, False))
         mem = (gpal.get("membrane", "") if (is_comp and gpal) else "")
         if record.get("_tier") == "assumed":
             dash = ' stroke-dasharray="%s"' % style["assumed"]["dash"]
-        elif is_in:
-            dash = ' stroke-dasharray="%s %s"' % (fmt(S(4.5)), fmt(S(2.5)))
         elif mem == "dashed":
             dash = ' stroke-dasharray="%s %s"' % (fmt(S(5.0)), fmt(S(3.0)))
         else:
@@ -5168,9 +4181,6 @@ def render_figure(ledger, fig, style=None, units=None):
         if is_p:
             g_stroke = "#64748b"
             g_width = style["group"].get("panel_width", 1.0)
-        elif is_in:
-            g_stroke = "#0284c7"
-            g_width = 1.15
         elif gpal and gpal.get("border"):
             g_stroke = gpal["border"]
             g_width = 1.05 if is_comp else style["group"].get("width", 0.95)
@@ -5178,11 +4188,10 @@ def render_figure(ledger, fig, style=None, units=None):
             g_stroke = style["group"].get("stroke", "#b8c5d6")
             g_width = style["group"].get("width", 0.95)
         gx, gy, gw, gh = X(box[0]), Y(box[1]), S(box[2]), S(box[3])
-        inset_attrs = (' data-inset="1"' + ((' data-zoom-of=%s' % quoteattr(str(record.get("zoom_of")))) if record.get("zoom_of") else "")) if is_in else ""
-        add('<g id=%s data-kind="group"%s data-src=%s><title>%s</title>%s' % (
-            quoteattr(gid), inset_attrs, quoteattr(_data_src(record)), escape(str(record.get("label", ""))), desc_str(record)))
+        add('<g id=%s data-kind="group" data-src=%s><title>%s</title>%s' % (
+            quoteattr(gid), quoteattr(_data_src(record)), escape(str(record.get("label", ""))), desc_str(record)))
         add('<rect x="%s" y="%s" width="%s" height="%s" rx="%s" fill="%s" stroke="%s" stroke-width="%s"%s/>' % (
-            fmt(gx), fmt(gy), fmt(gw), fmt(gh), fmt(rx), "#f0f9ff" if is_in else group_fill(gid),
+            fmt(gx), fmt(gy), fmt(gw), fmt(gh), fmt(rx), group_fill(gid),
             g_stroke, fmt(S(g_width)), dash))
         if is_comp and mem in ("double", "double_dashed"):
             ins = S(3.2)
@@ -5192,26 +4201,8 @@ def render_figure(ledger, fig, style=None, units=None):
                     fmt(gx + ins), fmt(gy + ins), fmt(gw - 2.0 * ins), fmt(gh - 2.0 * ins),
                     fmt(max(S(2.0), rx - ins)), g_stroke, fmt(S(0.85)), in_dash))
         add("</g>")
-        if is_in and record.get("zoom_of") in figure.nodes:
-            inset_tethers.append((gid, box, record.get("zoom_of")))
         group_titles.append((gid, box, group_title(figure, record)))
         labels.append(str(record.get("label", "")))
-    for gid, ibox, target_nid in inset_tethers:
-        tbox = figure.nodes[target_nid]["box"]
-        tc = (tbox[0] + tbox[2] / 2.0, tbox[1] + tbox[3] / 2.0)
-        ic = (ibox[0] + ibox[2] / 2.0, ibox[1] + ibox[3] / 2.0)
-        p_tgt = _nearest_on_box(ic, tbox)
-        p_in = _nearest_on_box(tc, ibox)
-        add('<g id=%s data-kind="inset-tether" data-from=%s data-to=%s>' % (
-            quoteattr(gid + "-tether"), quoteattr(target_nid), quoteattr(gid)))
-        add('<path d="M%s,%s L%s,%s" fill="none" stroke="#0284c7" stroke-width="%s" stroke-dasharray="%s %s" stroke-opacity="0.55" stroke-linecap="round"/>' % (
-            fmt(X(p_tgt[0])), fmt(Y(p_tgt[1])), fmt(X(p_in[0])), fmt(Y(p_in[1])),
-            fmt(S(1.05)), fmt(S(3.0)), fmt(S(2.5))))
-        add('<circle cx="%s" cy="%s" r="%s" fill="#e0f2fe" fill-opacity="0.72" stroke="#0284c7" stroke-width="%s"/>' % (
-            fmt(X(p_tgt[0])), fmt(Y(p_tgt[1])), fmt(S(3.2)), fmt(S(1.0))))
-        add('<circle cx="%s" cy="%s" r="%s" fill="#0284c7" fill-opacity="0.75"/>' % (
-            fmt(X(p_in[0])), fmt(Y(p_in[1])), fmt(S(1.8))))
-        add("</g>")
     add("</g>")
 
     drawn_ports = {}
@@ -5326,8 +4317,6 @@ def render_figure(ledger, fig, style=None, units=None):
             radius = max(S(7.7 if multi_digit else 7.2), badge_px * (0.94 if multi_digit else 0.78))
             pill_bw = max(2.0 * radius, text_width(step_txt, badge_px, bold=True) + badge_px * 0.8) if len(step_txt) >= 3 else (2.0 * radius)
             badge_half_w = pill_bw * 0.5
-        hmode = item.get("hero_mode", "off")
-        hsub = item.get("hero_subtype")
         if symbol == "decision":
             add('<path d="M%s,%s L%s,%s L%s,%s L%s,%s Z" %s/>' % (
                 fmt(x + w / 2), fmt(y), fmt(x + w), fmt(y + h / 2),
@@ -5335,8 +4324,7 @@ def render_figure(ledger, fig, style=None, units=None):
         elif symbol in ("milestone", "terminal", "start", "end"):
             add('<rect x="%s" y="%s" width="%s" height="%s" rx="%s" %s/>' % (fmt(x), fmt(y), fmt(w), fmt(h), fmt(h / 2), paint))
         else:
-            card_rx = S(6) if hmode == "full" else S(5)
-            add('<rect x="%s" y="%s" width="%s" height="%s" rx="%s" %s/>' % (fmt(x), fmt(y), fmt(w), fmt(h), fmt(card_rx), paint))
+            add('<rect x="%s" y="%s" width="%s" height="%s" rx="%s" %s/>' % (fmt(x), fmt(y), fmt(w), fmt(h), fmt(S(5)), paint))
             if w > S(10):
                 stripe_x = max(x + S(16), x + badge_half_w + S(3.0)) if step_txt else (x + S(3))
                 stripe_w = (x + w - S(3)) - stripe_x
@@ -5344,57 +4332,25 @@ def render_figure(ledger, fig, style=None, units=None):
                     add('<rect x="%s" y="%s" width="%s" height="%s" rx="%s" fill="%s" fill-opacity="0.9"/>' % (
                         fmt(stripe_x), fmt(y + S(1.2)), fmt(stripe_w), fmt(S(2.4)), fmt(S(1.2)), n_acc))
         centre = x + w / 2
+        if item.get("icon"):
+            ic_pal = _icon_palette(item["icon"], style)
+            add('<rect x="%s" y="%s" width="%s" height="%s" rx="%s" fill="%s" stroke="%s" stroke-opacity="0.28" stroke-width="%s"/>' % (
+                fmt(x + S(5)), fmt(y + h / 2 - S(11)), fmt(S(22)), fmt(S(22)), fmt(S(4)),
+                ic_pal[0], ic_pal[2], fmt(S(0.75))))
+            add(icon_svg(item["icon"], x + S(6), y + h / 2 - S(10), S(20), style["node"]["stroke"], S(1.0), palette=ic_pal))
+            centre = x + S(ICON_W) / 2 + w / 2
         lines, plines = item["lines"], item["params"]
         block_h = len(lines) * label_px * 1.28 + len(plines) * param_px * 1.32 + (5 if plines else 0)
-        if item.get("icon") and hmode == "full":
-            ic_pal = _icon_palette("vessel" if hsub == "cold_trap" else item["icon"], style)
-            st_x, st_y = x + S(4.0), y + S(4.6)
-            st_w, st_h = max(S(16.0), w - S(8.0)), S(HERO_STAGE_H - 4.2)
-            add('<rect x="%s" y="%s" width="%s" height="%s" rx="%s" fill="%s" fill-opacity="0.58" stroke="%s" stroke-opacity="0.22" stroke-width="%s"/>' % (
-                fmt(st_x), fmt(st_y), fmt(st_w), fmt(st_h), fmt(S(4.5)), ic_pal[0], ic_pal[2], fmt(S(0.7))))
-            hw_w = min(max(S(12.0), w - S(10.0)), S(72.0))
-            hw_h = S(34.0)
-            hw_x = x + (w - hw_w) / 2.0
-            hw_y = st_y + (st_h - hw_h) / 2.0
-            add(hero_svg(hsub, item["icon"], hw_x, hw_y, hw_w, hw_h, style["node"]["stroke"], S(1.0), palette=ic_pal))
-            add('<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-opacity="0.22" stroke-width="%s"/>' % (
-                fmt(x + S(6.0)), fmt(y + S(HERO_STAGE_H + 1.4)), fmt(x + w - S(6.0)), fmt(y + S(HERO_STAGE_H + 1.4)),
-                ic_pal[2], fmt(S(0.65))))
-            text_top = box[1] + HERO_STAGE_H + 3.0
-            text_avail_h = max(block_h, box[3] - (HERO_STAGE_H + 3.0))
-            cursor = (text_top + (text_avail_h - block_h) / 2.0
-                      - (1.2 if item.get("has_tail_sub") else 0.0)
-                      + (1.2 if item.get("has_head_sup") else 0.0))
-            div_x0 = x + S(8)
-        elif item.get("icon") and hmode == "compact":
-            ic_pal = _icon_palette("vessel" if hsub == "cold_trap" else item["icon"], style)
-            add('<rect x="%s" y="%s" width="%s" height="%s" rx="%s" fill="%s" fill-opacity="0.62" stroke="%s" stroke-opacity="0.28" stroke-width="%s"/>' % (
-                fmt(x + S(5)), fmt(y + h / 2 - S(15)), fmt(S(30)), fmt(S(30)), fmt(S(4.5)),
-                ic_pal[0], ic_pal[2], fmt(S(0.75))))
-            add(hero_svg(hsub, item["icon"], x + S(6.5), y + h / 2 - S(13.5), S(27), S(27), style["node"]["stroke"], S(0.95), palette=ic_pal))
-            centre = x + S(32.0) / 2 + w / 2
-            cursor = (box[1] + (box[3] - block_h) / 2.0
-                      - (1.2 if item.get("has_tail_sub") else 0.0)
-                      + (1.2 if item.get("has_head_sup") else 0.0))
-            div_x0 = x + S(38.0)
-        else:
-            if item.get("icon"):
-                ic_pal = _icon_palette(item["icon"], style)
-                add('<rect x="%s" y="%s" width="%s" height="%s" rx="%s" fill="%s" stroke="%s" stroke-opacity="0.28" stroke-width="%s"/>' % (
-                    fmt(x + S(5)), fmt(y + h / 2 - S(11)), fmt(S(22)), fmt(S(22)), fmt(S(4)),
-                    ic_pal[0], ic_pal[2], fmt(S(0.75))))
-                add(icon_svg(item["icon"], x + S(6), y + h / 2 - S(10), S(20), style["node"]["stroke"], S(1.0), palette=ic_pal))
-                centre = x + S(ICON_W) / 2 + w / 2
-            cursor = (box[1] + (box[3] - block_h) / 2.0
-                      - (1.2 if item.get("has_tail_sub") else 0.0)
-                      + (1.2 if item.get("has_head_sup") else 0.0))
-            div_x0 = (x + S(ICON_W + 6)) if item.get("icon") else (x + S(8))
+        cursor = (box[1] + (box[3] - block_h) / 2.0
+                  - (1.2 if item.get("has_tail_sub") else 0.0)
+                  + (1.2 if item.get("has_head_sup") else 0.0))
         for line in lines:
             cursor += label_px * 1.28
             text_el(centre, Y(cursor - label_px * 0.32), line, S(label_px), "middle", "600")
         labels.append(str(record.get("label", "")))
         if plines:
             div_y = Y(cursor + 1.5)
+            div_x0 = (x + S(ICON_W + 6)) if item.get("icon") else (x + S(8))
             div_x1 = x + w - S(8)
             if symbol != "decision" and div_x1 > div_x0 + S(12):
                 add('<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="#cbd5e1" stroke-width="%s"/>' % (
@@ -5495,34 +4451,8 @@ def render_figure(ledger, fig, style=None, units=None):
         labels.append(item["label"])
     add("</g>")
 
-    footer_y = title_h + rail_h + figure.height
+    footer_y = title_h + figure.height
     layer("annotations")
-    if rail_rows:
-        add('<g id="step-rail" data-kind="step-rail">')
-        chev_w = 14.0
-        pill_h = 18.0
-        rail_num_px = max(float(tf_core.MIN_TEXT_PT) * PX_PER_PT, S(rail_px))
-        for r_idx, (row_items, r_w) in enumerate(zip(rail_rows, rail_row_widths)):
-            rx_cur = ox + max(0.0, (content_w - r_w) * scale / 2.0)
-            ry_top = oy + (title_h + 2.0 + r_idx * 24.0) * scale
-            ry_mid = ry_top + S(pill_h) / 2.0
-            for p_idx, (num, rlbl, bar_c, fill_c, bdr_c, pw) in enumerate(row_items):
-                add('<rect x="%s" y="%s" width="%s" height="%s" rx="%s" fill="%s" stroke="%s" stroke-width="%s"/>' % (
-                    fmt(rx_cur), fmt(ry_top), fmt(S(pw)), fmt(S(pill_h)), fmt(S(pill_h / 2.0)),
-                    fill_c, bdr_c, fmt(S(0.8))))
-                add('<circle cx="%s" cy="%s" r="%s" fill="%s"/>' % (
-                    fmt(rx_cur + S(10.0)), fmt(ry_mid), fmt(S(6.6)), bar_c))
-                add('<text x="%s" y="%s" font-size="%s" text-anchor="middle" fill="#ffffff" font-weight="700">%s</text>' % (
-                    fmt(rx_cur + S(10.0)), fmt(ry_mid + rail_num_px * 0.34), fmt(rail_num_px), escape(str(num))))
-                text_el(rx_cur + S(20.5), ry_mid + S(rail_px) * 0.34, rlbl, S(rail_px), "start", "600")
-                rx_cur += S(pw)
-                if p_idx + 1 < len(row_items):
-                    cx_m = rx_cur + S(chev_w / 2.0)
-                    add('<path d="M%s,%s L%s,%s L%s,%s" fill="none" stroke="#64748b" stroke-width="%s" stroke-linecap="round" stroke-linejoin="round"/>' % (
-                        fmt(cx_m - S(2.6)), fmt(ry_mid - S(3.2)), fmt(cx_m + S(1.8)), fmt(ry_mid),
-                        fmt(cx_m - S(2.6)), fmt(ry_mid + S(3.2)), fmt(S(1.25))))
-                    rx_cur += S(chev_w)
-        add("</g>")
     if note_entries:
         rule_y = oy + (footer_y + 2.0) * scale
         add('<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="#e2e8f0" stroke-width="%s"/>' % (
@@ -5628,9 +4558,6 @@ def render_figure(ledger, fig, style=None, units=None):
         "directions": list(dirs),
         "detour_mm": round(detour(figure) * scale / PX_PER_MM, 1),
         "drawn_ports": drawn_ports,
-        "hero_mode": getattr(figure, "hero_mode", "off"),
-        "hero_count": sum(1 for it in figure.nodes.values() if it.get("hero_mode", "off") != "off"),
-        "step_rail_count": sum(len(r) for r in rail_rows),
         "layout_choice": {"dir": dir_str, "page_mm": [page_w_mm, page_h_mm], "scale": round(scale, 4), "smallest_pt": smallest_pt},
     }
     return svg, meta

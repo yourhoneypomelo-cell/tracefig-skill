@@ -1,6 +1,6 @@
 # TraceFig Public Synthetic Examples
 
-Version 0.1.13. Label: `public-synthetic-example-only`.
+Version 0.1.14. Label: `public-synthetic-example-only`.
 All examples and tests in this folder use `SYN-` IDs and synthetic text written solely for offline verification. No formal challenge case or hidden benchmark is included.
 
 ## 1. Minimal Invocation Example (`public-synthetic-example-only`)
@@ -49,4 +49,35 @@ Run offline:
 python3 scripts/tracefig.py preflight .
 python3 scripts/tracefig.py selftest
 python3 scripts/tracefig.py selftest --ab
+```
+
+## 3. Sample Output Excerpt (`SYN-001`, `public-synthetic-example-only`)
+
+Illustrative excerpt of the judge-first `result.json` header and `figure_review.md` emitted for synthetic case `SYN-001` (`public-synthetic-example-only`, not a formal challenge output):
+
+```json
+{
+ "schema_version": "tracefig.result.v1",
+ "case_id": "SYN-001",
+ "status": "complete",
+ "reviewer_summary": {
+  "status": "complete",
+  "figures_delivered": 1,
+  "real_source_exceptions": 0,
+  "citation_hints_count": 0,
+  "gating_passed": true,
+  "smallest_text_pt": 7.5
+ },
+ "deliverables": {
+  "svg": ["apparatus.svg"],
+  "exports": ["apparatus.pdf", "apparatus.png"],
+  "review": "figure_review.md"
+ }
+}
+```
+
+```markdown
+# Figure Review — SYN-001 (`complete`)
+- **Status**: `complete` | **K1-K6**: `PASS` | **Figures**: 1 | **Min text**: 7.5 pt | **Exceptions**: 0
+- **`apparatus`** (`engine`, `[180.0, 92.4]mm`, `pw`, texts=14, layers=layer-background,...,layer-legend)
 ```

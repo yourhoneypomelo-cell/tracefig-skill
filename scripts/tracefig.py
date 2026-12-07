@@ -681,7 +681,7 @@ def cmd_start(paths, argv):
     elif info["supplied_raster"]:
         mode = "generate (raster supplied: %s; view with read_image, cite as art: units)" % ", ".join(info["supplied_raster"][:3])
     else:
-        mode = "generate: write spec JSON (<= 40 records/file), then build"
+        mode = "generate: write spec JSON (<= 25 records/file), then build"
     dp, dbytes, dshown, dtotal, domit = write_source_digest(paths, units, info, quantities, cues, mode, prefix, child_counts, deliverable_names=deliverable_names)
     dpos = dp.replace("\\", "/")
 
@@ -740,18 +740,14 @@ def cmd_start(paths, argv):
         "yes" if t["commands"]["chrome"] else "no", t["fonts"]["count"] if t["fonts"]["listed"] else "not listed",
         ", CJK: %s" % ", ".join(t["fonts"]["cjk"][:3]) if t["fonts"]["cjk"] else ""))
     lines.append("MODE: " + mode)
-    if info["supplied_svg"]:
-        lines.append("OPS: set_text(target|text+occurrence|near_id,to), set_attr(target,attr,val), set_style(target,prop,val), reverse_arrow(target), rewire(target,to_x,to_y), delete(target), insert(parent,xml)")
-    elif not want_chart:
-        lines.append("SYMS: cylinder, furnace, vessel, bioreactor, exchanger, column, echem, light, pump, valve, mixer, controller, analyzer, detector, sensor, membrane, filter, centrifuge, power, chip, optics_lens, kinase, receptor, vesicle, dna, antibody, small_molecule, cell")
-    lines.append("SPEC FOLDER: %s (one NEW file per response, up to 40 records/file)" % paths.spec.replace("\\", "/"))
+    lines.append("SPEC FOLDER: %s (one NEW file per response, up to 25 records/file)" % paths.spec.replace("\\", "/"))
     if info["supplied_svg"] and (extra_gen or want_chart):
         nxt = ("read_file %s (and %s show --svg %s), write svgop for %s plus spec/chart records for additional deliverables in %s/01-main.json, then: %s build"
                % (dpos, prefix, info["supplied_svg"][0], info["supplied_svg"][0], paths.spec.replace("\\", "/"), prefix))
     elif info["supplied_svg"]:
         nxt = "read_file %s (and %s show --svg %s), write svgop in %s/01-main.json, then: %s build" % (dpos, prefix, info["supplied_svg"][0], paths.spec.replace("\\", "/"), prefix)
     else:
-        nxt = "read_file %s (one call), then write %s/01-main.json (<= 40 records/file) and run: %s build" % (dpos, paths.spec.replace("\\", "/"), prefix)
+        nxt = "read_file %s (one call), then write %s/01-main.json (<= 25 records/file) and run: %s build" % (dpos, paths.spec.replace("\\", "/"), prefix)
     emit(lines, nxt)
     return 0
 

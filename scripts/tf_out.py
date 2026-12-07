@@ -487,7 +487,7 @@ def pdf_text_and_fonts(path, tools):
             fonts = []
             for page in document:
                 for font in page.get_fonts(full=True):
-                    fonts.append({"name": font[3], "type": font[2], "embedded": bool(font[1] != "n/a")})
+                    fonts.append({"name": font[3], "type": font[2], "embedded": bool(font[1] != "n/a" or font[2] == "Type3")})
             return text, fonts
         except Exception:
             pass
@@ -2283,7 +2283,8 @@ def _fmt_change_val(val, width=42):
 
 def render_figure_review(case_id, status, rsum, outline, figures, gate_all, i13_check, src_man, excs, deliverables,
                          informational=None, elements=None, requirement_rows=None, change_records=None,
-                         ledger=None, stream_register=None, side_files=None, resources_yaml=None):
+                         ledger=None, stream_register=None, side_files=None, resources_yaml=None,
+                         decisions=None, resolved_acks=None):
     """Render concise, judge-complete standalone figure_review.md (~4-10 KB) for reviewers."""
     disp_status = rsum.get("status", status)
     lines = ["# Figure Review — %s (`%s`)" % (case_id or "unknown", disp_status), "",
@@ -2409,13 +2410,14 @@ def render_figure_review(case_id, status, rsum, outline, figures, gate_all, i13_
     if outline.get("legend"):
         lines += ["", "- **Legend**: %s" % ", ".join(str(x) for x in outline["legend"])]
 
-    lines += ["", "## 2. Gating Checks (`K1`-`K6`) & In-Run Self-Checks (`I1`-`I13`)", "",
+    info_checks = list(informational) if informational else ([i13_check] if i13_check else [])
+    i_last = info_checks[-1]["id"] if info_checks else "I12"
+    lines += ["", "## 2. Gating Checks (`K1`-`K6`) & In-Run Self-Checks (`I1`-`%s`)" % i_last, "",
               "| Check | Name | Result | Detail |", "| --- | --- | --- | --- |"]
     for c in list(gate_all):
         lines.append("| %s | %s | `%s` | %s |" % (c["id"], c["name"], c["result"], _md_cell(c.get("detail"), 120)))
-    info_checks = list(informational) if informational else ([i13_check] if i13_check else [])
     if info_checks:
-        lines += ["", "### In-Run Self-Checks (`I1`-`I13`)", ""]
+        lines += ["", "### In-Run Self-Checks (`I1`-`%s`)" % i_last, ""]
         for c in info_checks:
             iw = 110 if c.get("id") == "I13" else 78
             lines.append("- **%s** %s: `%s` — %s" % (c["id"], c["name"], c["result"], short(c.get("detail"), iw)))
@@ -2450,6 +2452,14 @@ def render_figure_review(case_id, status, rsum, outline, figures, gate_all, i13_
             lines.append("- `%s` (%s): `%s` -> `%s`%s" % (el, chg, bef, aft, (" — " + rsn) if rsn else ""))
         if len(ch_list) > 8:
             lines.append("- _... (+%d more in `result.json`)_" % (len(ch_list) - 8))
+    agent_decs = [d for d in (decisions or []) if isinstance(d, dict) and d.get("by") == "agent"]
+    ack_rows = [a for a in (resolved_acks or []) if isinstance(a, dict)]
+    if agent_decs or ack_rows:
+        lines += ["", "### Agent Decisions & Resolved Acks (%d)" % (len(agent_decs) + len(ack_rows)), ""]
+        for d in agent_decs[:6]:
+            lines.append("- **Decision**: %s — %s" % (short(d.get("what"), 70), short(d.get("because"), 90)))
+        for a in ack_rows[:6]:
+            lines.append("- **Ack `%s`** (`%s`): %s" % (a.get("ack_id") or "-", ",".join(a.get("targets") or []), short(a.get("why"), 90)))
 
     exc_lines = ["- **[%s]** `%s`: %s" % (e.get("type"), e.get("location") or "-", short(e.get("detail"), 280)) for e in excs]
     lines += ["", "## 5. Exceptions (%d)" % len(excs), ""] + (exc_lines or ["- None."])
@@ -2511,10 +2521,11 @@ def build_result(paths, state, units, ledger, figures, fig_checks, published, no
         if finding["rule"] == "B04" and finding["level"] == "ERROR":
             add_exception("missing_parameter", "%s: %s" % (finding["id"], neutralize_finding_msg(finding)),
                           finding["id"], "value withheld (not drawn)")
-    # Two-tier WARN separation: soft citation hints (W01 / hint=True) stay strictly inside self_audit/rework_record
+    # Two-tier WARN separation: soft citation hints (W01 / hint=True) and agent-acked WARNs stay inside self_audit/agent_resolved_acks
+    acked_ids = set(str(x) for a in ledger.of_type("ack") if not a.get("_skip") for x in tf_core.as_list(a.get("ids")))
     all_warns = [f for f in ledger.findings if f.get("level") == "WARN"]
-    hint_warns = [f for f in all_warns if f.get("hint") is True or f.get("rule") == "W01"]
-    real_warns = [f for f in all_warns if not (f.get("hint") is True or f.get("rule") == "W01")]
+    hint_warns = [f for f in all_warns if f.get("hint") is True or f.get("rule") == "W01" or (f.get("id") and str(f.get("id")) in acked_ids)]
+    real_warns = [f for f in all_warns if not (f.get("hint") is True or f.get("rule") == "W01" or (f.get("id") and str(f.get("id")) in acked_ids))]
     for finding in real_warns[:12]:
         add_exception("needs_confirmation", "%s: %s" % (finding["id"] or "-", neutralize_finding_msg(finding)),
                       finding["id"], "drawn as recorded; confirm against source")
@@ -2754,7 +2765,9 @@ def build_result(paths, state, units, ledger, figures, fig_checks, published, no
         check("I6", "editability of delivered SVG", "pass" if editable_ok else ("not_run" if not figures else "warn"), "%d figure(s) with live <text>" % len(delivered)),
         check("I7", "evidence by tier", i7_r, short("; ".join(i7_p) if i7_p else "no drawn records", 280)),
         check("I8", "six essential elements coverage", "pass" if len(six_present) == 6 else ("not_run" if not figures else "warn"), "%d/6 covered: %s" % (len(six_present), ", ".join(six_present) or "none")),
-        check("I9", "workorder coverage", "pass" if not uncited else "warn", "%d/%d workorder leaves cited%s" % (wo_total - len(uncited), wo_total, ("; missing: " + ",".join(uncited[:6])) if uncited else "")),
+        check("I9", "workorder coverage", "pass" if not uncited else "warn",
+              ("%d/%d workorder leaves cited%s" % (wo_total - len(uncited), wo_total, ("; missing: " + ",".join(uncited[:6])) if uncited else ""))
+              if wo_total else ("%d task requirement(s) tracked (no separate workorder file)" % len([r for r in ledger.of_type("req") if not r.get("_skip")]))),
         check("I10", "time and commands", "pass", "%d s since start, %d build(s)" % (tf_core.elapsed(state), state.get("builds", 0))),
         check("I11", "live 9-defect self-check", "pass" if len(live_caught) == 9 else "warn", "%d/9 planted defects caught in this runtime: %s" % (len(live_caught), ", ".join(live_caught))),
         check("I12", "layout geometry", "not_run" if not geometry else ("warn" if found else "pass"),
@@ -3086,7 +3099,9 @@ def build_result(paths, state, units, ledger, figures, fig_checks, published, no
             sources_manifest, exceptions, deliverables,
             informational=informational, elements=elements, requirement_rows=requirement_rows,
             change_records=enriched_changes, ledger=ledger, stream_register=stream_register, side_files=side_files,
-            resources_yaml=(result.get("runtime") or {}).get("resources_yaml"))
+            resources_yaml=(result.get("runtime") or {}).get("resources_yaml"),
+            decisions=result.get("decisions"),
+            resolved_acks=(result.get("human_confirmation") or {}).get("agent_resolved_acks"))
         rm = write_figure_review(out_dir, md)
         if rm: published["figure_review.md"] = rm
         result["files"] = dict(sorted(published.items()))

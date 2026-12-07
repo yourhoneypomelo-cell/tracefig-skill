@@ -11,7 +11,7 @@ import re
 import time
 import unicodedata
 
-VERSION = "0.1.13"
+VERSION = "0.1.14"
 MIN_TEXT_PT = 6.0          # smallest text a delivered figure may show (gating, K3)
 MAX_PAGE_HEIGHT_MM = 297.0
 
@@ -205,8 +205,7 @@ def squeeze(text):
     s = norm(text)
     s = re.sub(r"(?<![a-z0-9_.])(\d+(?:\.\d+)?)e\+?(-?\d{1,3})(?![a-z0-9_])", r"\1x10\2", s)
     s = re.sub(u"(?<=\\d)\\s*\u00d7\\s*10\\^?\\+?(-?\\d{1,3})(?![a-z0-9_])", r"x10\1", s)
-    s = re.sub(u"(?<=\\d)\\s*\u00b0\\s*c", "c", s)
-    s = re.sub(u"(?<=\\d)\\s*\u03bc", "u", s)
+    s = s.replace(u"\u00b0", "").replace(u"\u03bc", "u").replace(u"\u00b5", "u")
     return re.sub(r"[\s\-_.,;:()\[\]{}'\"/\\^]+", "", s)
 
 

@@ -1,6 +1,6 @@
 # TraceFig
 
-Version 0.1.13. A source-bound scientific figure compiler packaged as an Agent Skill for the DeepSeek Harness. Compiles experimental apparatus diagrams, process/material flows, technical routes, biological mechanisms/pathways, quantitative data charts, and byte-preserving SVG edits into verified vector SVG, PDF, 300 DPI PNG, `figure_review.md`, and `<= 48 KB` `result.json`.
+Version 0.1.14. A source-bound scientific figure compiler packaged as an Agent Skill for the DeepSeek Harness. Compiles experimental apparatus diagrams, process/material flows, technical routes, biological mechanisms/pathways, quantitative data charts, and byte-preserving SVG edits into verified vector SVG, PDF, 300 DPI PNG, `figure_review.md`, and `<= 48 KB` `result.json`.
 
 ## Workflow
 
@@ -8,7 +8,7 @@ Version 0.1.13. A source-bound scientific figure compiler packaged as an Agent S
 flowchart LR
     IN["/input (paper, task, workorder, SVG, CSV/XLSX)"] --> ST["tracefig.py start"]
     ST --> DG["source_digest.txt (<=48 KB, 1 read_file)"]
-    DG --> SP["spec/01-main.json (<=40 records/file)"]
+    DG --> SP["spec/01-main.json (<=25 records/file)"]
     SP --> R{"3 Clean Modes"}
     R -->|"default"| GEN["generate (tf_draw: 32 icons, SBGN bio)"]
     R -->|"supplied SVG"| EDT["edit-svg (tf_edit: atomic svgop)"]
@@ -43,7 +43,7 @@ python3 /skills/weekly-skill/scripts/tf_out.py export IN.svg --out-dir DIR [--dp
   - `generate` (default): apparatus, process/material flows, technical routes, and biological mechanisms/pathways (`activate`/`inhibit`/`catalyze`/`bind` SBGN arrows + 32 MuPDF-safe `<path>` icons loaded from `resources/symbols.json` + 6 layout templates from `resources/layouts.json`).
   - `edit-svg`: atomic compare-and-swap `svgop` patching with inline CSS `style` support and `K1` untouched-byte proof.
   - `chart`: verbatim CSV/TSV/XLSX plotting (`tf_chart.py`, matplotlib with pure-stdlib SVG fallback under `TRACEFIG_NO_MPL=1`), keeping `N/R` cells as gaps (never imputed) and verifying `plotted_equals_source`.
-- **Visual craft (v0.1.13)**: shaded hero cutaway apparatus assemblies (full & compact cutaway tiers with `>= 6.05 pt` explicit `step_rail` protection; zero `<polygon>` / elliptical arcs / SVG gradients), equipment subtype graphics (bubbler, condenser, chromatograph, etc.), K1/K2-invariant Unicode unit typography (`µm`/`µL`/`µg`/`µM`/`°C`), `group` `kind:"inset"` + `zoom_of` zoomed callouts, Nature/Science/Chem WCAG AAA (`>= 14:1`) zone & bio compartment palettes, and batch Playwright multi-figure export (`pw_batch`).
+- **Visual craft (v0.1.14)**: 32 multi-tone cutaway icons (zero `<polygon>` / elliptical arcs) with inset icon wells, Nature/Science/Chem WCAG AAA (`>= 14:1`) zone & bio compartment palettes (organelle double membranes), card top accent stripes, and rounded legend bands.
 - **Outputs in `/app/output`**: layered `<name>.svg` (Inkscape layers, live `<text>`, `<desc>`/`data-src` citations), 1-page vector `<name>.pdf`, 300 DPI `<name>.png`, preserved `versions/`, scoped `*-before-after.png`, standalone `figure_review.md`, full `content_map.json` when spilled, and judge-first `<= 48 KB` `result.json` written last.
 - **Libraries & docs**: `resources/symbols.json` (32 icons), `resources/layouts.json` (6 templates), `resources/styles.json` (WCAG AA/AAA CVD-safe palette), `resources/lexicon.json`, `references/method.md`, `references/spec.md`, `references/rubric-map.md`, `references/failure-catalog.md`, `examples/README.md`, `CHANGELOG.md`, `GITHUB_URL.txt`.
 
@@ -60,7 +60,7 @@ python3 /skills/weekly-skill/scripts/tf_out.py export IN.svg --out-dir DIR [--dp
 
 All bundled fixtures in `examples/synthetic-cases.json` are labeled **`public-synthetic-example-only`** (no formal challenge case or hidden benchmark):
 - `python3 scripts/tracefig.py selftest` verifies synthetic cases (`SYN-001`–`SYN-017`), lifecycle/recovery/digest/review/bio/chart checks, and 19 planted-defect mutations.
-- `python3 scripts/tracefig.py selftest --ab` compares a render-only baseline against full TraceFig compilation on planted hard defects (`public-synthetic-example-only`, not a platform benchmark score), reporting known limits honestly.
+- `python3 scripts/tracefig.py selftest --ab` compares a render-only baseline against full TraceFig compilation on planted hard defects (`19/19` intercepted vs `0/19` baseline, 1 documented single-sentence swap known limit; `public-synthetic-example-only`, not a platform benchmark score).
 
 ## Maintenance & Licence
 

@@ -1,6 +1,6 @@
 # TraceFig Failure Catalog
 
-Version 0.1.13. Runtime, grounding, topology, layout, chart, edit, export, and budget failure modes with deterministic detection and recovery.
+Version 0.1.14. Runtime, grounding, topology, layout, chart, edit, export, and budget failure modes with deterministic detection and recovery.
 
 | Class | Failure Mode | Detection | Recovery / Action |
 | --- | --- | --- | --- |

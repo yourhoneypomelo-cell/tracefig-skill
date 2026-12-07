@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""TraceFig lean chart engine (v0.1.13). Stdlib + optional matplotlib; zero <polygon>/A-arc. Py3.8."""
+"""TraceFig lean chart engine (v0.1.14). Stdlib + optional matplotlib; zero <polygon>/A-arc. Py3.8."""
 import sys
 sys.dont_write_bytecode = True
 import argparse, csv, hashlib, importlib.util, io, json, math, os, re, subprocess, tempfile  # noqa: E402
@@ -8,7 +8,7 @@ from xml.sax.saxutils import escape as _E, quoteattr as _Q  # noqa: E402
 try: import tf_core  # noqa: E402
 except ImportError: tf_core = None
 
-VERSION = CHART_VERSION = getattr(tf_core, "VERSION", "0.1.13")
+VERSION = CHART_VERSION = getattr(tf_core, "VERSION", "0.1.14")
 PX_PER_MM, PX_PER_PT = 96. / 25.4, 96. / 72.
 CHART_TYPES = ("line", "bar", "grouped_bar", "stacked_bar", "barh", "scatter")
 PAGE_WIDTHS_MM = {"single": 85., "double": 180., "slide": 254.}
@@ -58,7 +58,7 @@ _y2c = lambda pal, ns: next((c for c in pal if c not in {pal[i % len(pal)] for i
 _ASCII_MU = re.compile(r"(?<=\d)(\s*)u(mol|m|L|g|M|A|V|W)(?![A-Za-z0-9_])")
 _ASCII_C = re.compile(r"(?<![A-Za-z0-9_.])(-?\d+(?:\.\d+)?(?:\s*[-\u2013\u2014]\s*-?\d+(?:\.\d+)?)?)(\s+)C(?=$|[\s,);/])")
 _TEMP_CUE = re.compile(r"(?:^|\b)(?:t\s*=|temp|temperature|heat|cool|cold|cryo|oven|furnace|bath|trap|condens|preheat|anneal|calcin|incubat|dry|thermo|boiling|melting|ambient|room|reactor|line|jacket|stage|chiller|\u6e29\u5ea6|\u52a0\u70ed|\u51b7\u5374|\u6052\u6e29|\u9000\u706b|\u7119\u70e7|\u70d8\u5e72)", re.I)
-_NON_C_CUE = re.compile(r"\b(?:c-?rate|cycl\w*|discharg\w*|charg\w*|galvanostat\w*|battery|coulomb\w*|figure|fig\.?|panel|table|part|step|method|lane|track|group|scheme|section)\b", re.I)
+_NON_C_CUE = re.compile(r"\b(?:c-?rate|rate|capacity|column|cycl\w*|discharg\w*|charg\w*|galvanostat\w*|battery|coulomb\w*|figure|fig\.?|panel|table|part|step|method|lane|track|group|scheme|section|condition|sample)\b", re.I)
 
 def _norm_chart_units(s):
   if not s: return s
@@ -71,8 +71,6 @@ def _norm_chart_units(s):
       def _rc(m):
         num, sp = m.group(1), m.group(2)
         if has_t or num.startswith("-") or any(c in num for c in u"-\u2013\u2014"):
-          return num + sp + u"\u00b0C"
-        if "." not in num and int(num) >= 15:
           return num + sp + u"\u00b0C"
         return m.group(0)
       s = _ASCII_C.sub(_rc, s)

@@ -1,6 +1,6 @@
 # TraceFig Method Specification
 
-Version 0.1.13. Structured methodology, export parameters, innovation boundaries, and shareable visual design guidelines for source-bound scientific diagrams and quantitative charts.
+Version 0.1.14. Structured methodology, export parameters, innovation boundaries, and shareable visual design guidelines for source-bound scientific diagrams and quantitative charts.
 
 ## 1. 实体抽取与一跳摘要 (Entity Extraction & Digest Intake)
 
@@ -22,13 +22,13 @@ Version 0.1.13. Structured methodology, export parameters, innovation boundaries
 ## 4. 定量图表与原位编辑 (Charts & Source-Preserving SVG Edits)
 
 - **Quantitative charts (`tf_chart.py`)**: triggered ONLY when numeric `.csv`/`.tsv`/`.xlsx` data exists and a chart is requested. Renders via matplotlib with pure-stdlib SVG fallback (`TRACEFIG_NO_MPL=1`), zero `<polygon>`, exact verbatim values verified by `plotted_equals_source`, and `N/R` cells kept as visual gaps logged under `missing_data` exceptions.
-- **In-place SVG edits (`tf_edit.py`)**: atomic compare-and-swap `svgop` records (`set_text`, `set_attr` incl. inline CSS `style`, `move`, `delete`, `insert`, `resize_canvas`) with `B04` numeric guard, arrowhead-loss guard, raw-entity rejection, and `K1` untouched-byte proof.
+- **In-place SVG edits (`tf_edit.py`)**: atomic compare-and-swap `svgop` records (`set_text`, `set_attr` incl. inline CSS `style`, `set_style`, `reverse_arrow`, `rewire`, `move`, `delete`, `insert`, `resize_canvas`) with `B04` numeric guard, arrowhead-loss guard, flush endpoint proof, raw-entity rejection, and `K1` untouched-byte proof.
 
 ## 5. 导出校验与参数表 (Export, Audit & Parameters)
 
 - Primary chain: Playwright/Chromium -> 1-page vector PDF -> 300 DPI PNG (`fitz`/`pdftoppm`/`mutool`), with deadline-guarded fallbacks (`chrome`, `fitz_svg`, `rsvg`, `inkscape`) and standalone CLI `python3 scripts/tf_out.py export IN.svg --out-dir DIR [--dpi 300]`.
 - Atomic publication writes `<name>.svg/.pdf/.png`, `versions/`, scoped `*-before-after.png`, standalone `figure_review.md`, full `content_map.json` when spilled, and judge-first `<= 48 KB` `result.json` **last**.
-- Gating checks `K1`–`K6` inspect files on disk; informational checks `I1`–`I12` report text sizing, embedded fonts (`I2`), per-fig legend parity (`I3`), WCAG/CVD contrast (`I4`), determinism (`I5`), editability (`I6`), evidence tiers (`I7`), six elements (`I8`), workorder coverage (`I9`), timing (`I10`), live 6-defect check (`I11`), and full geometry (`I12`).
+- Gating checks `K1`–`K6` inspect files on disk; informational checks `I1`–`I12` report text sizing, embedded fonts (`I2`), per-fig legend parity (`I3`), WCAG/CVD contrast (`I4`), determinism (`I5`), editability (`I6`), evidence tiers (`I7`), six elements (`I8`), workorder coverage (`I9`), timing (`I10`), live 9-defect check (`I11`), and full geometry (`I12`).
 
 | Parameter | Spec / Tolerance | Enforcement |
 | --- | --- | --- |
@@ -38,13 +38,13 @@ Version 0.1.13. Structured methodology, export parameters, innovation boundaries
 
 ## 6. Innovation Boundary & Known Limits
 
-| Criterion | Freehand LLM SVG | Graphviz / Mermaid | matplotlib / TikZ | **TraceFig (v0.1.13)** |
+| Criterion | Freehand LLM SVG | Graphviz / Mermaid | matplotlib / TikZ | **TraceFig (v0.1.14)** |
 | --- | --- | --- | --- | --- |
 | Source grounding | Prone to invented values | None | None | **Ledger IR (`s`/`s2`), `B03`/`B04`/`B19`/`B20`, `plotted_equals_source`** |
 | Flow/port/step audit | None | Syntax only | None | **Blocking `CONFLICT` rules (`B09`, `B22`, `B26`, `B29`–`B31`, `K6`)** |
 | Apparatus, bio & charts | Overlaps/clipping | Poor port/icon control | Manual coordinates | **32 `<path>` icons, SBGN bio edges, `tf_chart` (`N/R` gaps), `I12` audit** |
 | Supplied SVG edits | Often redraws | Unsupported | Unsupported | **Atomic `svgop` with CSS `style` patch & `K1` byte-identity proof** |
-| Reproducible A/B proof | None | None | None | **`selftest --ab` (`public-synthetic-example-only`)** |
+| Reproducible A/B proof | None | None | None | **`selftest --ab` (`19/19` hard defects intercepted vs `0/19` render-only baseline, 1 known limit; `public-synthetic-example-only`)** |
 
 **Known limits**: (1) Two-part value swaps inside a single sentence require Agent `VALUE REVIEW`; (2) unstated visual-only geometry in rasters requires `read_image`/`--pdf-page` inspection; (3) freeform artistic illustrations can use the optional `adopt` escape hatch; (4) statistical modeling and journal typesetting are out of scope.
 
@@ -65,4 +65,4 @@ Version 0.1.13. Structured methodology, export parameters, innovation boundaries
 | `bind` | binding / 结合 | `#0369a1` | `3 2` | 1.15 | diamond |
 | `rel` | spatial / 空间关系 | `#64748b` | `2.2 2.2` | 0.95 | endpoint dots |
 
-**3-Mode Selection**: `generate` (default for apparatus, flows, routes, bio mechanisms, and raster redraws); `edit-svg` (supplied SVG patched via `svgop`); `chart` (numeric CSV/TSV/XLSX + explicit chart request). Prefer 3–6 flat groups on `double`, side-place unnumbered inputs, and keep labels `<= 6` words so text stays `>= 6.0 pt`.
+**3-Mode Selection**: `generate` (default for apparatus, flows, routes, bio mechanisms, and raster redraws); `edit-svg` (supplied SVG patched via `svgop`); `chart` (numeric CSV/TSV/XLSX + explicit chart request). Prefer 3–6 flat groups on `double`, side-place unnumbered inputs, and keep concise grounded labels without dropping equipment nouns or model codes so text stays `>= 6.0 pt`.

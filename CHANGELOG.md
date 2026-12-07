@@ -1,23 +1,12 @@
 # Changelog
 
-## 0.1.13
+## 0.1.14
 
-- **Compact cutaway hero tier & `>= 6.05 pt` explicit `step_rail` guard (`tf_draw.py`)**: fixed `_step_rail_spec(include_rail=False)` to honor rail dropping on dense explicit-rail figures whenever `smallest_text_pt < 6.05 pt` (raising legibility above `6.0 pt`), and added an intermediate `(1.35, 0.90)` `k3_rescue` candidate in `best_layout()` so dense 20+ node apparatus diagrams preserve compact cutaway icons with dramatically fewer crossings and zero label-edge touches instead of falling back to flat cards.
-- **K1/K2-invariant Unicode SI unit & temperature typography (`tf_draw.py`, `tf_chart.py`, `tf_core.py`)**: normalized unambiguous numeric-preceded ASCII SI micro units (`um`/`uL`/`ug`/`uM`/`umol`/`uA`/`uV`/`uW` -> `µ`-prefixed) and Celsius temperatures (`T = 180 C`, `350-550 C`, `cold trap (4 C)`, `Temperature (C)` -> `°C`) while preserving battery C-rates (`0.5 C`, `1 C`) and panel labels (`Figure 1 C`), backed by exact `tf_core.squeeze()` equivalence so `K1`/`K2` stay 100% invariant.
-- **Chart engine version sync & Check `#21` (`tf_chart.py`, `tf_check.py`)**: bound `tf_chart.VERSION` / `CHART_VERSION` directly to `tf_core.VERSION` (preventing chart `data-tracefig` version drift) and added `selftest` Check `#21` covering version parity, ASCII unit normalization safety & `squeeze()` invariance, and dense explicit-`step_rail` compact cutaway legibility.
-
-## 0.1.12
-
-- **Hero cutaway apparatus, step-rail & `zoom_of` inset (`tf_draw.py`)**: automatically renders focal `apparatus` vessel/reactor nodes as shaded MuPDF-safe cutaway assemblies (`data-hero="1"`, zero `<polygon>`, zero elliptical `A` arcs, zero SVG gradients), adds equipment subtype artwork (`bubbler`, `condenser`, `chromatograph`, etc. via `data-subtype`), optional `fig.step_rail` zone progression badges, and `group` `kind:"inset"` + `zoom_of` zoomed callout frames.
-- **Compound unit grounding (`tf_core.py`)**: upgraded `unit_known()` with a compound unit + descriptor fallback (eliminating false-positive `unit_unverified` warnings on grounded strings like `% air saturation (DO probe)`, `× g, 20 min`, `mM sodium phytate, pH 4.5`, `µg linearized plasmid`, `vol% in N2`, and `mL/min CO2`) while preserving strict rejection of ungrounded units (`furlongs`, `bar` vs `kPa`, `mM unicornium`).
-- **Batch Playwright multi-figure export & turn compression (`tf_out.py`, `tracefig.py`, `SKILL.md`)**: added single-Chromium `pw_batch` worker mode and `export_figures_batch()` in `tf_out.py` wired into `deliver()` for `>= 2` uncached figures (with per-job `export_figure()` fallback and 2.0 s shutdown watchdog), raised spec batch guidance to `<= 40 records/file`, and emitted concise `OPS:` / `SYMS:` hints directly from `cmd_start()`.
-- **Regression check `#20` (`tf_check.py`, `ops/check_m3.py`)**: verifies hero cutaway apparatus rendering, subtypes, step-rail badges, `zoom_of` inset geometry, compound `unit_known()` guardrails, and `export_figures_batch()`.
-
-## 0.1.11
-
-- **Zero-noise bilingual grounding (`tf_core.py`)**: eliminated false `needs_confirmation` exceptions on mixed-language (English primary paper + Chinese prompt/label) figures by recognizing Latin entity cores inside CJK-glossed labels (`B03`, e.g. `GLUT1` with CJK gloss) and routing English-cited CJK translations plus non-conflicting `B20` proximity checks to `self_audit.citation_hints` (`hint=True`), while keeping ungrounded same-language `B03` warnings and hard `B19` parameter-swap `CONFLICT`s intact.
-- **Publication typography & chemistry upgrade (`tf_draw.py`, `tf_chart.py`, zero routing change)**: expanded `CHEM_EXACT` with photocatalysts/oxides/absorbance markers (`Bi2WO6`, `Cu2O`, `WO3`, `Bi2O3`, `A700`, `A600`, `KHCO3`, etc.), added `e`-notation scientific formatting (`2.5e5` -> `2.5x10^5` superscript with `squeeze()` `K1`/`K2` invariance), and added inline `<tspan font-style="italic">` for binomial species (*K. phaffii*, *P. pastoris*, *E. coli*, etc.) and Latin method phrases (*in situ*, *in vitro*, *in vivo*, *operando*) across diagram titles, nodes, and notes.
-- **Regression check `#19` (`tf_check.py`)**: verifies bilingual `B03`/`B20` zero-noise separation, `B19` `CONFLICT` preservation, `rich_text()` `Bi2WO6`/`2.5e5`/italics output, and `squeeze()` invariance.
+- **Clean surgical upgrade over verified 0.1.10 baseline (0.0 px layout/routing or speed drift)**:
+  - Context-free monotonic `squeeze()` (1-char homomorphism preserving substring containment across adjacent `<text>` elements for `K1`/`K2` and eliminating 14/18 false `B04 unit_unverified` warns), plus compound `unit_known()` and bilingual `B03`/`B20` zero-noise grounding (preserving `B19` conflicts).
+  - Expanded scientific typography (`Bi2WO6`, `g-C3N4`, `MoS2`, `2.5e5` superscripts, binomial species & Latin italics, explicit-cue ASCII micro/Celsius normalization without non-temperature false positives).
+  - Single-Chromium `pw_batch` multi-figure export, `tf_chart.py` version sync, `I2` embedded `Type3` font fix, `ack`-filtered `needs_confirmation`, clean no-workorder `I9` summary, dynamic `figure_review.md` `I1-I12` header + `Agent Decisions & Resolved Acks`, and aligned static docs (`I11 9/9`, `selftest --ab 19/19 vs 0/19`, `SYN-001` sample output excerpt labeled `public-synthetic-example-only`).
+  - Regression Check `#22` covering `squeeze()` homomorphism, live `u-GC` `K1`/`K2`, 18-unit SI `0/18` `B04`, `SV-1` guard, `pw_batch`, and `ack`/no-workorder `I9`.
 
 ## 0.1.10
 

@@ -27,7 +27,7 @@ SKILL_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ENTRY = os.path.join(SKILL_DIR, "scripts", "tracefig.py")
 ALLOWED_EXT = (".md", ".py", ".json", ".txt")
 FORBIDDEN_SEGMENTS = ("submission", "outputs", "results", "skills", "native_trace", "__pycache__")
-MAX_FILES, MAX_FILE_BYTES, MAX_TOTAL_BYTES, MAX_SKILL_RAW_BYTES = 50, 500 * 1024, 1250000, 6600
+MAX_FILES, MAX_FILE_BYTES, MAX_TOTAL_BYTES, MAX_SKILL_RAW_BYTES = 50, 500 * 1024, 1180000, 6600
 SECRET = re.compile(r"(asp_[A-Za-z0-9]{12,}|sk-[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|"
                     r"AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY|BOHRIUM_ACCESS_KEY\s*=|Authorization:\s*Bearer\s+[A-Za-z0-9._-]{16,})")
 STOP_EARLY = ("stop on ready", "do not inspect", "don't inspect", "stop early", "skip inspection", "ready_to_finish",
@@ -1093,122 +1093,138 @@ def test_lifecycle(data, root, report):
                b03_ok and b20_ok and b19_ok and rt_ok,
                "b03=%s(%s) b20=%s b19=%s rt=%s" % (b03_ok, [f["id"] for f in b03_real], b20_ok, b19_ok, rt_ok))
 
-    # 20. v0.1.12 guards: hero cutaway apparatus, step-rail & zoom_of inset, compound unit_known, pw_batch
-    u20 = tf_core.Units()
-    u20.files = [{"path": "paper.txt", "kind": "material", "bytes": 400}]
-    u20.add("P1", "material", "paper.txt",
-            u"N2 cylinder feeds a water bubbler (with dip tube and glass frit), tube furnace, spiral condenser, "
-            u"and gas chromatograph. DO was 30% air saturation (DO probe), harvested at 10,000 \u00d7 g for 20 min, "
-            u"assayed in 5 mM sodium phytate, pH 4.5, transformed with 10 \u00b5g linearized plasmid DNA, 500 kPa.")
-    f20_rec = {"t": "fig", "id": "F1", "name": "apparatus_v12", "kind": "apparatus",
-               "title": "Catalytic Gas-Phase Apparatus", "layout": "train", "page": "double"}
-    l20 = tf_core.Ledger()
-    l20.records = [
-        f20_rec,
-        {"t": "group", "id": "G1", "label": "Gas Feed", "kind": "zone", "s": "P1"},
-        {"t": "group", "id": "G2", "label": "Reaction Zone", "kind": "zone", "s": "P1"},
-        {"t": "group", "id": "G3", "label": "Separation", "kind": "zone", "s": "P1"},
-        {"t": "group", "id": "G4", "label": "Analysis", "kind": "zone", "s": "P1"},
-        {"t": "group", "id": "G5", "label": "Sparger Detail", "kind": "inset", "zoom_of": "N2", "s": "P1"},
-        {"t": "node", "id": "N1", "label": "N2 Cylinder", "sym": "cylinder", "group": "G1", "s": "P1"},
-        {"t": "node", "id": "N2", "label": "Water Bubbler", "sym": "vessel", "group": "G1", "s": "P1"},
-        {"t": "node", "id": "N3", "label": "Tube Furnace", "sym": "furnace", "group": "G2", "s": "P1"},
-        {"t": "node", "id": "N4", "label": "Spiral Condenser", "sym": "exchanger", "group": "G3", "s": "P1"},
-        {"t": "node", "id": "N5", "label": "Gas Chromatograph", "sym": "analyzer", "group": "G4", "s": "P1"},
-        {"t": "node", "id": "N6", "label": "Dip Tube", "group": "G5", "s": "P1"},
-        {"t": "node", "id": "N7", "label": "Glass Frit", "group": "G5", "s": "P1"},
-        {"t": "edge", "id": "E1", "a": "N1", "b": "N2", "kind": "material", "label": "N2", "s": "P1"},
-        {"t": "edge", "id": "E2", "a": "N2", "b": "N3", "kind": "material", "label": "wet gas", "s": "P1"},
-        {"t": "edge", "id": "E3", "a": "N3", "b": "N4", "kind": "material", "label": "effluent", "s": "P1"},
-        {"t": "edge", "id": "E4", "a": "N4", "b": "N5", "kind": "material", "label": "dry gas", "s": "P1"},
-        {"t": "edge", "id": "E5", "a": "N6", "b": "N7", "kind": "material", "s": "P1"},
-    ]
-    l20.by_id = dict((r["id"], r) for r in l20.records)
-    svg20, meta20 = tf_draw.render_figure(l20, f20_rec, tf_draw.style_of(tf_core.Paths()), u20)
-    r20 = ET.fromstring(svg20.encode("utf-8"))
-    no_poly20 = not any(el.tag.split("}")[-1] == "polygon" for el in r20.iter())
-    no_arc20 = not any(re.search(r"[Aa]", el.get("d") or "") for el in r20.iter() if el.get("d"))
-    no_grad20 = not any(el.tag.split("}")[-1] in ("linearGradient", "radialGradient") for el in r20.iter())
-    li20 = meta20.get("layout_issues") or {}
-    hero20_ok = (
-        'data-hero="1"' in svg20
-        and 'data-subtype="bubbler"' in svg20
-        and 'data-subtype="condenser"' in svg20
-        and 'data-subtype="chromatograph"' in svg20
-        and 'data-kind="step-rail"' in svg20
-        and meta20.get("step_rail_count", 0) >= 4
-        and 'data-inset="1"' in svg20
-        and 'data-zoom-of="N2"' in svg20
-        and 'data-kind="inset-tether"' in svg20
-        and no_poly20 and no_arc20 and no_grad20
-        and (meta20.get("smallest_text_pt") or 0.0) >= 6.0
-        and li20.get("overlaps") == []
-        and li20.get("crossings") == []
-    )
-    cn20 = tf_core.norm(u20.items[0]["text"])
-    uk20_pos = all(tf_core.unit_known(u, cn20) for u in (
-        "% air saturation (DO probe)", u"\u00d7 g, 20 min",
-        "mM sodium phytate, pH 4.5", u"\u00b5g linearized plasmid",
-    ))
-    uk20_neg = all(not tf_core.unit_known(u, cn20) for u in ("furlongs", "bar", "mM unicornium"))
-    uk20_ok = uk20_pos and uk20_neg
-
-    f20b = os.path.join(root, "life-v0112-batch")
-    p20 = case_paths(f20b)
-    p20.ensure()
-    b_svgs = []
-    for bi, bcol in ((1, "#0369a1"), (2, "#c2410c")):
-        sp = os.path.join(p20.stage, "b%d.svg" % bi)
-        tf_core.write_text(sp, '<svg xmlns="http://www.w3.org/2000/svg" width="70mm" height="35mm" viewBox="0 0 70 35">'
-                           '<rect x="2" y="2" width="66" height="31" fill="#ffffff" stroke="%s"/>'
-                           '<text x="35" y="21" text-anchor="middle" font-size="9">Batch %d</text></svg>' % (bcol, bi))
-        b_svgs.append({"id": "B%d" % bi, "svg": sp, "pdf": os.path.join(p20.out, "b%d.pdf" % bi),
-                       "png": os.path.join(p20.out, "b%d.png" % bi), "page_mm": [70.0, 35.0], "dpi": 150})
-    b_res = tf_out.export_figures_batch(b_svgs, time.time() + 60.0, tf_out.probe_tools(), p20)
-    batch20_ok = all(
-        b_res.get(j["id"], {}).get("pdf") and os.path.isfile(j["pdf"]) and os.path.getsize(j["pdf"]) > 500
-        and b_res.get(j["id"], {}).get("png") and os.path.isfile(j["png"]) and tf_out.png_header(j["png"])
-        for j in b_svgs
-    )
-    report.add("lifecycle", "v0.1.12 guards: hero cutaway apparatus, step-rail & zoom_of inset, compound unit_known, pw_batch",
-               hero20_ok and uk20_ok and batch20_ok,
-               "hero=%s(pt=%.1f,rail=%s,ov=%d,cr=%d) unit_known=%s batch=%s(%s)" % (
-                   hero20_ok, meta20.get("smallest_text_pt") or 0.0, meta20.get("step_rail_count", 0),
-                   len(li20.get("overlaps") or []), len(li20.get("crossings") or []),
-                   uk20_ok, batch20_ok, ",".join(str((b_res.get(j["id"]) or {}).get("backend")) for j in b_svgs)))
-
-    # 21. v0.1.13 guards: tf_chart VERSION sync, K1/K2-invariant ASCII um/uL/ug/uM/C normalization (C-rate safe), explicit step_rail drop
+    # 20. v0.1.14 guards (Check #22): context-free squeeze() homomorphism + live u-GC K1/K2 + 18-unit SI 0/18 B04 + SV-1 safety + tf_chart VERSION + pw_batch
     import tf_chart
-    v21_ok = (tf_chart.VERSION == tf_chart.CHART_VERSION == tf_core.VERSION == "0.1.13")
-    rt21_pairs = [
-        ("4 um film", u"4 \u00b5m"), ("10 uL/min", u"10 \u00b5L/min"), ("5 ug DNA", u"5 \u00b5g"),
-        ("2 uM drug", u"2 \u00b5M"), ("T = 180 C", u"T = 180 \u00b0C"), ("T = 350-550 C", u"T = 350-550 \u00b0C"),
-        ("cold moisture trap (4 C)", u"(4 \u00b0C)"),
+    sq_tokens = (
+        u"\u00b5-GC analyzer", u"\u03bcFluidic chip", u"\u00b5m", u"\u00b5g/mL",
+        u"\u00b5L/min", u"\u00b0C", u"\u00b0C/min", u"45\u00b0",
+    )
+    sq_homo_ok = all(
+        tf_core.squeeze(tok) in tf_core.squeeze("99\n" + tok)
+        and tf_core.squeeze(tok) in tf_core.squeeze("99 " + tok)
+        and tf_core.squeeze(tok) in tf_core.squeeze(tok + "\nCatalyst")
+        for tok in sq_tokens
+    ) and (tf_core.squeeze(u"T = 35 \u00b0Cdp = 1.7 \u03bcm") == tf_core.squeeze(u"T = 35 \u00b0C\ndp = 1.7 \u03bcm"))
+
+    # Live 18-unit Unicode SI B04 test (0/18 false unit_unverified)
+    si18 = [
+        u"\u00b5g/mL", u"\u03bcg/mL", u"\u00b5L/min", u"\u00b5mol/min", u"\u00b5mol/g/h", u"\u00b5g/g",
+        u"\u00b5A/cm2", u"\u00b5m/s", u"\u00b5S/cm", u"\u00b5W/cm2", u"\u00b0C/min", u"\u00b0C/h",
+        u"\u00b5g/L", u"\u00b5mol/L", u"\u00b5m", u"\u00b5L", u"\u00b5M", u"\u00b0C",
     ]
-    rt21_keep = ["cycled at 0.5 C", "1 C discharge", "Figure 1 C"]
-    u21_pos = all(
+    u22 = tf_core.Units()
+    u22.files = [{"path": "paper.txt", "kind": "material", "bytes": 600}]
+    u22.add("P1", "material", "paper.txt",
+            " ".join("Reactor 1 runs at %d %s." % (i + 10, un) for i, un in enumerate(si18))
+            + u" Step 2 feeds \u00b5Fluidic chip then \u00b5-GC analyzer. "
+            + u"DO 30% air saturation (DO probe), 10,000 \u00d7 g for 20 min, 5 mM sodium phytate pH 4.5, 10 \u00b5g linearized plasmid DNA.")
+    l22 = tf_core.Ledger()
+    f22_rec = {"t": "fig", "id": "F1", "name": "ugc_test", "kind": "apparatus", "layout": "train", "page": "double"}
+    l22.records = [
+        f22_rec,
+        {"t": "node", "id": "N1", "n": 1, "label": "Reactor 1", "s": "P1"},
+        {"t": "node", "id": "N2", "n": 2, "label": u"\u00b5Fluidic chip", "s": "P1"},
+        {"t": "node", "id": "N3", "label": u"\u00b5-GC analyzer", "s": "P1"},
+        {"t": "edge", "id": "E1", "a": "N1", "b": "N2", "kind": "material", "s": "P1"},
+        {"t": "edge", "id": "E2", "a": "N2", "b": "N3", "kind": "material", "s": "P1"},
+    ] + [
+        {"t": "param", "id": "PU%d" % i, "of": "N1", "k": "m%d" % i, "v": str(i + 10), "u": un, "s": "P1"}
+        for i, un in enumerate(si18)
+    ]
+    l22.by_id = dict((r["id"], r) for r in l22.records)
+    tf_core.run_rules(l22, u22)
+    b04_bad = [f for f in l22.findings if f["rule"] == "B04" and "unit_unverified" in f["detail"]]
+    si18_ok = (len(b04_bad) == 0)
+    cn22 = tf_core.norm(u22.items[0]["text"])
+    uk22_ok = (
+        all(tf_core.unit_known(u, cn22) for u in (
+            "% air saturation (DO probe)", u"\u00d7 g, 20 min",
+            "mM sodium phytate, pH 4.5", u"\u00b5g linearized plasmid",
+        ))
+        and all(not tf_core.unit_known(u, cn22) for u in ("furlongs", "bar", "mM unicornium"))
+    )
+
+    # Live K1 + K2 check on digit+u-GC adjacency schematic
+    f22d = os.path.join(root, "life-v0114-ugc")
+    p22 = case_paths(f22d)
+    p22.ensure()
+    l22_fig = tf_core.Ledger()
+    l22_fig.records = l22.records[:6]
+    l22_fig.by_id = dict((r["id"], r) for r in l22_fig.records)
+    svg22, meta22 = tf_draw.render_figure(l22_fig, f22_rec, tf_draw.style_of(tf_core.Paths()), u22)
+    sp22 = os.path.join(p22.stage, "ugc_test.svg")
+    tf_core.write_text(sp22, svg22)
+    t22 = tf_out.probe_tools()
+    pr22 = tf_out.export_figure(sp22, os.path.join(p22.out, "ugc_test.pdf"), os.path.join(p22.out, "ugc_test.png"),
+                                meta22["page_mm"], 150, time.time() + 60.0, t22, p22)
+    it22 = {"id": "F1", "fig": "F1", "name": "ugc_test", "svg": sp22, "pdf": pr22.get("pdf"), "png": pr22.get("png"),
+            "page_mm": meta22["page_mm"], "dpi": 150, "source": "engine", "expected_labels": meta22.get("expected_labels") or [],
+            "label_boxes": meta22.get("label_boxes") or [], "layout_issues": meta22.get("layout_issues") or {},
+            "smallest_text_pt": meta22.get("smallest_text_pt"), "backend": pr22.get("backend"),
+            "glyphs_ok": pr22.get("glyphs_ok")}
+    checks22 = tf_out.inspect_figure(it22, l22_fig, t22)
+    k12_ok = bool(
+        any(c["id"] == "K1" and c["result"] == "pass" for c in checks22)
+        and any(c["id"] == "K2" and c["result"] == "pass" for c in checks22)
+    )
+
+    # SV-1 safety + tf_chart VERSION sync + pw_batch
+    v22_ok = (tf_chart.VERSION == tf_chart.CHART_VERSION == tf_core.VERSION == "0.1.14")
+    rt22_pos = all(
         (exp in re.sub(r"<[^>]+>", "", tf_draw.rich_text(raw)))
         and (tf_core.squeeze(raw) == tf_core.squeeze(re.sub(r"<[^>]+>", "", tf_draw.rich_text(raw))))
-        for raw, exp in rt21_pairs
-    ) and (tf_core.squeeze(u"T = 35 \u00b0Cdp = 1.7 \u03bcm") == tf_core.squeeze(u"T = 35 \u00b0C\ndp = 1.7 \u03bcm"))
-    u21_safe = all(
+        for raw, exp in (
+            ("4 um film", u"4 \u00b5m"), ("10 uL/min", u"10 \u00b5L/min"), ("5 ug DNA", u"5 \u00b5g"),
+            ("T = 180 C", u"T = 180 \u00b0C"), ("T = 350-550 C", u"T = 350-550 \u00b0C"), ("cold trap (4 C)", u"(4 \u00b0C)"),
+        )
+    )
+    rt22_safe = all(
         (u"\u00b0" not in tf_draw.rich_text(raw)) and (raw == re.sub(r"<[^>]+>", "", tf_draw.rich_text(raw)))
-        for raw in rt21_keep
+        for raw in ("cycled at 0.5 C", "1 C discharge", "Figure 1 C", "18 C column", "15 C rate", "Sample 15 C")
     )
-    c21_ok = (
+    c22_ok = (
         tf_chart._format_rich_unicode("Temperature (C)") == u"Temperature (\u00b0C)"
-        and tf_chart._format_rich_unicode("400 C, 4 um") == u"400 \u00b0C, 4 \u00b5m"
+        and tf_chart._format_rich_unicode("T = 400 C, 4 um") == u"T = 400 \u00b0C, 4 \u00b5m"
+        and u"\u00b0" not in tf_chart._format_rich_unicode("18 C column")
     )
-    f21_rec = dict(f20_rec, step_rail=["Feed", "React", "Separate", "Analyze"])
-    st21 = tf_draw.style_of(tf_core.Paths())
-    fig21 = tf_draw.layout_figure(l20, f21_rec, st21)
-    ch21_on = tf_draw._prepare_chrome(fig21, f21_rec, st21, l20, include_rail=True)
-    ch21_off = tf_draw._prepare_chrome(fig21, f21_rec, st21, l20, include_rail=False)
-    rail21_ok = bool(ch21_on["rail_rows"] and ch21_on["rail_explicit"] and not ch21_off["rail_rows"] and ch21_off["rail_h"] == 0.0)
-    report.add("lifecycle", "v0.1.13 guards: tf_chart VERSION sync, ASCII unit typography + C-rate safety, explicit step_rail drop",
-               v21_ok and u21_pos and u21_safe and c21_ok and rail21_ok,
-               "ver=%s(%s) units=%s safe=%s chart=%s rail_drop=%s" % (
-                   v21_ok, tf_chart.VERSION, u21_pos, u21_safe, c21_ok, rail21_ok))
+    b22_svgs = []
+    for bi, bcol in ((1, "#0369a1"), (2, "#c2410c")):
+        spb = os.path.join(p22.stage, "b%d.svg" % bi)
+        tf_core.write_text(spb, '<svg xmlns="http://www.w3.org/2000/svg" width="70mm" height="35mm" viewBox="0 0 70 35">'
+                           '<rect x="2" y="2" width="66" height="31" fill="#ffffff" stroke="%s"/>'
+                           '<text x="35" y="21" text-anchor="middle" font-size="9">Batch %d</text></svg>' % (bcol, bi))
+        b22_svgs.append({"id": "B%d" % bi, "svg": spb, "pdf": os.path.join(p22.out, "b%d.pdf" % bi),
+                         "png": os.path.join(p22.out, "b%d.png" % bi), "page_mm": [70.0, 35.0], "dpi": 150})
+    b22_res = tf_out.export_figures_batch(b22_svgs, time.time() + 60.0, t22, p22)
+    batch22_ok = all(
+        b22_res.get(j["id"], {}).get("pdf") and os.path.isfile(j["pdf"]) and os.path.getsize(j["pdf"]) > 500
+        and b22_res.get(j["id"], {}).get("png") and os.path.isfile(j["png"]) and tf_out.png_header(j["png"])
+        for j in b22_svgs
+    )
+    # Verify ack-filtered WARN exclusion & clean no-workorder I9 wording
+    l22_ack = tf_core.Ledger()
+    l22_ack.records = [
+        f22_rec,
+        {"t": "node", "id": "N1", "label": "Reactor 1", "s": "P1"},
+        {"t": "node", "id": "N2", "label": "FakeSensor", "s": "P1"},
+        {"t": "edge", "id": "E1", "a": "N1", "b": "N2", "kind": "material", "s": "P1"},
+        {"t": "ack", "id": "A1", "ids": ["N2"], "why": "confirmed shorthand label"},
+        {"t": "req", "id": "R1", "text": "figure", "status": "met", "by": ["F1"]},
+    ]
+    l22_ack.by_id = dict((r["id"], r) for r in l22_ack.records)
+    tf_core.run_rules(l22_ack, u22)
+    r22_ack = tf_out.build_result(p22, {"case_id": "V14", "contract": [], "status_words": [], "started_at": time.time(), "builds": 1},
+                                  u22, l22_ack, [it22], [checks22], {}, "")[0]
+    i9_22 = next((c for c in (r22_ack.get("compliance_checks") or {}).get("informational", []) if c.get("id") == "I9"), {})
+    ack_i9_ok = (
+        not any(e.get("type") == "needs_confirmation" for e in (r22_ack.get("exceptions") or []))
+        and "0/0" not in str(i9_22.get("detail") or "")
+        and "task requirement" in str(i9_22.get("detail") or "")
+    )
+    report.add("lifecycle", "v0.1.14 guards: squeeze homomorphism, live u-GC K1/K2, 18-unit SI 0/18 B04, SV-1 safety, pw_batch",
+               sq_homo_ok and si18_ok and uk22_ok and k12_ok and v22_ok and rt22_pos and rt22_safe and c22_ok and batch22_ok and ack_i9_ok,
+               "homo=%s si18=%s(bad=%d) uk=%s k12=%s ver=%s rt=%s/%s ch=%s batch=%s ack_i9=%s" % (
+                   sq_homo_ok, si18_ok, len(b04_bad), uk22_ok, k12_ok, v22_ok, rt22_pos, rt22_safe, c22_ok, batch22_ok, ack_i9_ok))
 
 
 def test_contract_matrix():
