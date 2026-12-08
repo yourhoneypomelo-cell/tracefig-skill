@@ -5,26 +5,26 @@ description: "Use for every scientific figure task (科研绘图、图稿生成�
 
 # TraceFig: source-bound figure compiler
 
-Version 0.1.18.
+Version 0.1.19.
 Compiles `/input` into checked editable scientific figures (apparatus, process/material flows, technical routes, bio pathways, quantitative charts, SVG edits) plus `/app/output/result.json` and `figure_review.md`.
 Offline only; no subagents, web tools, or task-list tools. Run `python3 /skills/weekly-skill/scripts/tracefig.py <command>` (follow `NEXT:`).
 
 ## Workflow
 
-1. **Start first & read once**: Run `start` FIRST (do NOT read `/input/task.md` or list `/input`—`start` + `source_digest.txt` hold full task, workorder, files, SVG index, and `QUICKREF`). Read `/app/work/tracefig/source_digest.txt` in ONE `read_file` call (parallel with `read_image` on reference art). Call `show` only if truncated or `--pdf-page FILE N`.
-2. **Write spec JSON** (`<= 25 records/file`, brief `<= 8`-line thought—never pre-plan all files in one turn; emit **1–2 NEW files in parallel** on single-figure tasks, or **ONE file/turn** on multi-figure/bio tasks: `/app/work/tracefig/spec/01-main.json`, `02-...`; never overwrite—later `id` updates earlier):
-   - **`generate` (default)**: apparatus, process/material flows, technical routes, bio pathways (`activate`/`inhibit`/`catalyze`/`bind` & 32 icons).
-   - **`edit-svg`**: supplied SVG -> use SVG index in `source_digest.txt` (`show --svg` only if >48 elements), write atomic `svgop` (`set_text`, `set_attr`, `set_style`, `reverse_arrow`, `rewire`, `delete`, `insert`; unique `"op_id"`, `idx:N`/`occurrence`/`near_id`) preserving untouched bytes; never redraw.
-   - **`chart`**: ONLY when numeric `.csv`/`.tsv`/`.xlsx` exists in `/input` AND a chart/plot is requested -> `fig` `kind:"chart"`, `chart_type`, `data`, `x`, `y`, optional `err` (verbatim values; keep `N/R` gaps).
-3. **Build & audit**: Run `build` (exports PDF + 300 DPI PNG, audits `K1`–`K6`, `>= 6 pt`, `LAYOUT`, writes multi-line `<= 48 KB` `result.json` + `figure_review.md`). Trust build output & `read_image`; never run shell/`Get-Content`/`Select-String`/`grep` on SVG or `result.json`, never edit `result.json`, never pipe `build` through `head`.
+1. **Start & read once**: Run `start` (prints mode and `QUICKREF`), then read `/app/work/tracefig/source_digest.txt` in ONE `read_file` call (`<= 48 KB`: contract, task, `[wo:...]`, units, and `SVG INDEX`). Call `show` only if truncated or for `--svg FILE [ID]` / `--pdf-page FILE N`; use `read_image` on reference figures. Do not open `/input` text files directly.
+2. **Write spec JSON** (`<= 25 records/file`, one NEW file per turn: `/app/work/tracefig/spec/01-main.json`, `02-...`; never overwrite—a later record with the same `id` updates the earlier one):
+   - **`generate` (default)**: apparatus setups, process/material flows, technical routes, and bio mechanisms/pathways (`activate`/`inhibit`/`catalyze`/`bind` edges & 32 icons).
+   - **`edit-svg`**: supplied SVG -> use `SVG INDEX` (`show --svg FILE` if >48 elements), atomic `svgop` (`set_text`, `set_attr`, `set_style`, `reverse_arrow`, `rewire`, `delete`, `insert`; unique `"op_id"`, `idx:N`/`occurrence`/`near_id`) preserving untouched bytes; never redraw.
+   - **`chart`**: ONLY when numeric `.csv`/`.tsv`/`.xlsx` data exists in `/input` AND a quantitative chart/plot is requested -> `fig` with `kind:"chart"`, `chart_type`, `data`, `x`, `y`, optional `err` (verbatim source values; keep `N/R` as gaps).
+3. **Build & audit**: Run `build`. It exports PDF + 300 DPI PNG, audits `K1`–`K6`, checks `FIGURE` legibility (`>= 6 pt`) and `LAYOUT` geometry (overlaps, crossings, label collisions), and writes multi-line `<= 48 KB` `/app/output/result.json` (inline provenance + `runtime.resources_yaml`) + `figure_review.md`. Trust them; no pixel or SVG inspection scripts are needed. Never open/edit `result.json` or pipe `build` through `head`.
 4. **Review, always:**
-   - View every `/app/output/*.png` (and `*-before-after.png`) with `read_image` (batch in one turn).
+   - View every `/app/output/*.png` (and `*-before-after.png` on edits) with `read_image`.
    - Check `CONFLICT`, `RELATION REVIEW`, `VALUE REVIEW`, `NOT IN LEDGER`, `FIGURE`/`LAYOUT`, and `figure_review.md`.
-   - Batch all real fixes into ONE new spec file (`why_change`) and `build` once more (`undo` if degraded or `< 6 pt`). After `complete_builds >= 2` with clean checks, view the updated PNG once and answer (no speculative 3rd+ rebuilds).
+   - Fix real gaps or visual issues in a new spec file (`why_change` for revisions) and `build` again; run `undo` if an edit degrades a complete build or shrinks text `< 6 pt`.
 
 ## Budget (64 requests)
 
-Target **10–14 requests**: `start` -> read digest -> 1–2 spec writes -> `build` -> view PNG(s) -> at most one fix `build` + view -> answer. Follow `BUDGET:` / `NEXT: answer now`; after 540 s answer at once. Leave benign `WARN` in `exceptions`. `QUICKREF` replaces routine `help` (call `help` only if missing); never list/read `/skills/weekly-skill/scripts/`, `references/`, or `resources/`.
+Read `source_digest.txt` in 1 call, write 1–3 spec files (`<= 25 records/file`), `build`, view PNG(s), refine once if needed, then answer with status, files, and open exceptions. Follow `BUDGET:` / `NEXT: answer now`; after 540 s answer at once. Leave benign `WARN` flags in `exceptions`. `start` prints `QUICKREF` (call `help` at most twice: `ops`, `layout`, `symbols`, `flags`); never read `/skills/weekly-skill/scripts/`, `references/`, or `resources/`.
 
 ## Records (one JSON object per line)
 
@@ -49,6 +49,6 @@ Target **10–14 requests**: `start` -> read digest -> 1–2 spec writes -> `bui
 
 - Draw only source-stated facts using source terms; numbers must appear in sources (and verbatim in source tables for `chart`).
 - `alias` is matching-only and NEVER drawn—put visible parts, instruments, standards, and materials in `label` or `param`. Never put raw unit IDs in visible text or repeat `param` values in `tag`.
-- Assign `N01, N02, ...` in mention order; link numbered steps with `sequence` edges (`B31`); connect every part via `edge` or `rel` so no box floats (`B30`); keep `count` integer-only (`B29`). Use `signal` for electrical/potentiostat/sensor/control leads (`energy` for heat/light/power); omit `u` on dimensionless params (`pH`, `OD600`).
-- Keep one language per figure (put translated source term in `alias`). For multi-figure cases, write figure 1's spec files completely (`<= 25 records/file`) before writing figure 2's, setting `"fig"` on each figure's groups/nodes. Prefer 3–6 flat groups on `double`; text `< 6 pt` fails `K3` (use `slide` or split figures).
+- Assign `N01, N02, ...` in mention order; link numbered steps with `sequence` edges (`B31`); connect every part via `edge` or `rel` so no box floats (`B30`); keep `count` integer-only (`B29`). Use `signal` for electrical/sensor/control leads (`energy` for heat/light/power); omit `u` on dimensionless params (`pH`/`OD600`).
+- Keep one language per figure (put translated source term in `alias`). For multi-figure cases, finish figure 1's spec files (`<= 25 records/file`) before figure 2's, setting `"fig"` on each figure's groups/nodes. Prefer 3–6 flat groups on `double`; text `< 6 pt` fails `K3` (use `slide` or split figures).
 - Write one `req` per deliverable/workorder item; log source gaps as `issue`, never fabricate facts. If the script cannot run at all, follow `help fallback`.

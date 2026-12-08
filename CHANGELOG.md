@@ -1,33 +1,68 @@
 # Changelog
 
+## 0.1.19
+
+- **Pure passive tooling speedups over 0.1.17/0.1.18 with full review-pass depth preserved**:
+  - **Passive zero-coercion speedups (`tracefig.py`, `tf_core.py`)**: retains mode-specific inline `QUICKREF` in `start` (zero `SYMS:` spam), embedded `SVG INDEX` (up to 48 elements) in `source_digest.txt`, `DELIVERABLE NAMES` hint, `compartment` group schema, `signal` vs `energy` guidance, dimensionless placeholder unit suppression (`-`/`–`/`—`/`none`/`dimensionless` in `format_param_text()`), and `85 mm` narrow-chart bold title wrap fix (`tf_chart.py`, `tfs=8.4`, `1.24x`).
+  - **Restored calm review rhythm (`SKILL.md`, `tracefig.py`, `tf_check.py`)**: removes all stop-early and brevity-throttling phrases (`Target 10-14`, `at most one fix`, `do not run a 3rd rebuild`, `<= 8-line thought`, parallel-write rush) so `Review, always:` and multi-pass revision depth match `0.1.17`; locks an anti-stop-early guard in Check `#25` and restores full changelog history.
+
 ## 0.1.18
 
-- Lossless turn-compression (`0.0 px` geometry drift): mode-specific inline `QUICKREF` in `start` (zero `SYMS:` spam), up-to-48 supplied-SVG element index embedded in `source_digest.txt`, 1–2 parallel `<= 25 rec/file` writes per turn, clean post-review finish at `complete_builds >= 2` (preserving `Review, always:`), dimensionless placeholder unit strip (`format_param_text()`), and Check `#25`.
+- **Turn-compression experiment (`0.0 px` geometry drift)**: added mode-specific inline `QUICKREF` in `start`, embedded `SVG INDEX` in `source_digest.txt`, dimensionless placeholder unit stripping, narrow-chart title wrap fix (`tf_chart.py`), and experimental low-retry/early-finish prompt/CLI phrasing (reverted in `0.1.19` after reducing revision depth).
 
 ## 0.1.17
 
-- Bilingual CJK compound units (`unit_known`), `B26` feedback `signal`/bio loop exemption, distinct-target `svgop` `op_id` auto-suffix (`load_spec`), chart-wide `temp_ctx` footnote normalization, Greek-atomic pills, pre-wrap `°C` normalization, muted `tag` subtitles, and Check `#24`.
+- **Clean surgical typography, chart-context & zero-noise polish over 0.1.16**:
+  - **Bilingual compound units, feedback loops & distinct-target `svgop` preservation (`tf_core.py`)**: `unit_known()` accepts CJK solute qualifiers after verified physical head units when the cited source sentence is English; `B26` exempts feedback control/regulatory edges (`signal`/`activate`/`inhibit`/`catalyze`/`bind`, matching `B27`) while keeping backward `sequence` edges strict `CONFLICT`; `load_spec()` auto-suffixes distinct-target `svgop` records reusing a workorder `op_id` instead of silently overwriting earlier edits.
+  - **Chart-wide temperature context (`tf_chart.py`)**: passes chart-level `temp_ctx` from title/axes into `_norm_chart_units()` (with `±16`-char local non-temperature guard) so temperature-chart footnotes normalize `400 C -> 400 °C` while C-rate/table labels stay untouched.
+  - **Greek-atomic pills, pre-wrap `°C` & clean card tag subtitles (`tf_draw.py`)**: includes Greek letters (`\u0391-\u03c9`) in `_PILL_ASCII_RE` (`pGAPZαA-appA` never splits mid-word); normalizes ASCII units (`ice`/`DMEM`/`FBS` `°C`) before wrapping; renders node `tag` as muted subtitle lines beneath bold titles (`0.0 px` drift on untagged figures).
+  - **Regression Check `#24` (`tf_check.py`)** covering all four guards.
 
 ## 0.1.16
 
-- Stem-gated single-letter chart units (`tf_chart`), flat WCAG AAA surfaces (`grads=0`), per-job `pw_batch` `context.close()`, `Six elements` colon fix, and Check `#23`.
+- **Clean isolated surgical hardening over 0.1.14/0.1.15**:
+  - **Stem-gated chart humanization (`tf_chart.py`)**: single-letter unit suffixes (`_C/_K/_h/_s/_g/_L/_V/_A/_W`) match only physical-quantity stems (`temp_C`, `time_h`, `mass_g`, etc.); removed `"wt"`/`"abs"` word expansions; series legend humanization applies only to unit-bearing columns so identifier keys (`group_C`, `strain_A`, `wt_A`, `sample_L`, `control_s`, `method_W`) stay verbatim.
+  - **Flat AAA surfaces & bounded `pw_batch` RAM**: reverted engine `<linearGradient>` fills to flat WCAG AAA hex (`0.0 px` drift; `_prepare_fitz_svg()` retains supplied-SVG gradient flattening), restored per-job `context.close()` in `pw_batch`, and fixed `figure_review.md` `Six elements` pill split on `:` (`6/6 covered`).
+  - **Retained 0.1.15 logic wins & Check `#23`**: multi-fig `_effective_fig()`, split sci `_param_numbers()`, CJK paren `B19` (`19/19` mutations), `squeeze()` `±`/`×`, `CO2RR`/alloy subscripts, `format_param_text()`, `质量流量计` -> `controller`.
 
 ## 0.1.15
 
-- Multi-fig `_effective_fig()` alignment, split sci `B04`, CJK paren `B19`, `squeeze` `±`/`×`, `CO2RR`/alloy subscripts, `质量流量计` -> `controller`, `_prepare_fitz_svg()` gradient flattening.
+- **Surgical fixes over 0.1.14 (`0.0 px` geometry drift)**: multi-fig `_effective_fig()` alignment (`expected_labels()`, `inspect_figure()`, `_fig_edge_kinds()`, `B07`, actionable `K1`/`K2` `NEXT:`), split scientific `_param_numbers()`/`_param_unit_tail()`, CJK parenthetical `B19`, `tf_chart.py` fallback `snake_case` humanization + shared Y-axis + tighter headroom, `squeeze()` `±`/`×`, `+/- -> ±`, `× g`, `CO2RR`/alloy subscripts, shared `format_param_text()`, `质量流量计` -> `controller`, `Interface Ports` + `Six elements` summary, `_prepare_fitz_svg()` gradient flattening, and Check `#23`.
 
 ## 0.1.14
 
-- Context-free monotonic `squeeze()` homomorphism (`Check #22`), expanded scientific typography/italics, `pw_batch`, `ack`-filtered `needs_confirmation`, aligned static docs.
+- **Clean surgical upgrade over verified 0.1.10 baseline (0.0 px layout/routing or speed drift)**:
+  - Context-free monotonic `squeeze()` (1-char homomorphism preserving substring containment across adjacent `<text>` elements for `K1`/`K2` and eliminating 14/18 false `B04 unit_unverified` warns), plus compound `unit_known()` and bilingual `B03`/`B20` zero-noise grounding (preserving `B19` conflicts).
+  - Expanded scientific typography (`Bi2WO6`, `g-C3N4`, `MoS2`, `2.5e5` superscripts, binomial species & Latin italics, explicit-cue ASCII micro/Celsius normalization without non-temperature false positives).
+  - Single-Chromium `pw_batch` multi-figure export, `tf_chart.py` version sync, `I2` embedded `Type3` font fix, `ack`-filtered `needs_confirmation`, clean no-workorder `I9` summary, dynamic `figure_review.md` `I1-I12` header + `Agent Decisions & Resolved Acks`, and aligned static docs (`I11 9/9`, `selftest --ab 19/19 vs 0/19`, `SYN-001` sample output excerpt labeled `public-synthetic-example-only`).
+  - Regression Check `#22` covering `squeeze()` homomorphism, live `u-GC` `K1`/`K2`, 18-unit SI `0/18` `B04`, `SV-1` guard, `pw_batch`, and `ack`/no-workorder `I9`.
 
 ## 0.1.10
 
-- Always multi-line `indent=1` `result.json` (`<= 48 KB`), strict mode detection, Tier-2 Methods-first `source_digest.txt` + anchored plural `REFERENCE_SECTION`, Excel `S*` sheet lookup, `I4` pass + `preservation_ratio` on `edit-svg`, Check `#18`.
+- Multi-line `indent=1` `result.json` (`<= 48 KB`, `max_line < 600`), strict zero-misfire mode detection, Tier-2 Methods-first `<= 48 KB` `source_digest.txt` with anchored plural `REFERENCE_SECTION`, Excel `S*` sheet lookup, `I4` pass + `preservation_ratio` on `edit-svg`, and Check `#18`.
 
-## 0.1.7 - 0.1.9
+## 0.1.9
 
-- Multi-tone cutaway `<path>` icons (32 symbols, zero `<polygon>`/`A` arcs), 6 zone + 6 bio compartment AAA palettes, inline `result.json` provenance + `runtime.resources_yaml`, `figure_review.md`, stdlib `.docx`/`.pptx`/`.xml`/`.html`, `tf_edit` `occurrence`/`near_id`.
+- Inline `result.json` provenance + `runtime.resources_yaml`, structured `figure_review.md`, priority-ranked digest + stdlib `.docx`/`.pptx`/`.xml`/`.html` readers, multi-mode `edit-svg + generate/chart`, and `<= 25 records/file` anti-stall guidance.
 
-## 0.1.0 - 0.1.6
+## 0.1.8
 
-- End-to-end TraceFig pipeline (`start`/`show`/`build`/`undo`/`adopt`/`help`/`selftest`/`preflight`), 3 clean modes (`generate`/`edit-svg`/`chart`), `B01`–`B31`, `K1`–`K6`, `I1`–`I12`, `source_digest.txt`, and offline A/B mutation suite.
+- `tf_edit.py` `set_text` (`to`/`new`, multiline `<tspan>`, `occurrence`/`near_id`), confocal/optical `B28` signal grounding, `TRACKED` chart fields + `draft_baseline` change records, and unified `figure_review.md`/`result.json` counts.
+
+## 0.1.7
+
+- Multi-tone cutaway `<path>` icons (32 symbols, zero `<polygon>`/`A` arcs) with inset wells, 6 apparatus zone + 6 bio compartment WCAG AAA palettes (`>= 14.0:1`, organelle double membranes), card top accent stripes, rounded legend band, and `I4` palette contrast check.
+
+## 0.1.6
+
+- One-call `<= 48 KB` `source_digest.txt`, clean 3-mode routing (`generate`/`edit-svg`/`chart` via `tf_chart.py` with `plotted_equals_source` & `N/R` gaps), 32-icon library + SBGN edges (`activate`/`inhibit`/`catalyze`/`bind`), standalone `figure_review.md`, and lean `<= 6.5 KB` `SKILL.md`.
+
+## 0.1.1
+
+- Runtime-loaded 22-symbol (`resources/symbols.json`) and 6-template (`resources/layouts.json`) libraries; MuPDF-safe closed `<path>` icons and diamonds; Ubuntu-safe font stack; WCAG AA/AAA CVD-safe edge palette; 2-row narrow-page legend wrap; `baL-`/`baR-` scoped before/after sheets.
+- Grounding & topology hardening: short equipment codes (`C-1`, `N2`), spaced formula normalization (`CO 2`), scientific notation (`10^-n`, `5 × 10^4`), passive/negation `B09`, per-`(fig, panel)` `B11`, `B22` `CONFLICT`, non-ackable backward `B26`, multi-figure `fig` auto-inheritance, `wo:` prefix match, and expanded `output_contract` aliases.
+- Source-preserving `svgop` inline CSS `style` patching, `B04` numeric guard, raw entity & multi-`<tspan>` safety, `show --pdf-page`/`--svg`, standalone `tf_out.py export`, live `I11` 6-defect check, `human_confirmation`, and `selftest --ab`.
+
+## 0.1.0
+
+- Initial end-to-end pipeline (`start`, `show`, `build`, `undo`, `adopt`, `help`, `selftest`, `preflight`), compound layered layout, obstacle-avoiding orthogonal routing, rules `B01`–`B31`, gates `K1`–`K6`, informational checks `I1`–`I12`, stdlib `.xlsx` reader, and `result.json` contract mapper.

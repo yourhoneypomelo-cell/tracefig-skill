@@ -783,20 +783,14 @@ def cmd_start(paths, argv):
                     'group.kind=stage|zone|compartment|container|lane|panel; extra: rel(type:inside|above|adjacent|behind,a,b), note(text,s), decision(what,because), field(name,value), drop(id). '
                     'Use kind:"signal" for electrical/potentiostat/sensor/control leads (energy for heat/light/power); omit u for dimensionless params (pH/OD600).')
     lines.extend(qref)
-    dense_multi = (fig_deliv_count >= 2) or ("mechanism" in figure_kinds(units))
-    if dense_multi:
-        lines.append("SPEC FOLDER: %s (<= 25 records/file; multi-fig/bio: write ONE file per turn with brief <= 8-line thought; finish F1 before F2)" % paths.spec.replace("\\", "/"))
-    else:
-        lines.append("SPEC FOLDER: %s (<= 25 records/file; emit 1-2 NEW files in parallel per turn, brief <= 8-line thought)" % paths.spec.replace("\\", "/"))
+    lines.append("SPEC FOLDER: %s (one NEW file per response, up to 25 records/file)" % paths.spec.replace("\\", "/"))
     if info["supplied_svg"] and (extra_gen or want_chart):
-        nxt = ("read_file %s (one call; includes SVG element index), write svgop for %s plus spec/chart records in %s/01-main.json (parallel writes ok), then: %s build"
+        nxt = ("read_file %s (one call; includes SVG element index), write svgop for %s plus spec/chart records in %s/01-main.json, then: %s build"
                % (dpos, info["supplied_svg"][0], paths.spec.replace("\\", "/"), prefix))
     elif info["supplied_svg"]:
         nxt = "read_file %s (one call; includes SVG element index), write svgop in %s/01-main.json, then: %s build" % (dpos, paths.spec.replace("\\", "/"), prefix)
-    elif dense_multi:
-        nxt = "read_file %s (one call), then write ONE <= 25-record spec file per turn in %s (brief thought, F1 before F2) and run: %s build" % (dpos, paths.spec.replace("\\", "/"), prefix)
     else:
-        nxt = "read_file %s (one call), then write 1-2 NEW spec files in %s (<= 25 records/file, brief thought) and run: %s build" % (dpos, paths.spec.replace("\\", "/"), prefix)
+        nxt = "read_file %s (one call), then write %s/01-main.json (<= 25 records/file) and run: %s build" % (dpos, paths.spec.replace("\\", "/"), prefix)
     emit(lines, nxt)
     return 0
 
@@ -1441,13 +1435,6 @@ def report(paths, state, units, ledger, result, gates, status, unknown, items, t
     elif alias_only and complete_builds <= 2:
         nxt = ("ALIAS ONLY items (%s) are invisible on the SVG/PNG; move needed items from alias into node labels or params "
                "in one new spec file in %s and run: %s build" % (", ".join(alias_only[:6]), spec, prefix))
-    elif complete_builds >= 2 and cur_lp == 0:
-        ba_png = next((n for n in (state.get("before_after_files") or []) if n.endswith(".png")), None)
-        views = [n for n in (png, ba_png) if n]
-        view_once = ("view %s once to confirm the update, then " % ", ".join("%s/%s" % (out, v) for v in views)) if views else ""
-        nxt = ("%sanswer now (est ~%d/%d requests, build %d): status %s; files in %s; report open exceptions in result.json. "
-               "All checks and geometry are clean; do not run a 3rd rebuild unless read_image reveals a concrete defect (never rebuild for WARN flags)." % (
-                   view_once, est, REQUEST_LIMIT, state.get("builds", 0), result.get("status"), out))
     else:
         nxt = ("answer now (est ~%d/%d requests): status %s; files in %s; say what remains open (see exceptions in result.json). "
                "Rebuild once more only for a real mistake or missing workorder item, never for WARN flags." % (
