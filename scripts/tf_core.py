@@ -11,7 +11,7 @@ import re
 import time
 import unicodedata
 
-VERSION = "0.1.17"
+VERSION = "0.1.18"
 MIN_TEXT_PT = 6.0          # smallest text a delivered figure may show (gating, K3)
 MAX_PAGE_HEIGHT_MM = 297.0
 
@@ -309,6 +309,9 @@ def _param_unit_tail(unit_raw):
     return (m.group(2) or "").strip() if m else u_str
 
 
+_DIMLESS_UNITS = frozenset(("", "-", u"\u2013", u"\u2014", "none", "n/a", "dimensionless", "unitless"))
+
+
 def format_param_text(record):
     """Canonical param display string shared across tf_draw, expected_labels, and figure_review."""
     k_str = "" if record.get("k") is None else str(record.get("k"))
@@ -322,7 +325,7 @@ def format_param_text(record):
         if k_str.strip().lower() == "n":
             return "n = %s" % v_str.strip()
         return "%s: n = %s" % (k_str, v_str.strip())
-    unit = (" " + str(u_raw)) if u_raw not in (None, "") else ""
+    unit = "" if u_str.lower() in _DIMLESS_UNITS else (" " + u_str)
     return "%s = %s%s" % (k_str, v_str, unit)
 
 

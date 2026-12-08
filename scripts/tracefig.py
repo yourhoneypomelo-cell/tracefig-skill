@@ -503,14 +503,42 @@ def write_source_digest(paths, units, info, quantities, cues, mode, prefix, chil
                     break
     add("\n## SUPPLIED ARTIFACTS")
     art = []
+    svg_blocks = []
     for e in units.files:
         rel, k = e["path"], e.get("kind")
         if k == "supplied-svg":
             try:
-                cnt = "%d elements; " % len(tf_edit.svg_elements(open(os.path.join(paths.input, rel), "rb").read()))
+                raw_svg = open(os.path.join(paths.input, rel), "rb").read()
+                els = tf_edit.svg_elements(raw_svg)
+                cnt = "%d elements; " % len(els)
+                try:
+                    lfacts = tf_edit.line_facts(els)
+                except TypeError:
+                    lfacts = tf_edit.line_facts(raw_svg)
+                in_defs = set()
+                for el in els:
+                    if el["tag"] in ("defs", "marker", "symbol", "clipPath", "mask", "linearGradient", "radialGradient", "filter"):
+                        in_defs.add(el["index"])
+                        in_defs.update(el.get("children") or ())
+                    elif el.get("parent") in in_defs:
+                        in_defs.add(el["index"])
+                vis = [el for el in els if el["attrs"].get("id")
+                       or (el["tag"] in ("text", "tspan") and el["text"])
+                       or el["index"] in lfacts
+                       or (el["index"] not in in_defs and el["tag"] in ("path", "polyline", "line", "polygon", "rect", "circle", "ellipse", "use"))]
+                s_lines = ["\n### SVG INDEX: %s (%d shown of %d; target by id, idx:N, or text+occurrence/near_id)" % (rel, min(len(vis), 48), len(els))]
+                for el in vis[:48]:
+                    ks = ", ".join("%s=%s" % (ak, str(av)[:24]) for ak, av in el["attrs"].items()
+                                   if ak in ("fill", "stroke", "style", "transform", "x", "y", "class", "marker-start", "marker-end", "points"))
+                    stxt = (' "%s"' % el["text"][:80]) if (el["text"] and (el["tag"] in ("text", "tspan") or not el["children"])) else ""
+                    s_lines.append("  %s <%s>%s%s%s" % (el["attrs"].get("id") or ("idx:%d" % el["index"]), el["tag"], stxt,
+                                                        (" [" + ks + "]") if ks else "", (" " + lfacts[el["index"]]) if el["index"] in lfacts else ""))
+                if len(vis) > 48:
+                    s_lines.append("  ... (%d more; use %s show --svg %s 48)" % (len(vis) - 48, prefix, rel))
+                svg_blocks.append("\n".join(s_lines))
             except Exception:
                 cnt = ""
-            art.append("- SVG: %s (%d B, %s%s)" % (rel, e.get("bytes", 0), cnt, e.get("note") or "show --svg"))
+            art.append("- SVG: %s (%d B, %s%s)" % (rel, e.get("bytes", 0), cnt, e.get("note") or "indexed below"))
         elif k == "data":
             art.append(_data_file_summary(rel, e, units))
         elif k == "supplied-raster":
@@ -519,6 +547,8 @@ def write_source_digest(paths, units, info, quantities, cues, mode, prefix, chil
             art.append("- SOURCE (%s): %s (%d B, %d paras)" % (k, rel, e.get("bytes", 0), len([u for u in units.items if u.get("file") == rel and u["parent"] is None])))
     for line in (art or ["- (none)"])[:40]:
         add(line, cap=DIGEST_MAX_BYTES - 6000)
+    for blk in svg_blocks[:2]:
+        add(blk, cap=DIGEST_MAX_BYTES - 5000)
     cands = tf_core.not_in_ledger(tf_core.Ledger(), units, tf_core.resource(paths, "lexicon.json", {}) or {}, limit=24)
     if cands or quantities or cues:
         add("\n## CANDIDATES")
@@ -704,7 +734,7 @@ def cmd_start(paths, argv):
     if info["status_words"]:
         lines.append("STATUS words of the contract: %s" % "|".join(info["status_words"]))
     if deliverable_names:
-        lines.append("DELIVERABLE NAMES: %s" % ", ".join(deliverable_names[:8]))
+        lines.append("DELIVERABLE NAMES: %s (match exact stem in fig.name)" % ", ".join(deliverable_names[:8]))
     wo = [u for u in units.items if u["kind"] == "workorder"]
     if wo:
         lines.append("WORKORDER (%s, %d leaves; cite in req.from):" % (info["workorder_file"] or "case.json", len(wo)))
@@ -740,14 +770,33 @@ def cmd_start(paths, argv):
         "yes" if t["commands"]["chrome"] else "no", t["fonts"]["count"] if t["fonts"]["listed"] else "not listed",
         ", CJK: %s" % ", ".join(t["fonts"]["cjk"][:3]) if t["fonts"]["cjk"] else ""))
     lines.append("MODE: " + mode)
-    lines.append("SPEC FOLDER: %s (one NEW file per response, up to 25 records/file)" % paths.spec.replace("\\", "/"))
-    if info["supplied_svg"] and (extra_gen or want_chart):
-        nxt = ("read_file %s (and %s show --svg %s), write svgop for %s plus spec/chart records for additional deliverables in %s/01-main.json, then: %s build"
-               % (dpos, prefix, info["supplied_svg"][0], info["supplied_svg"][0], paths.spec.replace("\\", "/"), prefix))
-    elif info["supplied_svg"]:
-        nxt = "read_file %s (and %s show --svg %s), write svgop in %s/01-main.json, then: %s build" % (dpos, prefix, info["supplied_svg"][0], paths.spec.replace("\\", "/"), prefix)
+    qref = []
+    if info["supplied_svg"]:
+        qref.append('QUICKREF (edit-svg): {"t":"fig","id":"F1","name":"...","edit":"FILE.svg","kind":"apparatus","s":"art:FILE.svg"}; '
+                    '{"t":"svgop","op_id":"X1","file":"FILE.svg","do":"set_text|set_attr|set_style|reverse_arrow|rewire|delete|insert","target":"id|idx:N|text+occurrence/near_id","why":"..."}: '
+                    'set_text(old,to), set_attr(attr,old,to), set_style(old,styles:{},important:true), reverse_arrow (any arrow/Bezier/polyline+head), rewire(to_box,to_port), insert(after,svg).')
+    if want_chart:
+        qref.append('QUICKREF (chart): {"t":"fig","id":"F1","name":"...","kind":"chart","chart_type":"line|bar|grouped_bar|stacked_bar|barh|scatter",'
+                    '"data":"artifacts/f.csv","sheet":"...","x":"Col","y":"Col"|["c1","c2"],"err":"SD"|["e1","e2"],"series_labels":["..."],"xlabel":"...","ylabel":"...","s":"data:f#header"} (N/R gaps auto-preserved).')
+    if (not info["supplied_svg"]) or extra_gen:
+        qref.append('QUICKREF (layout/records): layout=train(L->R apparatus/process)|bands(multi-stage/bio)|columns(parallel)|loop(recycle)|lanes(swimlanes), page=single|double|slide; '
+                    'group.kind=stage|zone|compartment|container|lane|panel; extra: rel(type:inside|above|adjacent|behind,a,b), note(text,s), decision(what,because), field(name,value), drop(id). '
+                    'Use kind:"signal" for electrical/potentiostat/sensor/control leads (energy for heat/light/power); omit u for dimensionless params (pH/OD600).')
+    lines.extend(qref)
+    dense_multi = (fig_deliv_count >= 2) or ("mechanism" in figure_kinds(units))
+    if dense_multi:
+        lines.append("SPEC FOLDER: %s (<= 25 records/file; multi-fig/bio: write ONE file per turn with brief <= 8-line thought; finish F1 before F2)" % paths.spec.replace("\\", "/"))
     else:
-        nxt = "read_file %s (one call), then write %s/01-main.json (<= 25 records/file) and run: %s build" % (dpos, paths.spec.replace("\\", "/"), prefix)
+        lines.append("SPEC FOLDER: %s (<= 25 records/file; emit 1-2 NEW files in parallel per turn, brief <= 8-line thought)" % paths.spec.replace("\\", "/"))
+    if info["supplied_svg"] and (extra_gen or want_chart):
+        nxt = ("read_file %s (one call; includes SVG element index), write svgop for %s plus spec/chart records in %s/01-main.json (parallel writes ok), then: %s build"
+               % (dpos, info["supplied_svg"][0], paths.spec.replace("\\", "/"), prefix))
+    elif info["supplied_svg"]:
+        nxt = "read_file %s (one call; includes SVG element index), write svgop in %s/01-main.json, then: %s build" % (dpos, paths.spec.replace("\\", "/"), prefix)
+    elif dense_multi:
+        nxt = "read_file %s (one call), then write ONE <= 25-record spec file per turn in %s (brief thought, F1 before F2) and run: %s build" % (dpos, paths.spec.replace("\\", "/"), prefix)
+    else:
+        nxt = "read_file %s (one call), then write 1-2 NEW spec files in %s (<= 25 records/file, brief thought) and run: %s build" % (dpos, paths.spec.replace("\\", "/"), prefix)
     emit(lines, nxt)
     return 0
 
@@ -1392,6 +1441,13 @@ def report(paths, state, units, ledger, result, gates, status, unknown, items, t
     elif alias_only and complete_builds <= 2:
         nxt = ("ALIAS ONLY items (%s) are invisible on the SVG/PNG; move needed items from alias into node labels or params "
                "in one new spec file in %s and run: %s build" % (", ".join(alias_only[:6]), spec, prefix))
+    elif complete_builds >= 2 and cur_lp == 0:
+        ba_png = next((n for n in (state.get("before_after_files") or []) if n.endswith(".png")), None)
+        views = [n for n in (png, ba_png) if n]
+        view_once = ("view %s once to confirm the update, then " % ", ".join("%s/%s" % (out, v) for v in views)) if views else ""
+        nxt = ("%sanswer now (est ~%d/%d requests, build %d): status %s; files in %s; report open exceptions in result.json. "
+               "All checks and geometry are clean; do not run a 3rd rebuild unless read_image reveals a concrete defect (never rebuild for WARN flags)." % (
+                   view_once, est, REQUEST_LIMIT, state.get("builds", 0), result.get("status"), out))
     else:
         nxt = ("answer now (est ~%d/%d requests): status %s; files in %s; say what remains open (see exceptions in result.json). "
                "Rebuild once more only for a real mistake or missing workorder item, never for WARN flags." % (

@@ -1,13 +1,13 @@
 # TraceFig record reference
 
-Version 0.1.17. Printed one section at a time by `tracefig.py help TOPIC`.
+Version 0.1.18. Printed one section at a time by `tracefig.py help TOPIC`.
 
 ## records
 
 One JSON object per line in `/app/work/tracefig/spec/NN-name.json` (`<= 25 records/file`; complete figure 1's files before figure 2's). Later record with same `id` replaces earlier one (incrementing `ver`, preserving `fig` unless explicitly moved). `{"t":"drop","id":"N07"}` removes a record.
 
 - `fig`: `id`, `name` (file stem), `kind` (`apparatus|process|flow|route|mechanism|chart`; `pathway` aliases `mechanism`), `title`, `lang`, `layout` (`train|loop|bands|columns|lanes|hub`), `page` (`single|double|slide` or width mm), `dir` (`LR|TB`), `dpi`. For `chart` fields see `help chart`.
-- `group`: `id`, `label`, `kind` (`stage|zone|container|lane|panel`), `parent`, `layout` (for panels), `fig` (auto-inherits from member nodes if omitted), `s`.
+- `group`: `id`, `label`, `kind` (`stage|zone|compartment|container|lane|panel`), `parent`, `layout` (for panels), `fig` (auto-inherits from member nodes if omitted), `s`.
 - `node`: `id`, `label`, `alias` (matching-only, never drawn), `kind`, `sym` (32 icons in `help symbols`, `decision`, `milestone`, `box`), `group`, `fig`, `tag`, `count` (integer only), `n` (step number), `s`, `s2`, `ev`, `why`.
 - `edge`: `id`, `a`, `b` (`a -> b`), `kind` (`material|energy|signal|sequence|dependency|recycle|waste|activate|inhibit|catalyze|bind`), `label`, `a_port`, `b_port`, `fig`, `s`, `s2`, `ev`, `why`.
 - `param`: `of` (node id), `k`, `v`, `u`, `s` (number in `v` must exist in sources or it is withheld).

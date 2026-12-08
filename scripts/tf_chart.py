@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""TraceFig lean chart engine (v0.1.17). Stdlib + optional matplotlib; zero <polygon>/A-arc. Py3.8."""
+"""TraceFig lean chart engine (v0.1.18). Stdlib + optional matplotlib; zero <polygon>/A-arc. Py3.8."""
 import sys
 sys.dont_write_bytecode = True
 import argparse, csv, hashlib, importlib.util, io, json, math, os, re, subprocess, tempfile  # noqa: E402
@@ -8,7 +8,7 @@ from xml.sax.saxutils import escape as _E, quoteattr as _Q  # noqa: E402
 try: import tf_core  # noqa: E402
 except ImportError: tf_core = None
 
-VERSION = CHART_VERSION = getattr(tf_core, "VERSION", "0.1.17")
+VERSION = CHART_VERSION = getattr(tf_core, "VERSION", "0.1.18")
 PX_PER_MM, PX_PER_PT = 96. / 25.4, 96. / 72.
 CHART_TYPES = ("line", "bar", "grouped_bar", "stacked_bar", "barh", "scatter")
 PAGE_WIDTHS_MM = {"single": 85., "double": 180., "slide": 254.}
@@ -796,12 +796,12 @@ if ct=="line" and p.get("gaps") and not bh:
    vg=vg0+dv
    if _gok(ug,vg):
     ax.text(gp["x"],iy_(vg),"N/R",ha="center",va="center",fontsize=7.5,fontstyle="italic",color=K2,zorder=5);placed.append((ug,vg));break
-hp=max(120.,hm*72./25.4);tl,nl=p["tl"],p["nl"];tr=1.-(4.5+len(tl)*9.2*1.18+3.5)/hp if tl else 1.-4./hp;br=(3.5+len(nl)*6.5*1.18+2.5)/hp if nl else .015
+hp=max(120.,hm*72./25.4);tfs=8.4 if wm<110 else 9.2;tl,nl=p["tl"],p["nl"];tr=1.-(4.5+len(tl)*tfs*1.18+3.5)/hp if tl else 1.-4./hp;br=(3.5+len(nl)*6.5*1.18+2.5)/hp if nl else .015
 if hd and (len(hd)>1 or (y2 and not bh)):
  leg=ax.legend(hd,lb,loc="lower center",bbox_to_anchor=(.5,1.02),ncol=min(len(hd),2 if wm<110 else 4),frameon=True,facecolor="#f8fafc",edgecolor="#e2e8f0",framealpha=1.,fancybox=True,fontsize=7.,handlelength=2.6,columnspacing=1.2,borderaxespad=.15,handletextpad=.5)
  leg.get_frame().set_linewidth(.75)
 fig.tight_layout(rect=[.01,min(.32,br),.99,max(.60,tr)],pad=.45)
-if tl: fig.suptitle("\n".join(tl),fontsize=9.2,fontweight="bold",color=K0,y=1.-4.5/hp,va="top",linespacing=1.18)
+if tl: fig.suptitle("\n".join(tl),fontsize=tfs,fontweight="bold",color=K0,y=1.-4.5/hp,va="top",linespacing=1.18)
 if nl: fig.text(.02,3.5/hp,"\n".join(nl),fontsize=6.5,color=K3,ha="left",va="bottom",linespacing=1.18)
 fig.canvas.draw()
 if bh:
@@ -867,7 +867,7 @@ def _clamp(lo, hi, tks, lim, lg, stop=None, keep=False):
 def _render_stdlib_svg(p, fid, rd, sha, rt):
   f, E, R, Q = _fmt, _E, _resc, _Q
   wm, hm = p["pm"]; W, H = wm * PX_PER_MM, hm * PX_PER_MM
-  ft, fa, fk, fn = 9.2 * PX_PER_PT, 8. * PX_PER_PT, 7. * PX_PER_PT, 6.5 * PX_PER_PT
+  ft, fa, fk, fn = (8.4 if wm < 110. else 9.2) * PX_PER_PT, 8. * PX_PER_PT, 7. * PX_PER_PT, 6.5 * PX_PER_PT
   ct, xr, xv, xn, ss, y2 = p["ct"], p["xr"], p["xv"], p["xn"], p["ss"], p["y2"]
   lx, ly, bz, sv, refs, fits, sb_l, stop = p["lx"], p["ly"], p["bz"], p["sv"], p["rf"], p["ft"], p["sb"], p["st"]
   nx, ns, bh = len(xr), len(ss), ct == "barh"; lgv = lx if bh else ly
@@ -1221,8 +1221,8 @@ def render_chart(fig, input_dir, work_dir, tools=None, timeout=30.0):
       lyh = max(yh, stop) if stop is not None else yh
       if (math.log10(lyh) - math.log10(yl_)) < 1.15: lys = list(_log_ticks(yl_, lyh))
 
-  wpx = pmm[0] * PX_PER_MM
-  tl, nl = _wrap(td, max(60., wpx - 24.), 9.2 * PX_PER_PT), _wrap(nd, max(60., wpx - 22.), 6.5 * PX_PER_PT)
+  wpx = pmm[0] * PX_PER_MM; tfs = 8.4 if pmm[0] < 110. else 9.2
+  tl, nl = _wrap(td, max(60., wpx - 28.), tfs * PX_PER_PT * 1.24), _wrap(nd, max(60., wpx - 22.), 6.5 * PX_PER_PT)
   atxt = " ".join([td, xld, yld, y2ld, nd] + xrd + [s["lb"] for s in ds] + ([dy2["lb"]] if dy2 else []) + [r["lb"] for r in drefs] + [b["lb"] for b in sb if b.get("lb")])
   payload = {"pm": pmm, "ct": prep["eff_type"], "xr": xrd, "xv": prep["x_vals"], "xn": prep["x_is_numeric"], "ss": ds, "y2": dy2, "y2c": _y2c(PALETTE, len(ds)), "lx": prep["log_x"], "ly": prep["log_y"], "lxs": lxs, "lys": lys, "lyh": lyh, "bz": prep["baseline_zero"], "t": td, "tl": tl, "xl": xld, "yl": yld, "y2l": y2ld, "sv": svf, "rf": drefs, "ft": fp_, "fc": fc, "sb": sb, "st": stop, "nl": nl, "xlm": xlim, "ylm": ylim, "nxt": nxt, "cxt": cxt, "cxl": cxl, "cxa": cxa, "crot": crot, "spv": spv, "snv": snv, "spl": [_fmt_data_value(v) for v in spv], "snl": [_fmt_data_value(v) for v in snv], "gaps": gaps, "pal": PALETTE, "mks": MARKERS, "cf": CJK_FONTS, "cjk": _cjk(atxt)}
 
