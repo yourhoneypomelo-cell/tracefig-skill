@@ -11,7 +11,7 @@ import re
 import time
 import unicodedata
 
-VERSION = "0.1.16"
+VERSION = "0.1.17"
 MIN_TEXT_PT = 6.0          # smallest text a delivered figure may show (gating, K3)
 MAX_PAGE_HEIGHT_MM = 297.0
 
@@ -2218,6 +2218,25 @@ def load_spec(paths):
             for index, old in enumerate(order):
                 if old["id"] == obj["id"]:
                     if old["t"] == kind:
+                        if kind == "svgop":
+                            old_sig, new_sig = _svgop_sig(old), _svgop_sig(obj)
+                            if old_sig is not None and new_sig is not None and old_sig != new_sig:
+                                matched = False
+                                for j_idx, prev in enumerate(order):
+                                    if prev["t"] == "svgop" and _svgop_sig(prev) == new_sig:
+                                        obj["id"] = prev["id"]
+                                        obj["ver"] = prev.get("ver", 1) + 1
+                                        order[j_idx] = obj
+                                        matched = True
+                                        break
+                                if not matched:
+                                    base_id, used_ids, k = obj["id"], set(r["id"] for r in order), 2
+                                    while "%s#%d" % (base_id, k) in used_ids:
+                                        k += 1
+                                    obj["id"] = "%s#%d" % (base_id, k)
+                                    order.append(obj)
+                                replaced = True
+                                break
                         if not obj.get("fig") and old.get("fig"):
                             old_fig = old["fig"]
                             ref_gid = obj.get("parent") if kind == "group" else (obj.get("group") if kind == "node" else None)
@@ -2737,9 +2756,10 @@ def run_rules(ledger, units):
         raw_u = record.get("u", "")
         unit = norm(raw_u)
         unit_tail = norm(_param_unit_tail(raw_u))
-        unit_ok = (not unit) or (squeeze(unit) in corpus_squeezed) or unit_known(unit, corpus_norm)
+        p_cited_raw = " ".join(u["text"] for u in cited_units(record, units) if u["kind"] != "art") if unit else ""
+        unit_ok = (not unit) or (squeeze(unit) in corpus_squeezed) or unit_known(unit, corpus_norm, cited_raw=p_cited_raw)
         if not unit_ok and unit_tail != unit:
-            unit_ok = (not unit_tail) or (squeeze(unit_tail) in corpus_squeezed) or unit_known(unit_tail, corpus_norm)
+            unit_ok = (not unit_tail) or (squeeze(unit_tail) in corpus_squeezed) or unit_known(unit_tail, corpus_norm, cited_raw=p_cited_raw)
         if unit and not is_chart_param and not unit_ok:
             ledger.find("B04", "WARN", record["id"], "unit_unverified: unit %r not found in the sources" % record.get("u"))
 
@@ -2967,7 +2987,7 @@ def run_rules(ledger, units):
     for edge in edges:
         kind = edge.get("kind", "sequence")
         a_n, b_n = step_of.get(edge["a"]), step_of.get(edge["b"])
-        if a_n is None or b_n is None or kind in ("recycle", "dependency") or b_n > a_n:
+        if a_n is None or b_n is None or kind in ("recycle", "dependency", "signal", "activate", "inhibit", "catalyze", "bind") or b_n > a_n:
             continue
         if kind != "sequence" and edge["id"] in done:
             continue
@@ -3250,7 +3270,7 @@ def _unit_head_in_corpus(head, cn):
     return False
 
 
-def unit_known(unit, corpus_norm):
+def unit_known(unit, corpus_norm, cited_raw=None):
     u = norm(unit)
     cn = norm(corpus_norm) if (corpus_norm and (corpus_norm != corpus_norm.lower() or u"\u00b5" in corpus_norm)) else (corpus_norm or "")
     u_base = re.sub(r"\s+vs\.?\s+.*$", "", u).strip()
@@ -3296,6 +3316,8 @@ def unit_known(unit, corpus_norm):
     for tok in words:
         if has_cjk(tok):
             if tok in cn or squeeze(tok) in cn_sq:
+                hits += 1
+            elif cited_raw and not has_cjk(cited_raw):
                 hits += 1
         elif _term_match(tok, cn, plural=True):
             hits += 1

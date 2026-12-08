@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""TraceFig lean chart engine (v0.1.16). Stdlib + optional matplotlib; zero <polygon>/A-arc. Py3.8."""
+"""TraceFig lean chart engine (v0.1.17). Stdlib + optional matplotlib; zero <polygon>/A-arc. Py3.8."""
 import sys
 sys.dont_write_bytecode = True
 import argparse, csv, hashlib, importlib.util, io, json, math, os, re, subprocess, tempfile  # noqa: E402
@@ -8,7 +8,7 @@ from xml.sax.saxutils import escape as _E, quoteattr as _Q  # noqa: E402
 try: import tf_core  # noqa: E402
 except ImportError: tf_core = None
 
-VERSION = CHART_VERSION = getattr(tf_core, "VERSION", "0.1.16")
+VERSION = CHART_VERSION = getattr(tf_core, "VERSION", "0.1.17")
 PX_PER_MM, PX_PER_PT = 96. / 25.4, 96. / 72.
 CHART_TYPES = ("line", "bar", "grouped_bar", "stacked_bar", "barh", "scatter")
 PAGE_WIDTHS_MM = {"single": 85., "double": 180., "slide": 254.}
@@ -58,26 +58,29 @@ _y2c = lambda pal, ns: next((c for c in pal if c not in {pal[i % len(pal)] for i
 _ASCII_MU = re.compile(r"(?<=\d)(\s*)u(mol|m|L|g|M|A|V|W)(?![A-Za-z0-9_])")
 _ASCII_C = re.compile(r"(?<![A-Za-z0-9_.])(-?\d+(?:\.\d+)?(?:\s*[-\u2013\u2014]\s*-?\d+(?:\.\d+)?)?)(\s+)C(?=$|[\s,);/])")
 _TEMP_CUE = re.compile(r"(?:^|\b)(?:t\s*=|temp|temperature|heat|cool|cold|cryo|oven|furnace|bath|trap|condens|preheat|anneal|calcin|incubat|dry|thermo|boiling|melting|ambient|room|reactor|line|jacket|stage|chiller|\u6e29\u5ea6|\u52a0\u70ed|\u51b7\u5374|\u6052\u6e29|\u9000\u706b|\u7119\u70e7|\u70d8\u5e72)", re.I)
-_NON_C_CUE = re.compile(r"\b(?:c-?rate|rate|capacity|column|cycl\w*|discharg\w*|charg\w*|galvanostat\w*|battery|coulomb\w*|figure|fig\.?|panel|table|part|step|method|lane|track|group|scheme|section|condition|sample)\b", re.I)
+_NON_C_GLOBAL = re.compile(r"\b(?:c-?rate|rate|capacity|cycl\w*|discharg\w*|charg\w*|galvanostat\w*|battery|coulomb\w*)\b", re.I)
+_NON_C_LOCAL = re.compile(r"\b(?:column|figure|fig\.?|panel|table|part|step|method|lane|track|group|scheme|section|condition|sample)\b", re.I)
 
-def _norm_chart_units(s):
+def _norm_chart_units(s, temp_ctx=False):
   if not s: return s
-  if _TEMP_CUE.search(s):
+  if temp_ctx or _TEMP_CUE.search(s):
     s = re.sub(r"\(\s*C\s*\)", u"(\u00b0C)", s)
   if any(ch.isdigit() for ch in s):
     s = _ASCII_MU.sub(u"\\1\u00b5\\2", s)
-    if " C" in s and not _NON_C_CUE.search(s):
-      has_t = bool(_TEMP_CUE.search(s))
+    if " C" in s and not _NON_C_GLOBAL.search(s):
+      has_t = bool(temp_ctx or _TEMP_CUE.search(s))
       def _rc(m):
         num, sp = m.group(1), m.group(2)
+        if _NON_C_LOCAL.search(s[max(0, m.start() - 16):min(len(s), m.end() + 16)]):
+          return m.group(0)
         if has_t or num.startswith("-") or any(c in num for c in u"-\u2013\u2014"):
           return num + sp + u"\u00b0C"
         return m.group(0)
       s = _ASCII_C.sub(_rc, s)
   return s
 
-def _format_rich_unicode(text):
-  s = _norm_chart_units(_npm(text))
+def _format_rich_unicode(text, temp_ctx=False):
+  s = _norm_chart_units(_npm(text), temp_ctx=temp_ctx)
   if not s or not re.search(r"[\d\^+\-]", s): return s
   def _u(g, pc=" "):
     if not g or not re.search(r"\d", g): return g
@@ -1141,17 +1144,18 @@ def render_chart(fig, input_dir, work_dir, tools=None, timeout=30.0):
       return None if (lo is None and hi is None) else [lo, hi]
     warns.append("invalid %s" % k); return None
   xlim, ylim, rxt = plim("xlim"), plim("ylim"), fig.get("xticks")
-  td, xld, yld, y2ld, nd = (_format_rich_unicode(s) for s in (ttl, xl, yl, y2l, ntxt))
-  xrd = list(prep["x_raw"]) if prep["x_is_numeric"] else [_format_rich_unicode(x) for x in prep["x_raw"]]
+  chart_tctx = bool(_TEMP_CUE.search(" ".join([ttl, xl, yl, y2l])))
+  td, xld, yld, y2ld, nd = (_format_rich_unicode(s, temp_ctx=chart_tctx) for s in (ttl, xl, yl, y2l, ntxt))
+  xrd = list(prep["x_raw"]) if prep["x_is_numeric"] else [_format_rich_unicode(x, temp_ctx=chart_tctx) for x in prep["x_raw"]]
   nx, nxt, cxt, cxa = len(xrd), None, list(range(len(xrd))), list(xrd)
   if isinstance(rxt, (list, tuple)) and rxt:
     if prep["x_is_numeric"]:
       pxt = [parse_float(v) for v in rxt]
       if all(v is not None for v in pxt): nxt = [float(v) for v in pxt if (not prep["log_x"] or v > 0)] or None
       else: warns.append("ignored non-numeric xticks")
-    elif len(rxt) == nx and not all(_isint(t) for t in rxt): cxa = [_format_rich_unicode(str(t)) for t in rxt]
+    elif len(rxt) == nx and not all(_isint(t) for t in rxt): cxa = [_format_rich_unicode(str(t), temp_ctx=chart_tctx) for t in rxt]
     elif all(_isint(t) and 0 <= t < nx for t in rxt): cxt = list(rxt)
-    elif len(rxt) == nx: cxa = [_format_rich_unicode(str(t)) for t in rxt]
+    elif len(rxt) == nx: cxa = [_format_rich_unicode(str(t), temp_ctx=chart_tctx) for t in rxt]
   if nxt is None and prep["x_is_numeric"] and not prep["log_x"] and prep["eff_type"] != "barh":
     ux = sorted({float(v) for v in prep["x_vals"] if v is not None})
     if 3 <= len(ux) <= 10:
@@ -1161,8 +1165,8 @@ def render_chart(fig, input_dir, work_dir, tools=None, timeout=30.0):
         if xlim is None or ((xlim[0] is None or ux[0] >= xlim[0] - 1e-9) and (xlim[1] is None or ux[-1] <= xlim[1] + 1e-9)):
           nxt = ux
   cxl = [cxa[i] for i in cxt]; crot = 28 if (not prep["x_is_numeric"] and sum(len(str(lb)) + 2 for lb in cxl) > max(24, pmm[0] * .34)) else 0
-  pack = lambda s: {"lb": _format_rich_unicode(s["label"]), "v": s["values"], "e": s["errors"], "rl": s["raw_labels"], "rf": s["refs"], "rp": [[[rv, _rep_jitter_frac(s["key"], j, ri, len(rvl))] for ri, rv in enumerate(rvl)] for j, rvl in enumerate(s["replicates"])]}
-  ds, dy2, drefs, svf = [pack(s) for s in prep["series"]], (pack(prep["y2"]) if prep["y2"] else None), [dict(r, lb=_format_rich_unicode(r["lb"])) for r in refs], bool(fig.get("show_values", False))
+  pack = lambda s: {"lb": _format_rich_unicode(s["label"], temp_ctx=chart_tctx), "v": s["values"], "e": s["errors"], "rl": s["raw_labels"], "rf": s["refs"], "rp": [[[rv, _rep_jitter_frac(s["key"], j, ri, len(rvl))] for ri, rv in enumerate(rvl)] for j, rvl in enumerate(s["replicates"])]}
+  ds, dy2, drefs, svf = [pack(s) for s in prep["series"]], (pack(prep["y2"]) if prep["y2"] else None), [dict(r, lb=_format_rich_unicode(r["lb"], temp_ctx=chart_tctx)) for r in refs], bool(fig.get("show_values", False))
   gaps = []
   if prep["eff_type"] == "line":
     for si, s in enumerate(ds):

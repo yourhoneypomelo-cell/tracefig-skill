@@ -1169,7 +1169,7 @@ def test_lifecycle(data, root, report):
     )
 
     # SV-1 safety + tf_chart VERSION sync + pw_batch
-    v22_ok = (tf_chart.VERSION == tf_chart.CHART_VERSION == tf_core.VERSION == "0.1.16")
+    v22_ok = (tf_chart.VERSION == tf_chart.CHART_VERSION == tf_core.VERSION == "0.1.17")
     rt22_pos = all(
         (exp in re.sub(r"<[^>]+>", "", tf_draw.rich_text(raw)))
         and (tf_core.squeeze(raw) == tf_core.squeeze(re.sub(r"<[^>]+>", "", tf_draw.rich_text(raw))))
@@ -1310,6 +1310,61 @@ def test_lifecycle(data, root, report):
     report.add("lifecycle", "v0.1.16 guards: multi-fig, split sci B04, CJK paren B19, safe chart humanize, flat AAA/fitz_svg, six_tag, pw_batch",
                mf_ok_23 and mf_k12_ok and b04_ok_23 and b19_ok_23 and ch_hum_ok and typo_ok_23 and flat_ok_23 and six_ok_23 and pwb_ok_23,
                "mf=%s/%s b04=%s b19=%s ch=%s typo=%s flat=%s six=%s pwb=%s" % (mf_ok_23, mf_k12_ok, b04_ok_23, b19_ok_23, ch_hum_ok, typo_ok_23, flat_ok_23, six_ok_23, pwb_ok_23))
+
+    # 22. v0.1.17 guards (Check #24): bilingual CJK unit tail, B26 feedback signal loop, chart temp_ctx footnote, Greek pill atomicity, tag subtitle
+    en_cn24, zh_cn24 = tf_core.norm("Assay uses 2 mM sodium phytate in buffer."), tf_core.norm(u"\u6d4b\u5b9a\u4f7f\u7528 2 mM \u690d\u9178\u94a0\u7f13\u51b2\u6db2\u3002")
+    uk24_ok = (tf_core.unit_known(u"mM \u690d\u9178\u94a0", en_cn24, cited_raw="2 mM sodium phytate.")
+               and not tf_core.unit_known("mM unicornium", en_cn24, cited_raw="2 mM sodium phytate.")
+               and not tf_core.unit_known(u"mM \u865a\u6784\u7269", zh_cn24, cited_raw=u"2 mM \u690d\u9178\u94a0")
+               and not tf_core.unit_known(u"furlongs \u690d\u9178\u94a0", en_cn24, cited_raw="2 mM sodium phytate."))
+    u24 = tf_core.Units()
+    u24.add("S1", "material", "m.json", "Bioreactor feeds DO monitor; DO monitor regulates aeration back to bioreactor. Assay uses 2 mM sodium phytate.")
+    l24 = tf_core.Ledger()
+    l24.records = [
+        {"t": "fig", "id": "F24", "name": "f24", "kind": "route", "title": "Route 24"},
+        {"t": "node", "id": "N15", "n": 15, "label": "Bioreactor", "tag": "2 L batch, pH unmonitored", "s": "S1"},
+        {"t": "node", "id": "N16", "n": 16, "label": "DO monitor", "s": "S1"},
+        {"t": "edge", "id": "E1", "a": "N15", "b": "N16", "kind": "signal", "label": "DO read", "s": "S1"},
+        {"t": "edge", "id": "E2", "a": "N16", "b": "N15", "kind": "signal", "label": "aeration", "s": "S1"},
+        {"t": "edge", "id": "E3", "a": "N16", "b": "N15", "kind": "sequence", "label": "back", "s": "S1"},
+        {"t": "param", "id": "P24", "of": "N15", "k": "sub", "v": "2", "u": u"mM \u690d\u9178\u94a0", "s": "S1"},
+        {"t": "req", "id": "R1", "text": "fig", "status": "met", "by": ["F24"]},
+    ]
+    l24.by_id = dict((r["id"], r) for r in l24.records)
+    tf_core.run_rules(l24, u24)
+    b26_sig_ok = (not any(f.get("rule") == "B26" and f.get("id") == "E2" for f in l24.findings)
+                  and any(f.get("rule") == "B26" and f.get("level") == "CONFLICT" and f.get("id") == "E3" for f in l24.findings)
+                  and not any(f.get("rule") == "B04" and f.get("id") == "P24" for f in l24.findings))
+    sc24_t, _ = tf_chart.render_chart({"id": "FC24", "name": "pdh24", "kind": "chart", "chart_type": "line", "data": "pdh23.csv",
+                                       "x": "temp_C", "y": ["conversion_pct"], "title": "PDH", "notes": "Selectivity at 400 C is N/R in source table"}, p22.input, p22.work, tools=t22, timeout=25.0)
+    tf_core.write_text(os.path.join(p22.input, "bat24.csv"), "cycle_n,capacity\n1,150\n2,148\n")
+    sc24_b, _ = tf_chart.render_chart({"id": "FC24B", "name": "bat24", "kind": "chart", "chart_type": "line", "data": "bat24.csv",
+                                       "x": "cycle_n", "y": ["capacity"], "title": "Battery", "notes": "Discharged at 2 C; Table 1 C"}, p22.input, p22.work, tools=t22, timeout=25.0)
+    ch24_ok = (u"400 \u00b0C" in sc24_t) and (u"\u00b0C" not in sc24_b)
+    pill24 = tf_draw._split_cjk_pill_2lines(u"pGAPZ\u03b1A-appA \u8d28\u7c92", 9.6)
+    pill24_ok = (len(pill24) == 2 and u"pGAPZ\u03b1A-appA" in pill24[0])
+    s24, m24 = tf_draw.render_figure(l24, l24.get("F24"), tf_draw.style_of(tf_core.Paths()), u24)
+    sp24 = os.path.join(p22.stage, "tag24.svg")
+    tf_core.write_text(sp24, s24)
+    pr24 = tf_out.export_figure(sp24, os.path.join(p22.out, "tag24.pdf"), os.path.join(p22.out, "tag24.png"), m24["page_mm"], 150, time.time() + 60.0, t22, p22)
+    c24 = tf_out.inspect_figure({"id": "F24", "fig": "F24", "name": "tag24", "svg": sp24, "pdf": pr24.get("pdf"), "png": pr24.get("png"),
+                                 "page_mm": m24["page_mm"], "dpi": 150, "source": "engine", "smallest_text_pt": m24.get("smallest_text_pt"),
+                                 "backend": pr24.get("backend"), "glyphs_ok": pr24.get("glyphs_ok")}, l24, t22)
+    tag24_ok = ('font-weight="600">Bioreactor</text>' in s24 and 'fill="#334155">2 L batch, pH unmonitored</text>' in s24
+                and all(any(c["id"] == k and c["result"] == "pass" for c in c24) for k in ("K1", "K2")))
+    p24s = tf_core.Paths(); p24s.spec = os.path.join(p22.work, "spec24_opid")
+    os.makedirs(p24s.spec, exist_ok=True)
+    tf_core.write_text(os.path.join(p24s.spec, "01.json"), '{"t":"svgop","op_id":"X3","file":"a.svg","do":"set_attr","target":"idx:46","attr":"points","to":"1,1"}\n')
+    tf_core.write_text(os.path.join(p24s.spec, "02.json"), '{"t":"svgop","op_id":"X3","file":"a.svg","do":"set_attr","target":"idx:45","attr":"points","to":"2,2"}\n')
+    tf_core.write_text(os.path.join(p24s.spec, "03.json"), '{"t":"svgop","op_id":"X3","file":"a.svg","do":"set_attr","target":"idx:45","attr":"points","to":"3,3"}\n')
+    ops24 = tf_core.load_spec(p24s).of_type("svgop")
+    opid24_ok = (len(ops24) == 2 and {o["target"]: o["to"] for o in ops24} == {"idx:46": "1,1", "idx:45": "3,3"})
+    t24_ok = (u"37 \u00b0C" in tf_draw._norm_ascii_units("DMEM with 10% FBS, 37 C, 5% CO2")
+              and u"4 \u00b0C" in tf_draw._norm_ascii_units("RIPA lysis 30 min on ice, 14,000 x g at 4 C")
+              and u"\u00b0" not in tf_draw._norm_ascii_units("18 C column"))
+    report.add("lifecycle", "v0.1.17 guards: bilingual CJK unit, B26 signal, chart temp_ctx, Greek pill, tag subtitle, svgop op_id, ice/DMEM °C",
+               uk24_ok and b26_sig_ok and ch24_ok and pill24_ok and tag24_ok and opid24_ok and t24_ok,
+               "uk=%s b26=%s ch=%s pill=%s tag=%s opid=%s t24=%s" % (uk24_ok, b26_sig_ok, ch24_ok, pill24_ok, tag24_ok, opid24_ok, t24_ok))
 
 
 def test_contract_matrix():

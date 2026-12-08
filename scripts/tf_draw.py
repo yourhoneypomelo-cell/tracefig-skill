@@ -898,7 +898,7 @@ def wrap(text, font_px, max_width, max_lines=None, bold=False):
     return lines
 
 
-_PILL_ASCII_RE = re.compile(u"[A-Za-z0-9][A-Za-z0-9._/\\-\\u00b5\\u03bc\\u00b0\\u2103%+\\u00d7]*")
+_PILL_ASCII_RE = re.compile(u"[A-Za-z0-9\\u00b5\\u0391-\\u03c9][A-Za-z0-9._/\\-\\u00b5\\u0391-\\u03c9\\u00b0\\u2103%+\\u00d7]*")
 _PILL_NUM_UNIT_RE = re.compile(
     u"\\d\\u00d7?\\s+(?:" + "|".join(sorted((re.escape(u) for u in _SHORT_UNITS), key=len, reverse=True)) + u")(?![A-Za-z0-9])"
 )
@@ -1586,14 +1586,17 @@ _ASCII_CELSIUS_RE = re.compile(
     u"(?<![A-Za-z0-9_.])(-?\\d+(?:\\.\\d+)?(?:\\s*[-\u2013\u2014]\\s*-?\\d+(?:\\.\\d+)?)?)(\\s+)C(?=$|[\\s,);/])"
 )
 _TEMP_CTX_RE = re.compile(
-    u"(?:^|\\b)(?:t\\s*=|temp|temperature|heat|cool|cold|cryo|oven|furnace|bath|trap|condens|preheat|"
-    u"anneal|calcin|incubat|dry|thermo|boiling|melting|ambient|room|reactor|line|jacket|stage|chiller|"
+    u"(?:^|\\b)(?:t\\s*=|temp|temperature|heat|cool|cold|cryo|ice|chill|oven|furnace|bath|trap|condens|preheat|"
+    u"anneal|calcin|incubat|dmem|fbs|culture|lysis|dry|thermo|boiling|melting|ambient|room|reactor|line|jacket|stage|chiller|"
     u"\u6e29\u5ea6|\u52a0\u70ed|\u51b7\u5374|\u6052\u6e29|\u9000\u706b|\u7119\u70e7|\u70d8\u5e72)",
     re.I,
 )
-_NON_TEMP_C_RE = re.compile(
-    r"\b(?:c-?rate|rate|capacity|column|cycl\w*|discharg\w*|charg\w*|galvanostat\w*|battery|coulomb\w*|"
-    r"figure|fig\.?|panel|table|part|step|method|lane|track|group|scheme|section|condition|sample)\b",
+_NON_TEMP_C_GLOBAL = re.compile(
+    r"\b(?:c-?rate|rate|capacity|cycl\w*|discharg\w*|charg\w*|galvanostat\w*|battery|coulomb\w*)\b",
+    re.I,
+)
+_NON_TEMP_C_LOCAL = re.compile(
+    r"\b(?:column|figure|fig\.?|panel|table|part|step|method|lane|track|group|scheme|section|condition|sample)\b",
     re.I,
 )
 
@@ -1612,11 +1615,13 @@ def _norm_ascii_units(s):
         s = _ASCII_MICRO_RE.sub(u"\\1\u00b5\\2", s)
     if "x" in s or "X" in s:
         s = re.sub(r"(?<=\d)(\s+)[xX](\s+g)(?![A-Za-z0-9_])", u"\\1\u00d7\\2", s)
-    if " C" in s and not _NON_TEMP_C_RE.search(s):
+    if " C" in s and not _NON_TEMP_C_GLOBAL.search(s):
         has_temp = bool(_TEMP_CTX_RE.search(s))
 
         def _repl_c(m):
             num, sp = m.group(1), m.group(2)
+            if _NON_TEMP_C_LOCAL.search(s[max(0, m.start() - 16):min(len(s), m.end() + 16)]):
+                return m.group(0)
             if has_temp or num.startswith("-") or any(c in num for c in u"-\u2013\u2014"):
                 return num + sp + u"\u00b0C"
             return m.group(0)
@@ -2412,19 +2417,22 @@ def layout_figure(ledger, fig, style, outer_override=None, inner_override=None, 
 
     sizes = {}
     for node in nodes:
-        label = str(node.get("label", node["id"]))
-        if node.get("tag"):
-            label = "%s  %s" % (label, node["tag"])
+        label = _norm_ascii_units(str(node.get("label", node["id"])))
+        tag_txt = _norm_ascii_units(str(node.get("tag") or "").strip())
         if node.get("count") not in (None, "", 1, "1") and not node.get("_invalid_count"):
             label = u"%s \u00d7%s" % (label, node["count"])
         lines = wrap(label, label_px, MAX_LABEL_W, max_lines=None, bold=True)
+        tlines = wrap(tag_txt, param_px, MAX_LABEL_W, max_lines=None, bold=False) if tag_txt else []
         plines = [(p, text) for p, text in params.get(node["id"], [])]
-        head_text = lines[0] if lines else (plines[0][1] if plines else "")
+        head_text = lines[0] if lines else (tlines[0] if tlines else (plines[0][1] if plines else ""))
         _, has_head_sup = has_sub_sup(head_text)
-        tail_text = plines[-1][1] if plines else (lines[-1] if lines else "")
+        tail_text = plines[-1][1] if plines else (tlines[-1] if tlines else (lines[-1] if lines else ""))
         has_tail_sub, _ = has_sub_sup(tail_text)
-        width = max([text_width(l, label_px, bold=True) for l in lines] + [text_width(t, param_px) for p, t in plines]) + 2 * PAD_X
-        height = (len(lines) * label_px * 1.28 + len(plines) * param_px * 1.32 + 2 * PAD_Y
+        width = max([text_width(l, label_px, bold=True) for l in lines]
+                    + [text_width(t, param_px) for t in tlines]
+                    + [text_width(t, param_px) for p, t in plines]) + 2 * PAD_X
+        height = (len(lines) * label_px * 1.28 + len(tlines) * param_px * 1.26 + (2.0 if tlines else 0.0)
+                  + len(plines) * param_px * 1.32 + 2 * PAD_Y
                   + (5 if plines else 0) + (3.5 if has_tail_sub else 0.0) + (2.5 if has_head_sup else 0.0))
         width, height = max(width, 64.0), max(height, 32.0)
         if str(node.get("sym", "")).lower() == "decision":
@@ -2436,7 +2444,7 @@ def layout_figure(ledger, fig, style, outer_override=None, inner_override=None, 
         if icon:
             width, height = width + ICON_W, max(height, 36.0)
         sizes[node["id"]] = (width, height)
-        figure.nodes[node["id"]] = {"record": node, "lines": lines, "params": plines, "icon": icon,
+        figure.nodes[node["id"]] = {"record": node, "lines": lines, "tag_lines": tlines, "params": plines, "icon": icon,
                                     "has_tail_sub": has_tail_sub, "has_head_sup": has_head_sup}
 
     def top_group(node):
@@ -4347,14 +4355,20 @@ def render_figure(ledger, fig, style=None, units=None):
                 ic_pal[0], ic_pal[2], fmt(S(0.75))))
             add(icon_svg(item["icon"], x + S(6), y + h / 2 - S(10), S(20), style["node"]["stroke"], S(1.0), palette=ic_pal))
             centre = x + S(ICON_W) / 2 + w / 2
-        lines, plines = item["lines"], item["params"]
-        block_h = len(lines) * label_px * 1.28 + len(plines) * param_px * 1.32 + (5 if plines else 0)
+        lines, tlines, plines = item["lines"], item.get("tag_lines") or [], item["params"]
+        block_h = (len(lines) * label_px * 1.28 + len(tlines) * param_px * 1.26 + (2.0 if tlines else 0.0)
+                   + len(plines) * param_px * 1.32 + (5 if plines else 0))
         cursor = (box[1] + (box[3] - block_h) / 2.0
                   - (1.2 if item.get("has_tail_sub") else 0.0)
                   + (1.2 if item.get("has_head_sup") else 0.0))
         for line in lines:
             cursor += label_px * 1.28
             text_el(centre, Y(cursor - label_px * 0.32), line, S(label_px), "middle", "600")
+        if tlines:
+            cursor += 2.0
+            for tline in tlines:
+                cursor += param_px * 1.26
+                text_el(centre, Y(cursor - param_px * 0.34), tline, S(param_px), "middle", None, fill=param_fill)
         labels.append(str(record.get("label", "")))
         if plines:
             div_y = Y(cursor + 1.5)
