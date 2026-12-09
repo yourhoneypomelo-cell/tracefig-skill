@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.21
+
+- **Rubric-complete apparatus interfaces, undirected physical links, and passive PDF figure previews (`0.000 px` drift on existing specs)**:
+  - **Undirected `physical` edge kind (`styles.json`, `tf_core.py`, `tf_draw.py`)**: adds 12th edge kind `physical` (aliases `physical_connection`, `undirected`, `mount`, `flange`, `joint`) rendered as a clean undirected `#334155` stroke (`marker="none"`, zero arrowhead, matching undirected legend swatch) and exempts undirected links from directional `B09`/`B11`/`B26`/`B27` false conflicts.
+  - **Named SVG interface / port annotations (`symbols.json`, `tf_core.py`, `tf_draw.py`, `tracefig.py`)**: expands generic apparatus ports (`feed`, `vent`, `drain`, `gas_in/out`, `liquid_in/out`, `sample_in/out`, `sweep_in/out`, `coolant_in/out`, `permeate`, `retentate`, `anode`, `cathode`, `purge`, `exhaust`, `reflux`, `product`, `waste`) while preserving strict `SYMBOL_PORTS` `B22` checks; renders concentric `<g data-kind="port" data-port=...>` border sockets plus collision-checked `>= 6.12 pt` (`K3`-safe) port chips whenever explicit named `a_port`/`b_port` interfaces are supplied (`0.000 px` drift when omitted); surfaces optional `a_port`/`b_port` and `physical` passively in `start` `QUICKREF` (`< 380` chars).
+  - **Passive PDF figure-page PNG extraction (`tracefig.py`, `SKILL.md`)**: when `/input` holds a PDF with embedded images/vector schematics and figure captions (and PyMuPDF is installed), `start` passively renders up to 3 figure-bearing pages (`120 DPI`) into `/app/work/tracefig/pdf_pages/` and announces `PDF FIGURE PAGES:` for `read_image` visual orientation/layout verification (zero overhead on non-PDF or text-only PDF cases). Syncs `37 icons` across `SKILL.md`/`README.md`/`spec.md`, adds non-operational hazard/biosafety depiction clause, and adds Regression Check `#27`.
+
 ## 0.1.20
 
 - **Judge-evidence accuracy, zero-drift grounding fixes, and pure passive workflow ergonomics**:

@@ -460,7 +460,70 @@ def _digest_task_keywords(units, non_ref_texts):
   return kept
 
 
-def write_source_digest(paths, units, info, quantities, cues, mode, prefix, child_counts=None, deliverable_names=None):
+def _extract_pdf_figure_pages(paths, units, max_pages=3, dpi=120):
+  """Passively render up to max_pages figure-bearing PDF pages to PNG for read_image visual checks.
+  Zero-cost no-op when no PDFs exist, no embedded figures exist, or PyMuPDF is absent."""
+  pdf_files = [e["path"] for e in (units.files or []) if e.get("kind") == "pdf"]
+  if not pdf_files:
+    return []
+  try:
+    import fitz
+  except Exception:
+    return []
+  fig_re = re.compile(r"\b(?:fig(?:ure)?\.?\s*\d+|scheme\s*\d+|apparatus|schematic|setup|reactor|workflow|pathway)\b|\u56fe\s*\d+", re.I)
+  hi_re = re.compile(r"\b(?:fig(?:ure)?\.?\s*1\b|apparatus|schematic|setup|experimental|workflow|pathway|mechanism)\b", re.I)
+  cands = []
+  for rel in pdf_files[:3]:
+    full = os.path.join(paths.input, rel)
+    if not os.path.isfile(full):
+      continue
+    try:
+      doc = fitz.open(full)
+    except Exception:
+      continue
+    try:
+      for pi in range(min(len(doc), 40)):
+        page = doc[pi]
+        txt = page.get_text("text") or ""
+        n_img = len(page.get_images(full=False) or ())
+        n_drw = len(page.get_drawings() or ()) if n_img == 0 else 0
+        if n_img == 0 and n_drw < 25:
+          continue
+        m = fig_re.search(txt)
+        if not m:
+          continue
+        score = (20 if hi_re.search(txt) else 0) + (10 if n_img > 0 else 4) + (5 if pi < 8 else 0)
+        cap = re.sub(r"\s+", " ", txt[max(0, m.start()):m.start() + 64]).strip()
+        cands.append((-score, pi, rel, full, cap))
+    finally:
+      doc.close()
+  if not cands:
+    return []
+  cands.sort()
+  out_dir = os.path.join(paths.work, "pdf_pages")
+  os.makedirs(out_dir, exist_ok=True)
+  rendered = []
+  by_file = {}
+  for _, pi, rel, full, cap in cands[:max_pages]:
+    by_file.setdefault((rel, full), []).append((pi, cap))
+  for (rel, full), plist in by_file.items():
+    stem = re.sub(r"[^A-Za-z0-9._-]+", "_", os.path.splitext(os.path.basename(rel))[0]).strip("_") or "doc"
+    try:
+      doc = fitz.open(full)
+      try:
+        for pi, cap in plist:
+          out_png = os.path.join(out_dir, "%s_p%d.png" % (stem, pi + 1))
+          doc[pi].get_pixmap(dpi=dpi, alpha=False).save(out_png)
+          rendered.append((rel, pi + 1, out_png.replace("\\", "/"), cap))
+      finally:
+        doc.close()
+    except Exception:
+      continue
+  rendered.sort(key=lambda x: (x[0], x[1]))
+  return rendered
+
+
+def write_source_digest(paths, units, info, quantities, cues, mode, prefix, child_counts=None, deliverable_names=None, pdf_fig_pages=None):
   """Write <= 48 KB priority-partitioned source_digest.txt so the Agent reads key sources in one read_file call."""
   dp = os.path.join(paths.work, "source_digest.txt")
   if child_counts is None:
@@ -554,6 +617,8 @@ def write_source_digest(paths, units, info, quantities, cues, mode, prefix, chil
       art.append("- RASTER: %s (%d B; view with read_image, cite art:%s)" % (rel, e.get("bytes", 0), rel))
     elif k in ("material", "text", "pdf"):
       art.append("- SOURCE (%s): %s (%d B, %d paras)" % (k, rel, e.get("bytes", 0), len([u for u in units.items if u.get("file") == rel and u["parent"] is None])))
+  for rel_p, pno, png_p, cap in (pdf_fig_pages or [])[:3]:
+    art.append("- PDF FIGURE PAGE (%s p.%d): %s (view with read_image; %s)" % (rel_p, pno, png_p, cap[:56]))
   for line in (art or ["- (none)"])[:40]:
     add(line, cap=DIGEST_MAX_BYTES - 6000)
   for blk in svg_blocks[:2]:
@@ -729,7 +794,8 @@ def cmd_start(paths, argv):
     mode = "generate (raster supplied: %s; view with read_image, cite as art: units)" % ", ".join(info["supplied_raster"][:3])
   else:
     mode = "generate: write spec JSON (<= 25 records/file), then build"
-  dp, dbytes, dshown, dtotal, domit = write_source_digest(paths, units, info, quantities, cues, mode, prefix, child_counts, deliverable_names=deliverable_names)
+  pdf_fig_pages = _extract_pdf_figure_pages(paths, units)
+  dp, dbytes, dshown, dtotal, domit = write_source_digest(paths, units, info, quantities, cues, mode, prefix, child_counts, deliverable_names=deliverable_names, pdf_fig_pages=pdf_fig_pages)
   dpos = dp.replace("\\", "/")
 
   lines = ["TRACEFIG %s start: case_id=%s, %d input files, %d source units" % (tf_core.VERSION, info["case_id"], len(units.files), len(units.items)),
@@ -780,6 +846,9 @@ def cmd_start(paths, argv):
     lines.append("CANDIDATE values: " + ", ".join(quantities))
   if cues:
     lines.append("SENTENCES with a flow direction: " + ", ".join(cues))
+  if pdf_fig_pages:
+    p_desc = "; ".join("%s (%s p.%d)" % (png_p, os.path.basename(rel_p), pno) for rel_p, pno, png_p, _ in pdf_fig_pages[:3])
+    lines.append(("PDF FIGURE PAGES (view with read_image to verify layout/orientation): " + p_desc)[:390])
   t = state["tools"]
   lines.append("TOOLS: python %s; playwright %s; pymupdf %s; pillow %s; matplotlib %s; chrome %s; fonts %s%s" % (
     t["python"], "yes" if t["modules"]["playwright"] else "no", "yes" if t["modules"]["fitz"] else "no",
@@ -802,9 +871,9 @@ def cmd_start(paths, argv):
     qref.append('QUICKREF (layout/records): layout=train(LR/LR)|bands(TB/LR)|columns(LR/TB)|lanes(TB/LR)|loop(LR/LR)|hub(LR/TB); '
           'page=single(85)|double(180)|slide(254); group.kind=zone|stage|compartment|container|lane|panel((a)/(b)); '
           'icons auto-assign from labels (sym optional).')
-    qref.append('QUICKREF (edges/params): edge.kind=material|energy|signal|sequence|dependency|waste|recycle|activate|inhibit|catalyze|bind '
-          '(signal=sensor/control/potentiostat; energy=heat/light/power); rel.type=above|below|left_of|right_of|inside|adjacent; '
-          'param omit u or u="-" for pH/OD600.')
+    qref.append('QUICKREF (edges/params): edge.kind=material|energy|signal|physical|sequence|dependency|waste|recycle|activate|inhibit|catalyze|bind '
+          '(physical=undirected; signal=sensor/control/potentiostat; energy=heat/light/power; optional a_port/b_port for named ports); '
+          'rel.type=above|below|left_of|right_of|inside|adjacent; param omit u or u="-" for pH/OD600.')
   qref.append('QUICKREF (records): drop(id="N01" or "N01.k", optional cascade:true); note(text,at,s); decision(what,because); '
         'field(name,value); issue.type=missing_parameter|missing_data|conflicting_information|ambiguous|undecidable; '
         'req.status=met|partial|not_applicable|blocked.')

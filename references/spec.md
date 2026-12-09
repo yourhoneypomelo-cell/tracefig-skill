@@ -1,6 +1,6 @@
 # TraceFig record reference
 
-Version 0.1.20. Printed one section at a time by `tracefig.py help TOPIC`.
+Version 0.1.21. Printed one section at a time by `tracefig.py help TOPIC`.
 
 ## records
 
@@ -8,8 +8,8 @@ One JSON object per line in `/app/work/tracefig/spec/NN-name.json` (`<= 25 recor
 
 - `fig`: `id`, `name` (file stem), `kind` (`apparatus|process|flow|route|mechanism|chart`; `pathway` aliases `mechanism`), `title`, `lang`, `layout` (`train|loop|bands|columns|lanes|hub`), `page` (`single|double|slide` or width mm), `dir` (`LR|TB`), `dpi`. For `chart` fields see `help chart`.
 - `group`: `id`, `label`, `kind` (`stage|zone|compartment|container|lane|panel`), `parent`, `layout` (for panels), `fig` (auto-inherits from member nodes if omitted), `s`.
-- `node`: `id`, `label`, `alias` (matching-only, never drawn), `kind`, `sym` (32 icons in `help symbols`, `decision`, `milestone`, `box`), `group`, `fig`, `tag`, `count` (integer only), `n` (step number), `s`, `s2`, `ev`, `why`.
-- `edge`: `id`, `a`, `b` (`a -> b`), `kind` (`material|energy|signal|sequence|dependency|recycle|waste|activate|inhibit|catalyze|bind`), `label`, `a_port`, `b_port`, `fig`, `s`, `s2`, `ev`, `why`.
+- `node`: `id`, `label`, `alias` (matching-only, never drawn), `kind`, `sym` (37 icons in `help symbols`, `decision`, `milestone`, `box`), `group`, `fig`, `tag`, `count` (integer only), `n` (step number), `s`, `s2`, `ev`, `why`.
+- `edge`: `id`, `a`, `b` (`a -> b`), `kind` (`material|energy|signal|sequence|dependency|recycle|waste|physical|activate|inhibit|catalyze|bind`), `label`, `a_port`, `b_port`, `fig`, `s`, `s2`, `ev`, `why`.
 - `param`: `of` (node id), `k`, `v`, `u`, `s` (number in `v` must exist in sources or it is withheld).
 - `rel`: `type` (`above|below|left_of|right_of|inside|adjacent`), `a`, `b`, `fig`, `s`.
 - `note`: `at` (node id), `text`, `fig`, `s`. For conflicting scalar values, attach a `note` (or dual `param`s) to the owning measurement node rather than creating floating value-only boxes.

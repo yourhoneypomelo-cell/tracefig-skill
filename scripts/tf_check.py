@@ -1173,7 +1173,7 @@ def test_lifecycle(data, root, report):
   )
 
   # SV-1 safety + tf_chart VERSION sync + pw_batch
-  v22_ok = (tf_chart.VERSION == tf_chart.CHART_VERSION == tf_core.VERSION == "0.1.20")
+  v22_ok = (tf_chart.VERSION == tf_chart.CHART_VERSION == tf_core.VERSION == "0.1.21")
   rt22_pos = all(
     (exp in re.sub(r"<[^>]+>", "", tf_draw.rich_text(raw)))
     and (tf_core.squeeze(raw) == tf_core.squeeze(re.sub(r"<[^>]+>", "", tf_draw.rich_text(raw))))
@@ -1415,6 +1415,56 @@ def test_lifecycle(data, root, report):
   ed26_ok = (not ep26 and b"Objective Lens" in eo26 and b'points="140,35 130,30 130,40"' not in eo26)
   report.add("lifecycle", "v0.1.20 guards", q26_ok and m26_ok and cas26_ok and ic26_ok and ch26_ok and ed26_ok,
        "q26=%s m26=%s cas=%s ic=%s ch26=%s ed26=%s" % (q26_ok, m26_ok, cas26_ok, ic26_ok, ch26_ok, ed26_ok))
+
+  # 25. v0.1.21 guards (Check #27): undirected physical edge, named SVG ports, passive PDF figure-page preview, SKILL.md 37 icons + safety
+  u27 = tf_core.Units()
+  u27.add("M1", "material", "m.json", "The membrane reactor is coupled to the sweep-gas preheater via a physical flange; permeate leaves the membrane permeate port into the analyzer sample_in port, while cathode gas enters the flow cell.")
+  l27 = tf_core.Ledger()
+  l27.records = [
+    {"t": "fig", "id": "F1", "name": "f27", "kind": "apparatus", "title": "Test 27"},
+    {"t": "node", "id": "N1", "label": "Membrane reactor", "n": 1, "s": "M1"},
+    {"t": "node", "id": "N2", "label": "Sweep-gas preheater", "n": 2, "s": "M1"},
+    {"t": "node", "id": "N3", "label": "Micro-GC analyzer", "n": 3, "s": "M1"},
+    {"t": "edge", "id": "E1", "a": "N2", "b": "N1", "kind": "physical_connection", "label": "flange", "s": "M1"},
+    {"t": "edge", "id": "E2", "a": "N1", "b": "N3", "kind": "material", "a_port": "permeate", "b_port": "sample_in", "label": "H2", "s": "M1"},
+    {"t": "req", "id": "R1", "text": "fig", "status": "met", "by": ["F1"]},
+  ]
+  l27.by_id = dict((r["id"], r) for r in l27.records)
+  for _r27 in l27.records:
+    if _r27["t"] == "edge":
+      _r27["kind"] = tf_core._norm_edge_kind(_r27.get("kind"))
+  tf_core.run_rules(l27, u27)
+  svg27, meta27 = tf_draw.render_figure(l27, l27.figs()[0], tf_core.resource(p22, "styles.json", tf_draw.DEFAULT_STYLE), u27)
+  e1_m = re.search(r'<g id="E1"[^>]*>.*?</g>', svg27, re.S)
+  ph27_ok = (l27.get("E1")["kind"] == "physical"
+         and not any(f.get("rule") in ("B09", "B26", "B27") and f.get("id") == "E1" for f in l27.findings)
+         and bool(e1_m) and 'data-marker="none"' in e1_m.group(0) and 'data-marker="arrow"' not in e1_m.group(0)
+         and 'id="legend-physical"' in svg27)
+  pt27_ok = (not any(f.get("rule") == "B22" for f in l27.findings)
+         and 'data-kind="port"' in svg27 and 'data-port="permeate"' in svg27 and 'data-port="sample_in"' in svg27
+         and meta27["smallest_text_pt"] >= tf_core.MIN_TEXT_PT)
+  pdf27_ok = True
+  if t22["modules"].get("fitz"):
+    import fitz as _fz27
+    f27p = os.path.join(root, "l27_pdf")
+    os.makedirs(os.path.join(f27p, "input"), exist_ok=True)
+    tf_core.write_json(os.path.join(f27p, "input", "case.json"), {"case_id": "T27-PDF", "output_contract": {"fields": ["status"]}})
+    tf_core.write_text(os.path.join(f27p, "input", "task.md"), "Draw the experimental setup.\n")
+    _d27 = _fz27.open()
+    _pg27 = _d27.new_page(width=400, height=300)
+    _pg27.insert_text((36, 48), "Figure 1. Experimental photoreactor apparatus setup schematic.", fontsize=11)
+    for _gi in range(28):
+      _pg27.draw_rect(_fz27.Rect(36 + (_gi % 7) * 44, 70 + (_gi // 7) * 35, 72 + (_gi % 7) * 44, 98 + (_gi // 7) * 35), color=(0.1, 0.2, 0.4))
+    _d27.save(os.path.join(f27p, "input", "paper.pdf"))
+    _d27.close()
+    r27p = run(f27p, ["start"], {"TRACEFIG_NO_WARMUP": "1"})
+    pdf27_ok = (r27p["code"] == 0 and "PDF FIGURE PAGES" in r27p["out"]
+          and os.path.isfile(os.path.join(f27p, "work", "tracefig", "pdf_pages", "paper_p1.png"))
+          and "PDF FIGURE PAGES" not in r25g["out"])
+  sk27_ok = ("37 icons" in sk25 and "32 icons" not in sk25 and "physical" in sk25 and "non-operational" in sk25
+         and "physical=undirected" in r25g["out"] and "a_port/b_port" in r25g["out"] and len(sk25.encode("utf-8")) <= 6600)
+  report.add("lifecycle", "v0.1.21 guards", ph27_ok and pt27_ok and pdf27_ok and sk27_ok,
+       "ph=%s pt=%s pdf=%s sk=%s" % (ph27_ok, pt27_ok, pdf27_ok, sk27_ok))
 
 
 def test_contract_matrix():

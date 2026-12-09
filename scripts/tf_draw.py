@@ -43,7 +43,7 @@ _COMPARTMENT_PALETTES = {
 }
 
 DEFAULT_STYLE = {
-  "version": "0.1.20",
+  "version": "0.1.21",
   "pages": {"single": 85, "double": 180, "slide": 254},
   "max_height_mm": 240,
   "margin_mm": 4,
@@ -62,6 +62,7 @@ DEFAULT_STYLE = {
     "dependency": {"stroke": "#86198f", "dash": "5 2 1 2", "width": 1.0, "label": "dependency"},
     "recycle": {"stroke": "#0f766e", "dash": "8 3", "width": 1.2, "label": "recycle"},
     "waste": {"stroke": "#7c2d12", "dash": "1.5 3", "width": 1.15, "label": "waste / outlet"},
+    "physical": {"stroke": "#334155", "dash": "", "width": 1.35, "label": "physical connection", "marker": "none"},
     "activate": {"stroke": "#166534", "dash": "", "width": 1.35, "label": "activation", "marker": "arrow"},
     "inhibit": {"stroke": "#b91c1c", "dash": "", "width": 1.35, "label": "inhibition", "marker": "tbar"},
     "catalyze": {"stroke": "#6d28d9", "dash": "4 2.5", "width": 1.2, "label": "catalysis", "marker": "circle"},
@@ -71,7 +72,8 @@ DEFAULT_STYLE = {
   "assumed": {"dash": "3 3", "label": "assumed, to be confirmed"},
   "legend_zh": {"material": u"\u7269\u6599\u6d41", "energy": u"\u80fd\u91cf", "signal": u"\u4fe1\u53f7/\u63a7\u5236",
                   "sequence": u"\u987a\u5e8f", "dependency": u"\u4f9d\u8d56", "recycle": u"\u5faa\u73af",
-                  "waste": u"\u5e9f\u6599/\u6392\u51fa", "activate": u"\u6fc0\u6d3b", "inhibit": u"\u6291\u5236",
+                  "waste": u"\u5e9f\u6599/\u6392\u51fa", "physical": u"\u7269\u7406\u8fde\u63a5",
+                  "activate": u"\u6fc0\u6d3b", "inhibit": u"\u6291\u5236",
                   "catalyze": u"\u50ac\u5316", "bind": u"\u7ed3\u5408", "assumed": u"\u5047\u5b9a\uff0c\u5f85\u786e\u8ba4"},
   "icon_palettes": dict((k, list(v)) for k, v in _ICON_PALETTES.items()),
   "group_palettes": dict((k, dict(v)) for k, v in _GROUP_PALETTES.items()),
@@ -4058,7 +4060,9 @@ def _edge_terminal(kind, tip, before, stroke, scale, look):
     Zero <polygon> primitives and zero elliptical 'A' arcs."""
   marker = str((look or {}).get("marker", "")).lower()
   if not marker:
-    marker = {"inhibit": "tbar", "catalyze": "circle", "bind": "diamond"}.get(kind, "arrow")
+    marker = {"inhibit": "tbar", "catalyze": "circle", "bind": "diamond", "physical": "none"}.get(kind, "arrow")
+  if marker == "none":
+    return tip, "", "none"
   dx, dy = tip[0] - before[0], tip[1] - before[1]
   norm = math.hypot(dx, dy) or 1.0
   ux, uy = dx / norm, dy / norm
@@ -4325,6 +4329,10 @@ def render_figure(ledger, fig, style=None, units=None):
   add("</g>")
 
   drawn_ports = {}
+  named_port_marks = []
+  seen_port_marks = set()
+  rendered_edge_segs = []
+  _generic_port_skip = frozenset(("", "left", "right", "top", "bottom", "in", "out"))
   layer("edges")
   for item in figure.edges:
     record = item["record"]
@@ -4332,6 +4340,8 @@ def render_figure(ledger, fig, style=None, units=None):
     dash = style["assumed"]["dash"] if record.get("_tier") == "assumed" else look["dash"]
     raw_pts = item["points"]
     points = [(X(p[0]), Y(p[1])) for p in raw_pts]
+    for _si in range(len(points) - 1):
+      rendered_edge_segs.append((points[_si], points[_si + 1]))
     a_box = (figure.nodes.get(record["a"]) or {}).get("box")
     b_box = (figure.nodes.get(record["b"]) or {}).get("box")
     if len(raw_pts) >= 2:
@@ -4341,15 +4351,25 @@ def render_figure(ledger, fig, style=None, units=None):
         "from_xy": [round(points[0][0], 2), round(points[0][1], 2)],
         "to_xy": [round(points[-1][0], 2), round(points[-1][1], 2)],
       }
+      for _pf, _nid, _pt, _adj, _is_tgt in (
+        ("a_port", record["a"], points[0], points[1], False),
+        ("b_port", record["b"], points[-1], points[-2], True),
+      ):
+        _praw = str(record.get(_pf) or "").strip()
+        _pkey = tf_core.port_key(_praw)
+        if _pkey not in _generic_port_skip and (_nid, _pkey) not in seen_port_marks:
+          seen_port_marks.add((_nid, _pkey))
+          named_port_marks.append((_nid, _pkey, _praw, _pt, _adj, look["stroke"], _is_tgt))
     line_end, marker_svg, marker_kind = _edge_terminal(item["kind"], points[-1], points[-2], look["stroke"], scale, look)
     line = points[:-1] + [line_end]
     a_lbl = (ledger.get(record["a"]) or {}).get("label", record["a"])
     b_lbl = (ledger.get(record["b"]) or {}).get("label", record["b"])
-    dm_attr = (' data-marker=%s' % quoteattr(marker_kind)) if marker_kind in ("tbar", "circle", "diamond") else ""
+    dm_attr = (' data-marker=%s' % quoteattr(marker_kind)) if marker_kind in ("tbar", "circle", "diamond", "none") else ""
+    conn_sym = " -- " if marker_kind == "none" else " -> "
     add('<g id=%s data-kind=%s%s data-from=%s data-to=%s data-src=%s><title>%s</title>%s' % (
       quoteattr(record["id"]), quoteattr(item["kind"]), dm_attr, quoteattr(record["a"]), quoteattr(record["b"]),
       quoteattr(_data_src(record)),
-      escape("%s -> %s" % (a_lbl, b_lbl)), desc_str(record)))
+      escape("%s%s%s" % (a_lbl, conn_sym, b_lbl)), desc_str(record)))
     dash_attr = ""
     if dash:
       dvals = [S(float(v)) for v in dash.split()]
@@ -4379,7 +4399,8 @@ def render_figure(ledger, fig, style=None, units=None):
                           p_end[1] + (p_prev[1] - p_end[1]) * (take / d_last))
           add('<path d="M%s,%s L%s,%s" fill="none" stroke="%s" stroke-width="%s" stroke-linecap="round"/>' % (
             fmt(c0[0]), fmt(c0[1]), fmt(p_end[0]), fmt(p_end[1]), look["stroke"], fmt(S(look["width"]))))
-    add(marker_svg)
+    if marker_svg:
+      add(marker_svg)
     add("</g>")
   rel_style = style.get("rel") or {}
   rel_stroke = rel_style.get("stroke", "#64748b")
@@ -4503,13 +4524,23 @@ def render_figure(ledger, fig, style=None, units=None):
       add('<text x="%s" y="%s" font-size="%s" text-anchor="middle" fill="#ffffff" font-weight="bold">%s</text>' % (
         fmt(x), fmt(y + badge_px * 0.35), fmt(badge_px), escape(step_txt)))
     add("</g>")
+  for _nid, _pkey, _praw, _pt, _adj, _pstk, _is_tgt in named_port_marks:
+    _pid = "port-%s-%s" % (_nid, _pkey)
+    add('<g id=%s data-kind="port" data-node=%s data-port=%s><title>%s</title>'
+      '<circle cx="%s" cy="%s" r="%s" fill="#ffffff" stroke="%s" stroke-width="%s"/>'
+      '<circle cx="%s" cy="%s" r="%s" fill="%s"/></g>' % (
+        quoteattr(_pid), quoteattr(_nid), quoteattr(_pkey), escape("%s: %s" % (_nid, _praw)),
+        fmt(_pt[0]), fmt(_pt[1]), fmt(S(2.5)), _pstk, fmt(S(1.15)),
+        fmt(_pt[0]), fmt(_pt[1]), fmt(S(1.05)), _pstk))
   add("</g>")
 
   layer("labels")
   aligns = getattr(figure, "title_align", {}) or {}
+  used_svg_rects = [(x, y, w, h) for _, x, y, w, h in label_boxes]
   for gid, box, group_label in group_titles:      # prominent accented header badges with adaptive left/right alignment (D39/D40)
     bx, by, bw, bh = group_title_box(figure, gid, style)
     rx_b, ry_b, rw_b, rh_b = X(bx), Y(by), S(bw), S(bh)
+    used_svg_rects.append((rx_b, ry_b, rw_b, rh_b))
     is_p = is_panel(figure.groups[gid]["record"])
     _, gpal, _ = group_pals.get(gid, (None, None, False))
     add('<g id=%s data-kind="group-label">' % quoteattr(gid + "-label"))
@@ -4536,7 +4567,7 @@ def render_figure(ledger, fig, style=None, units=None):
   edge_px = fonts["edge"] * PX_PER_PT
   pill_strokes = {"material": "#cbd5e1", "energy": "#fdba74", "signal": "#bfdbfe",
           "sequence": "#cbd5e1", "dependency": "#e9d5ff", "recycle": "#99f6e4", "waste": "#d6b49e",
-          "activate": "#86efac", "inhibit": "#fca5a5", "catalyze": "#c4b5fd", "bind": "#7dd3fc"}
+          "physical": "#94a3b8", "activate": "#86efac", "inhibit": "#fca5a5", "catalyze": "#c4b5fd", "bind": "#7dd3fc"}
   for item in figure.edges:
     if not item["label"] or not item["label_at"]:
       continue
@@ -4570,6 +4601,7 @@ def render_figure(ledger, fig, style=None, units=None):
           fmt(S(3.8)), pstroke, fmt(S(0.85))))
       text_el(cx, cy - pill_h / 2.0 + top_pad, item["label"], S(edge_px))
       add("</g>")
+      used_svg_rects.append((cx - pill_h / 2.0, cy - pill_w / 2.0, pill_h, pill_w))
     else:
       add('<g id=%s data-kind="edge-label"><rect x="%s" y="%s" width="%s" height="%s" rx="%s" fill="#ffffff" fill-opacity="0.97" '
         'stroke="%s" stroke-width="%s" filter="url(#pill-shadow)"/>' % (
@@ -4578,7 +4610,51 @@ def render_figure(ledger, fig, style=None, units=None):
       for li, ltxt in enumerate(llines):
         text_el(cx, cy + li * line_step, ltxt, S(edge_px))
       add("</g>")
+      used_svg_rects.append((cx - pill_w / 2.0, cy - top_pad, pill_w, pill_h))
     labels.append(item["label"])
+  if named_port_marks:
+    p_svg_px = max((tf_core.MIN_TEXT_PT + 0.12) * PX_PER_PT, S(fonts["edge"] * PX_PER_PT * 0.90))
+    c_ymin = oy + title_h * scale + 1.0
+    c_ymax = oy + (title_h + figure.height) * scale - 1.0
+    for _nid, _pkey, _praw, _pt, _adj, _pstk, _is_tgt in named_port_marks:
+      _ptxt = _praw.replace("_", " ").strip()
+      if not _ptxt or len(_ptxt) > 18:
+        continue
+      _pw = text_width(_ptxt, p_svg_px) + S(7.0)
+      _ph = p_svg_px * 1.34
+      _dx, _dy = _adj[0] - _pt[0], _adj[1] - _pt[1]
+      _dn = math.hypot(_dx, _dy) or 1.0
+      _ux, _uy = _dx / _dn, _dy / _dn
+      _pxv, _pyv = -_uy, _ux
+      _horiz = abs(_ux) >= abs(_uy)
+      _base_d = ((13.5 if _is_tgt else 8.0) * scale) + (_pw * 0.5 if _horiz else _ph * 0.5)
+      _perp_d = (_ph * 0.56 if _horiz else _pw * 0.56) + S(3.5)
+      _placed = None
+      for _dm in (0.0, S(6.0)):
+        for _ps in (1.0, -1.0):
+          _ccx = _pt[0] + _ux * (_base_d + _dm) + _pxv * _perp_d * _ps
+          _ccy = _pt[1] + _uy * (_base_d + _dm) + _pyv * _perp_d * _ps
+          _r = (_ccx - _pw / 2.0, _ccy - _ph / 2.0, _pw, _ph)
+          if _r[0] < margin + 1.0 or _r[0] + _r[2] > W - margin - 1.0 or _r[1] < c_ymin or _r[1] + _r[3] > c_ymax:
+            continue
+          if any(boxes_meet(_r, _ob, S(2.0)) for _ob in used_svg_rects):
+            continue
+          if any(seg_hits(_s0, _s1, _r, S(2.4)) for _s0, _s1 in rendered_edge_segs):
+            continue
+          _placed = (_ccx, _ccy, _r)
+          break
+        if _placed:
+          break
+      if _placed:
+        _ccx, _ccy, _r = _placed
+        used_svg_rects.append(_r)
+        add('<g id=%s data-kind="port-label" data-node=%s data-port=%s>'
+          '<rect x="%s" y="%s" width="%s" height="%s" rx="%s" fill="#f8fafc" fill-opacity="0.96" stroke="#94a3b8" stroke-width="%s"/>'
+          '<text x="%s" y="%s" font-size="%s" text-anchor="middle" fill="%s">%s</text></g>' % (
+            quoteattr("port-lbl-%s-%s" % (_nid, _pkey)), quoteattr(_nid), quoteattr(_pkey),
+            fmt(_r[0]), fmt(_r[1]), fmt(_r[2]), fmt(_r[3]), fmt(S(2.6)), fmt(S(0.65)),
+            fmt(_ccx), fmt(_ccy + p_svg_px * 0.34), fmt(p_svg_px), param_fill, rich_text(_ptxt)))
+        labels.append(_ptxt)
   add("</g>")
 
   footer_y = title_h + figure.height
@@ -4622,7 +4698,7 @@ def render_figure(ledger, fig, style=None, units=None):
         d_attr = (' stroke-dasharray="%s"' % " ".join(fmt(S(float(v))) for v in dash.split())) if dash else ""
         add('<g id=%s data-kind="legend">' % quoteattr("legend-" + kind))
         marker_k = str((look or {}).get("marker", "")).lower() or {
-          "inhibit": "tbar", "catalyze": "circle", "bind": "diamond"
+          "inhibit": "tbar", "catalyze": "circle", "bind": "diamond", "physical": "none"
         }.get(kind, "arrow")
         if kind == "assumed":
           add('<rect x="%s" y="%s" width="%s" height="%s" rx="%s" fill="#ffffff" stroke="%s" stroke-width="%s"%s/>' % (
@@ -4633,6 +4709,9 @@ def render_figure(ledger, fig, style=None, units=None):
             fmt(lx + S(2.0)), fmt(sw_y), fmt(lx + S(24.0)), fmt(sw_y), look["stroke"], fmt(S(sw_w)), d_attr))
           add('<circle cx="%s" cy="%s" r="%s" fill="%s"/>' % (fmt(lx + S(2.0)), fmt(sw_y), fmt(S(1.6)), look["stroke"]))
           add('<circle cx="%s" cy="%s" r="%s" fill="%s"/>' % (fmt(lx + S(24.0)), fmt(sw_y), fmt(S(1.6)), look["stroke"]))
+        elif marker_k == "none":
+          add('<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-width="%s" stroke-linecap="round"%s/>' % (
+            fmt(lx), fmt(sw_y), fmt(lx + S(26.0)), fmt(sw_y), look["stroke"], fmt(S(sw_w)), d_attr))
         elif marker_k == "tbar":
           add('<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-width="%s" stroke-linecap="round"%s/>' % (
             fmt(lx), fmt(sw_y), fmt(lx + S(23.5)), fmt(sw_y), look["stroke"], fmt(S(sw_w)), d_attr))

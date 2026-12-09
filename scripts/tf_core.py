@@ -11,17 +11,18 @@ import re
 import time
 import unicodedata
 
-VERSION = "0.1.20"
+VERSION = "0.1.21"
 MIN_TEXT_PT = 6.0          # smallest text a delivered figure may show (gating, K3)
 MAX_PAGE_HEIGHT_MM = 297.0
 
 EVIDENCE_KINDS = ("material", "text", "pdf", "data", "art", "workorder")
-EDGE_KINDS = ("material", "energy", "signal", "sequence", "dependency", "recycle", "waste",
+EDGE_KINDS = ("material", "energy", "signal", "sequence", "dependency", "recycle", "waste", "physical",
         "activate", "inhibit", "catalyze", "bind")
 _EK_MAP = dict((a, k) for k, ws in (
   ("inhibit", "inhibits inhibition repress represses repression block blocks suppress suppresses"),
   ("activate", "activates activation promote promotes induce induces upregulate upregulates"),
   ("catalyze", "catalyzes catalysis"), ("bind", "binds binding interact interacts"),
+  ("physical", "physical_connection physical-connection undirected mount mounted coupled coupling flange joint"),
 ) for a in ws.split())
 FIG_KINDS = ("apparatus", "process", "flow", "route", "mechanism", "chart")
 _FK_MAP = {"pathway": "mechanism", "biology": "mechanism", "plot": "chart", "graph": "chart"}
@@ -2389,7 +2390,14 @@ _DEFAULT_SYMBOL_WORDS = tuple((k, tuple(ws.split("|"))) for k, ws in (x.split(":
   "vessel:photoreactor|reactor|vessel|flask|autoclave|beaker|cell|chamber"
 ).split(";")))
 _DEFAULT_GENERIC_PORTS = {"left": ("left", None), "right": ("right", None), "top": ("top", None), "bottom": ("bottom", None),
-              "in": (None, "in"), "inlet": (None, "in"), "out": (None, "out"), "outlet": (None, "out")}
+              "in": (None, "in"), "inlet": (None, "in"), "out": (None, "out"), "outlet": (None, "out"),
+              "feed": (None, "in"), "gas_in": (None, "in"), "liquid_in": (None, "in"), "sample_in": (None, "in"),
+              "sweep_in": (None, "in"), "coolant_in": (None, "in"), "purge": (None, "in"),
+              "vent": (None, "out"), "drain": (None, "out"), "gas_out": (None, "out"), "liquid_out": (None, "out"),
+              "sample_out": (None, "out"), "sweep_out": (None, "out"), "coolant_out": (None, "out"),
+              "permeate": (None, "out"), "retentate": (None, "out"), "exhaust": (None, "out"),
+              "product": (None, "out"), "waste": (None, "out"),
+              "anode": (None, None), "cathode": (None, None), "reflux": (None, None), "bypass": (None, None)}
 _DP_SD, _DP_WY = {"l": "left", "r": "right", "t": "top", "b": "bottom"}, {"i": "in", "o": "out", "b": "both"}
 _DEFAULT_SYMBOL_PORTS = dict((s, dict((p, (_DP_SD[sd], _DP_WY[wy], tuple(ws.split("|")))) for p, sd, wy, ws in (it.split(",", 3) for it in ps.split(";")))) for s, ps in (
   ("bioreactor", "feed,t,i,feed|media;air_in,b,i,air|sparger;vent,t,o,vent|exhaust;sample,r,o,sample;harvest,b,o,harvest|drain"),
@@ -2870,7 +2878,7 @@ def run_rules(ledger, units):
     elif not has_a and not has_b:
       ledger.find("B21", "WARN", edge["id"], "relation_weakly_supported: the cited text names neither %s nor %s; cite the "
             "units that name them (s, s2)" % (a.get("label"), b.get("label")), cited[0]["text"], hint=True)
-    elif edge["id"] not in done:
+    elif edge["id"] not in done and edge.get("kind") != "physical":
       for unit in cited:
         verdict = direction_verdict(norm(unit["text"]), a_names, b_names)
         if verdict == "reversed":
@@ -2893,7 +2901,7 @@ def run_rules(ledger, units):
   # B11 step numbers: scoped per (fig_id, panel_id); legal parallel alternatives share identical parents/children
   parents_of, children_of = {}, {}
   for edge in edges:
-    if edge.get("kind") not in ("recycle", "dependency"):
+    if edge.get("kind") not in ("recycle", "dependency", "physical"):
       parents_of.setdefault(edge["b"], set()).add(edge["a"])
       children_of.setdefault(edge["a"], set()).add(edge["b"])
   figs_list = ledger.figs()
@@ -3033,7 +3041,7 @@ def run_rules(ledger, units):
   for edge in edges:
     kind = edge.get("kind", "sequence")
     a_n, b_n = step_of.get(edge["a"]), step_of.get(edge["b"])
-    if a_n is None or b_n is None or kind in ("recycle", "dependency", "signal", "activate", "inhibit", "catalyze", "bind") or b_n > a_n:
+    if a_n is None or b_n is None or kind in ("recycle", "dependency", "signal", "physical", "activate", "inhibit", "catalyze", "bind") or b_n > a_n:
       continue
     if kind != "sequence" and edge["id"] in done:
       continue
@@ -3050,7 +3058,7 @@ def run_rules(ledger, units):
             "mark it recycle, or ack with a why" % span_msg)
 
   # B27 directed cycle without recycle (exempts bio regulatory/mechanism/compartment cycles & loops with recycle)
-  skip_k = ("recycle", "dependency", "signal", "activate", "inhibit", "catalyze", "bind")
+  skip_k = ("recycle", "dependency", "signal", "physical", "activate", "inhibit", "catalyze", "bind")
   def _in_comp(nd):
     gid, sg = (nd.get("group") if nd else None), set()
     while gid in all_groups and gid not in sg:

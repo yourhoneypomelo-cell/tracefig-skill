@@ -1,12 +1,12 @@
 # TraceFig Official Rubric Evidence Map
 
-Version 0.1.20. Maps all 16 official scoring items across 5 evaluation dimensions (100 base points) plus the public GitHub bonus (+5 points) to TraceFig package files, commands, checks, and `/app/output/` deliverables.
+Version 0.1.21. Maps all 16 official scoring items across 5 evaluation dimensions (100 base points) plus the public GitHub bonus (+5 points) to TraceFig package files, commands, checks, and `/app/output/` deliverables.
 
 ## 1. Official 16-Item Scoring Map (+5 GitHub Bonus)
 
 | # | Dimension (Pts) | Item (Pts) | Package Files & Commands | Runtime Checks & `/app/output/` Deliverables |
 | --- | --- | --- | --- | --- |
-| 1 | Actual Effect (40) | Task completion (15) | `SKILL.md`, `tracefig.py` (`start`/`build`/`undo`), `tf_draw.py` (32 icons, SBGN bio, multi-panel), `tf_edit.py` (`svgop`), `tf_chart.py` (verbatim charts) | Layered `<name>.svg`, `<name>.pdf`, `<name>.png`, `figure_review.md`, `<= 48 KB` `result.json`, `K1`–`K6` |
+| 1 | Actual Effect (40) | Task completion (15) | `SKILL.md`, `tracefig.py` (`start`/`build`/`undo`), `tf_draw.py` (37 icons, SBGN bio, multi-panel), `tf_edit.py` (`svgop`), `tf_chart.py` (verbatim charts) | Layered `<name>.svg`, `<name>.pdf`, `<name>.png`, `figure_review.md`, `<= 48 KB` `result.json`, `K1`–`K6` |
 | 2 | Actual Effect (40) | Correctness (15) | `tf_core.py` (`B03`/`B04`/`B09`/`B11`/`B19`–`B22`/`B26`–`B31`), `tf_chart.py` (`plotted_equals_source`, `N/R` gaps), `resources/symbols.json` | `K6`, `self_audit` (`values_withheld`), `stream_register`/`connection_ports`, `RELATION`/`VALUE REVIEW` |
 | 3 | Actual Effect (40) | Completeness (5) | `tf_core.py` (`NOT IN LEDGER`, `wo:` prefix match), `tf_draw.py` (always-on legend, 2-row narrow wrap), `tf_out.py` (`six_elements`) | `six_elements` (6/6 across engine, `edit-svg`, `chart`), `I3`, `I8`, `I9`, `K5` |
 | 4 | Actual Effect (40) | Verifiability (5) | `tf_out.py` (real `in_svg`, live `I11`, `I2`, `I4`, `I5`, `I12`, `before_after_svg`, `human_confirmation`, `decisions`, `figure_review.md`), atomic publish | `<name>.spec.json`, `versions/`, `content_map.json` (SHA-256), `change_records` (`basis_text`), SVG `<desc>` + `data-src` |
@@ -19,7 +19,7 @@ Version 0.1.20. Maps all 16 official scoring items across 5 evaluation dimension
 | 11 | Reliability (10) | Invocation & UX (3) | `SKILL.md` (`<= 6.6 KB`, `description <= 500` UTF-16, `Review, always:`, no-script guardrail), `tracefig.py` (`NEXT:` on every command, `help`) | `preflight` (`PREFLIGHT_OK`), clean 4-step workflow (`start` -> `source_digest.txt` -> `build` -> review) |
 | 12 | Reliability (10) | Run stability (4) | `tf_draw.py` (deterministic SVG, `<path>` icons), `tf_chart.py` (`TRACEFIG_NO_MPL=1` fallback), `tf_out.py` (multi-backend fallback, `fitz_svg`), `undo` | `I5` byte determinism, `I2` embedded fonts, `K2`/`K3` without browser, `<= 48 KB` `result.json` |
 | 13 | Reliability (10) | Exception handling (3) | `tf_out.py` (`exception_scan`, neutral wording), `tf_core.py` (`input_unreadable`, `B04` withhold, `B25` rollback), `tf_chart.py` (`missing_data`) | `exceptions` with non-null actions, `exception_scan`, `uncertainty`, `status_meaning`, `crash()` handler |
-| 14 | Ecosystem (10) | Documentation (3) | `README.md` (Mermaid), `SKILL.md`, `CHANGELOG.md`, `LICENSE.txt`, `references/method.md`, `spec.md`, `failure-catalog.md`, `rubric-map.md`, `examples/README.md` | Complete install, 3-mode routing, export parameters, minimal example, limits, version `0.1.20` parity (`preflight`) |
+| 14 | Ecosystem (10) | Documentation (3) | `README.md` (Mermaid), `SKILL.md`, `CHANGELOG.md`, `LICENSE.txt`, `references/method.md`, `spec.md`, `failure-catalog.md`, `rubric-map.md`, `examples/README.md` | Complete install, 3-mode routing, export parameters, minimal example, limits, version `0.1.21` parity (`preflight`) |
 | 15 | Ecosystem (10) | Resource reusability (4) | `resources/symbols.json` (32), `layouts.json` (6), `styles.json`, `lexicon.json`, `examples/synthetic-cases.json`, `tf_out.py export` CLI | Reusable standalone SVG exporter + `K1`–`K3` checker, runtime-extensible JSON symbol/layout libraries |
 | 16 | Ecosystem (10) | Sharing value (3) | `references/method.md` (Dual-Encoded Legend spec, empirical lessons, 3-mode matrix), `references/failure-catalog.md` | Standalone CVD/grayscale-safe legend specification, failure catalog, honest scope boundaries |
 | Bonus | GitHub (+5) | Public repo link (+5) | `GITHUB_URL.txt` (pinned public tag URL at root) | Anonymous HTTP 200 parity, zero secrets/symlinks, within package byte/file limits (`preflight`) |

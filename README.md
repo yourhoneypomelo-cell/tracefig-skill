@@ -1,6 +1,6 @@
 # TraceFig
 
-Version 0.1.20. A source-bound scientific figure compiler packaged as an Agent Skill for the DeepSeek Harness. Compiles experimental apparatus diagrams, process/material flows, technical routes, biological mechanisms/pathways, quantitative data charts, and byte-preserving SVG edits into verified vector SVG, PDF, 300 DPI PNG, `figure_review.md`, and `<= 48 KB` `result.json`.
+Version 0.1.21. A source-bound scientific figure compiler packaged as an Agent Skill for the DeepSeek Harness. Compiles experimental apparatus diagrams, process/material flows, technical routes, biological mechanisms/pathways, quantitative data charts, and byte-preserving SVG edits into verified vector SVG, PDF, 300 DPI PNG, `figure_review.md`, and `<= 48 KB` `result.json`.
 
 ## Workflow
 
@@ -10,7 +10,7 @@ flowchart LR
     ST --> DG["source_digest.txt (<=48 KB, 1 read_file)"]
     DG --> SP["spec/01-main.json (<=25 records/file)"]
     SP --> R{"3 Clean Modes"}
-    R -->|"default"| GEN["generate (tf_draw: 32 icons, SBGN bio)"]
+    R -->|"default"| GEN["generate (tf_draw: 37 icons, SBGN bio)"]
     R -->|"supplied SVG"| EDT["edit-svg (tf_edit: atomic svgop)"]
     R -->|"numeric table + chart"| CHT["chart (tf_chart: verbatim + N/R gaps)"]
     GEN --> OUT["build: PDF + 300 DPI PNG + K1-K6"]
@@ -40,12 +40,12 @@ python3 /skills/weekly-skill/scripts/tf_out.py export IN.svg --out-dir DIR [--dp
 
 - **One-call intake (`source_digest.txt`)**: `start` indexes `/input` (JSON, Markdown, PDF, DOCX, PPTX, XML, HTML, CSV, TSV, XLSX, YAML, SVG, rasters) and writes `<= 48 KB` `/app/work/tracefig/source_digest.txt` so the Agent reads the whole case in one `read_file` call.
 - **3 clean modes**:
-  - `generate` (default): apparatus, process/material flows, technical routes, and biological mechanisms/pathways (`activate`/`inhibit`/`catalyze`/`bind` SBGN arrows + 32 MuPDF-safe `<path>` icons loaded from `resources/symbols.json` + 6 layout templates from `resources/layouts.json`).
+  - `generate` (default): apparatus, process/material flows, technical routes, and biological mechanisms/pathways (`physical` undirected connections + `activate`/`inhibit`/`catalyze`/`bind` SBGN arrows + 37 MuPDF-safe `<path>` icons + named SVG port markers loaded from `resources/symbols.json` + 6 layout templates from `resources/layouts.json`).
   - `edit-svg`: atomic compare-and-swap `svgop` patching with inline CSS `style` support and `K1` untouched-byte proof.
   - `chart`: verbatim CSV/TSV/XLSX plotting (`tf_chart.py`, matplotlib with pure-stdlib SVG fallback under `TRACEFIG_NO_MPL=1`), keeping `N/R` cells as gaps (never imputed) and verifying `plotted_equals_source`.
-- **Visual craft (v0.1.20)**: 32 multi-tone cutaway icons (zero `<polygon>` / elliptical arcs) with inset icon wells, flat WCAG AAA (`>= 14.4:1`) Nature/Science/Chem zone & bio compartment palettes (organelle double membranes), card top accent stripes, clean bold-title/subtitle `tag` hierarchy, dimensionless-unit cleanup (`pH`/`OD600`), rounded legend bands, and stem-guarded chart axis/legend/footnote humanization.
+- **Visual craft (v0.1.21)**: 37 multi-tone cutaway icons (zero `<polygon>` / elliptical arcs) with inset icon wells, optional named SVG port markers/labels, undirected `physical` connections, flat WCAG AAA (`>= 14.4:1`) Nature/Science/Chem zone & bio compartment palettes (organelle double membranes), card top accent stripes, clean bold-title/subtitle `tag` hierarchy, dimensionless-unit cleanup (`pH`/`OD600`), rounded legend bands, and stem-guarded chart axis/legend/footnote humanization.
 - **Outputs in `/app/output`**: layered `<name>.svg` (Inkscape layers, live `<text>`, `<desc>`/`data-src` citations), 1-page vector `<name>.pdf`, 300 DPI `<name>.png`, preserved `versions/`, scoped `*-before-after.png`, standalone `figure_review.md`, full `content_map.json` when spilled, and judge-first `<= 48 KB` `result.json` written last.
-- **Libraries & docs**: `resources/symbols.json` (32 icons), `resources/layouts.json` (6 templates), `resources/styles.json` (WCAG AA/AAA CVD-safe palette), `resources/lexicon.json`, `references/method.md`, `references/spec.md`, `references/rubric-map.md`, `references/failure-catalog.md`, `examples/README.md`, `CHANGELOG.md`, `GITHUB_URL.txt`.
+- **Libraries & docs**: `resources/symbols.json` (37 icons), `resources/layouts.json` (6 templates), `resources/styles.json` (12 edge kinds, WCAG AA/AAA CVD-safe palette), `resources/lexicon.json`, `references/method.md`, `references/spec.md`, `references/rubric-map.md`, `references/failure-catalog.md`, `examples/README.md`, `CHANGELOG.md`, `GITHUB_URL.txt`.
 
 ## Export Parameters
 

@@ -1,16 +1,16 @@
 # TraceFig Method Specification
 
-Version 0.1.20. Structured methodology, export parameters, innovation boundaries, and shareable visual design guidelines for source-bound scientific diagrams and quantitative charts.
+Version 0.1.21. Structured methodology, export parameters, innovation boundaries, and shareable visual design guidelines for source-bound scientific diagrams and quantitative charts.
 
 ## 1. 实体抽取与一跳摘要 (Entity Extraction & Digest Intake)
 
 - `tracefig.py start` indexes every `/input` file (JSON paragraphs, Markdown, text, PDF, DOCX/PPTX/XML/HTML, CSV/TSV/XLSX, YAML, supplied SVGs, rasters) into addressable `[UNIT_ID]` items and writes `<= 48 KB` `/app/work/tracefig/source_digest.txt` containing contract fields, `task.md`, workorder leaves (`[wo:...]`), supplied artifact inventories (SVG element counts, tabular sheets/headers/`N/R` hints, rasters), candidate entities/quantities, and indexed leaf units so the Agent reads the case in one `read_file` call.
-- Drawn parts, materials, biomolecules, stages, or steps are declared as `node` records (`N01, N02, ...`) with grounded `label`, matching-only `alias`, integer `count` (`B29`), optional `sym` (32 icons loaded from `resources/symbols.json`), and `s`/`s2` citations.
+- Drawn parts, materials, biomolecules, stages, or steps are declared as `node` records (`N01, N02, ...`) with grounded `label`, matching-only `alias`, integer `count` (`B29`), optional `sym` (37 icons loaded from `resources/symbols.json`), and `s`/`s2` citations.
 - Grounding normalizes short codes (`C-1`, `R1`, `N2`), spaced chemical formulas (`CO 2` -> `CO2`), and scientific notation (`10^-3`, `5 × 10^4`, `1.0e-3`). Rules `B03`, `B04` (withholding ungrounded numbers), `B07`, `B19`/`B20`, and `NOT IN LEDGER` prevent omitted parts and fabricated numbers.
 
 ## 2. 连接关系、流向表达与生物调控 (Connections, Flow Representation & SBGN Bio Edges)
 
-- Directed `edge` records encode `a -> b` with `kind`: schematic/process (`material`, `energy`, `signal`, `sequence`, `dependency`, `recycle`, `waste`) plus SBGN biological regulation (`activate`, `inhibit`, `catalyze`, `bind`), optional `label`, and named ports (`a_port`/`b_port`). In multi-figure runs, `group`, `edge`, `rel`, and `note` inherit `fig` automatically.
+- Directed `edge` records encode `a -> b` with `kind`: schematic/process (`material`, `energy`, `signal`, `sequence`, `dependency`, `recycle`, `waste`, `physical` (undirected)) plus SBGN biological regulation (`activate`, `inhibit`, `catalyze`, `bind`), optional `label`, and named ports (`a_port`/`b_port`). In multi-figure runs, `group`, `edge`, `rel`, and `note` inherit `fig` automatically.
 - Spatial containment/adjacency (`inside`, `adjacent`, `above`, `below`, `left_of`, `right_of`) uses `rel` rendered as dotted connectors with endpoint circles.
 - Rules `B08`, `B09` (reversed flow vs sentence, active/passive, skips negation), `B21`, `B22` (named port validation; `port_direction`/`port_conflict` are `CONFLICT`), `B28`, and `B30` (isolated node) enforce topological soundness.
 
@@ -38,7 +38,7 @@ Version 0.1.20. Structured methodology, export parameters, innovation boundaries
 
 ## 6. Innovation Boundary & Known Limits
 
-| Criterion | Freehand LLM SVG | Graphviz / Mermaid | matplotlib / TikZ | **TraceFig (v0.1.20)** |
+| Criterion | Freehand LLM SVG | Graphviz / Mermaid | matplotlib / TikZ | **TraceFig (v0.1.21)** |
 | --- | --- | --- | --- | --- |
 | Source grounding | Prone to invented values | None | None | **Ledger IR (`s`/`s2`), `B03`/`B04`/`B19`/`B20`, `plotted_equals_source`** |
 | Flow/port/step audit | None | Syntax only | None | **Blocking `CONFLICT` rules (`B09`, `B22`, `B26`, `B29`–`B31`, `K6`)** |
