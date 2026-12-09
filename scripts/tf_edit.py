@@ -157,7 +157,7 @@ def normalize_css_value(prop, val):
   if pl == "stroke-dasharray":
     if cl.lower() == "none": return "none"
     ns = number_list(cl); return " ".join(_fnum(x) for x in ns) if ns else re.sub(r"[\s,]+", " ", cl).lower()
-  if pl in ("stroke-width", "opacity", "fill-opacity", "stroke-opacity", "stroke-dashoffset"):
+  if pl in ("stroke-width", "font-size", "opacity", "fill-opacity", "stroke-opacity", "stroke-dashoffset"):
     m = re.match(r"^([-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)\s*(?:px)?$", cl, flags=re.I)
     if m: return _fnum(float(m.group(1)))
   return re.sub(r"\s+", " ", cl).lower()
@@ -506,14 +506,39 @@ def _box_bbox(el, mat, api):
   gp = [_am(mat, p) for p in pts]; xs, ys = [p[0] for p in gp], [p[1] for p in gp]
   bx, by, bw, bh = min(xs), min(ys), max(xs)-min(xs), max(ys)-min(ys)
   return None if (bw <= 0 or bh <= 0 or (tg == "polygon" and bw*bh < 200.0)) else (bx, by, bw, bh)
-def _el_gbb(els, el, ms, api):
+def _el_gbb(els, el, ms, api, _seen=None):
   bb = _box_bbox(el, ms[el["index"]], api)
   if bb: return bb
+  def _rbb(m, rx, ry, rw, rh):
+    gp = [_am(m, p) for p in ((rx, ry), (rx+rw, ry), (rx+rw, ry+rh), (rx, ry+rh))]
+    xs, ys = [p[0] for p in gp], [p[1] for p in gp]; return (min(xs), min(ys), max(xs)-min(xs), max(ys)-min(ys))
   if el["tag"] == "use":
     x, y, w, h = (_fn(el["attrs"].get(k)) for k in ("x", "y", "width", "height"))
-    if w > 0 and h > 0:
-      gp = [_am(ms[el["index"]], p) for p in ((x, y), (x+w, y), (x+w, y+h), (x, y+h))]
-      xs, ys = [p[0] for p in gp], [p[1] for p in gp]; return (min(xs), min(ys), max(xs)-min(xs), max(ys)-min(ys))
+    if w > 0 and h > 0: return _rbb(ms[el["index"]], x, y, w, h)
+    href = (el["attrs"].get("href") or el["attrs"].get("xlink:href") or "").strip()
+    rid = href[1:] if href.startswith("#") else ""
+    if rid and rid not in (_seen or ()):
+      ref = next((e for e in els if e["attrs"].get("id") == rid), None)
+      if ref is not None:
+        um = _mmul(ms[el["index"]], (1.0, 0.0, 0.0, 1.0, x, y)); bs, st = [], [(ref["index"], um)]
+        while st:
+          ci, pm = st.pop(); ch = els[ci]; cm = _mmul(pm, parse_transform(ch["attrs"].get("transform")))
+          cb = _box_bbox(ch, cm, api)
+          if cb: bs.append(cb)
+          elif ch["tag"] == "path":
+            pts = line_points(ch, cm)
+            if len(pts) >= 2:
+              xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+              if max(xs) > min(xs) or max(ys) > min(ys): bs.append((min(xs), min(ys), max(xs)-min(xs), max(ys)-min(ys)))
+          elif ch["tag"] == "use":
+            ux, uy, uw, uh = (_fn(ch["attrs"].get(k)) for k in ("x", "y", "width", "height"))
+            if uw > 0 and uh > 0: bs.append(_rbb(cm, ux, uy, uw, uh))
+          st.extend((sub, cm) for sub in ch["children"])
+        if bs:
+          x0, y0 = min(b[0] for b in bs), min(b[1] for b in bs); return (x0, y0, max(b[0]+b[2] for b in bs)-x0, max(b[1]+b[3] for b in bs)-y0)
+        if ref["tag"] == "symbol":
+          vb = number_list(ref["attrs"].get("viewBox"))
+          if len(vb) >= 4 and vb[2] > 0 and vb[3] > 0: return _rbb(um, vb[0], vb[1], vb[2], vb[3])
   bs = [b for ci in _desc(els, el["index"]) if ci != el["index"] for b in (_box_bbox(els[ci], ms[ci], api),) if b]
   if not bs: return None
   x0, y0 = min(b[0] for b in bs), min(b[1] for b in bs); return (x0, y0, max(b[0]+b[2] for b in bs)-x0, max(b[1]+b[3] for b in bs)-y0)
@@ -725,6 +750,9 @@ def _find_target_err(els, op):
       w = re.sub(r"\s+", " ", ts).strip()
       if w:
         th = [e for e in els if e["text"] == w and not e["children"] and e["tag"] in _TEXT_TAGS]
+        if not th:
+          th_all = [e for e in els if e["tag"] in _TEXT_TAGS and (e["text"] == w or _el_norm_text(els, e) == w)]
+          th = [e for e in th_all if not any(els[c]["text"] == w or _el_norm_text(els, els[c]) == w for c in e["children"])] or th_all
         if len(th) == 1: return th[0], None
         if len(th) > 1:
           if any(op.get(k) is not None for k in ("nth", "occurrence", "near", "near_id", "group_id", "in_group")): sel_txt = ts
@@ -734,8 +762,8 @@ def _find_target_err(els, op):
     sel_txt = str(op["text"])
   if sel_txt is not None and str(sel_txt).strip() != "":
     w = re.sub(r"\s+", " ", str(sel_txt)).strip()
-    hits = [e for e in els if e["text"] == w and e["tag"] in _TEXT_TAGS]
-    cs = [e for e in hits if not any(els[c]["text"] == w for c in e["children"])] or hits
+    hits = [e for e in els if e["tag"] in _TEXT_TAGS and (e["text"] == w or _el_norm_text(els, e) == w)]
+    cs = [e for e in hits if not any(els[c]["text"] == w or _el_norm_text(els, els[c]) == w for c in e["children"])] or hits
     gid = op.get("group_id") or op.get("in_group")
     if gid:
       g = next((e for e in els if e["attrs"].get("id") == str(gid)), None)
@@ -1102,8 +1130,11 @@ def patch_svg(data, ops, file_key=None):
     nl = an.lower(); icp = nl in CSS_PRESENTATION_PROPS
     ci = bool(cm.get(nl) and cm[nl][1]) if icp else False
     if icp and (fstyle or nl in imap or nl in cm or (nl in _MPROPS and ohm) or el["index"] in sed):
-      cv, ui = _sp_imp(av); ni = (ci or fimp) and not ui and cv != ""
-      st = est(el); st["up"].append((nl, (cv + " !important") if ni else av)); st["er"] = None
+      cv, ui = _sp_imp(av)
+      if nl == "font-size" and re.match(r"^\d+(?:\.\d+)?$", cv): cv = cv + "px"
+      ni = (ci or fimp) and not ui and cv != ""
+      val_css = (cv + " !important") if (ni or ui) else cv
+      st = est(el); st["up"].append((nl, val_css)); st["er"] = None
       sp = attr_range(wd, el, an)
       if sp:
         k = (el["index"], an)
@@ -1134,27 +1165,49 @@ def patch_svg(data, ops, file_key=None):
 
     if do == "set_text":
       if tg["tag"] not in _TEXT_TAGS: probs.append("%s: set_text invalid tag <%s>" % (oid, tg["tag"])); continue
+      orig_tspans = []
       if tg["children"]:
         inn = [els[i] for i in tg["children"] if els[i]["tag"] in ("tspan", "flowSpan")]
-        if len(tg["children"]) == 1 and len(inn) == 1 and not inn[0]["children"] and not (tg.get("direct_text") or "").strip(): tg = inn[0]
+        if len(tg["children"]) == 1 and len(inn) == 1 and not inn[0]["children"] and not (tg.get("direct_text") or "").strip():
+          tg = inn[0]
+        elif (len(inn) == len(tg["children"]) and all(not c["children"] for c in inn)
+              and (("\n" in str(op.get("to") if op.get("to") is not None else (op.get("new") or "")))
+                   or (not any(c["attrs"].get("dy") not in (None, "", "0", "0px", "0em") for c in inn[1:])
+                       and len(set(c["attrs"].get("y") for c in inn if c["attrs"].get("y") not in (None, ""))) <= 1))):
+          orig_tspans = inn
         else: probs.append("%s: %r has %d child elements; target tspan by id or text" % (oid, lbl, len(tg["children"]))); continue
-      if old is not None and re.sub(r"\s+", " ", str(old)).strip() != tg["text"]:
-        probs.append("%s: text %r is not the expected old value %r" % (oid, tg["text"], old)); continue
+      cur_txt = _el_norm_text(els, tg) if orig_tspans else tg["text"]
+      if old is not None and re.sub(r"\s+", " ", str(old)).strip() not in (tg["text"], cur_txt):
+        probs.append("%s: text %r is not the expected old value %r" % (oid, cur_txt, old)); continue
       tt, terr = _set_text_val(op)
       if terr: probs.append("%s: %s" % (oid, terr)); continue
       ee = _raw_ent_err(oid, tt)
       if ee: probs.append(ee); continue
       tt_norm = tt.replace("\r\n", "\n").replace("\r", "\n")
+      t_extra = ""
+      if orig_tspans:
+        fa = orig_tspans[0]["attrs"]
+        t_extra = "".join(' %s="%s"' % (k, xml_attr(fa[k])) for k in ("style", "class", "fill", "font-size", "font-family", "font-weight", "text-anchor") if fa.get(k) not in (None, "") and k not in tg["attrs"])
       if "\n" in tt_norm:
         ox = tg["attrs"].get("x")
+        if ox in (None, "") and orig_tspans: ox = next((c["attrs"].get("x") for c in orig_tspans if c["attrs"].get("x") not in (None, "")), None)
         if ox in (None, "") and tg["parent"] is not None: ox = els[tg["parent"]]["attrs"].get("x")
-        ox = "0" if ox in (None, "") else str(ox)
-        inner = "".join('<tspan x="%s" dy="%s">%s</tspan>' % (xml_attr(ox), "0" if i == 0 else "1.2em", xml_text(ln)) for i, ln in enumerate(tt_norm.split("\n")))
+        x_attr = (' x="%s"' % xml_attr(str(ox))) if ox not in (None, "") else ' x="0"'
+        oy = orig_tspans[0]["attrs"].get("y") if (orig_tspans and tg["attrs"].get("y") in (None, "")) else None
+        lns = tt_norm.split("\n")
+        dy0 = "0" if oy not in (None, "") else ("%gem" % round(-0.5 * (len(lns) - 1), 2))
+        inner = "".join('<tspan%s%s dy="%s"%s>%s</tspan>' % (
+          x_attr, (' y="%s"' % xml_attr(str(oy))) if (i == 0 and oy not in (None, "")) else "",
+          dy0 if i == 0 else "1.2em", t_extra, xml_text(ln)) for i, ln in enumerate(lns))
+      elif orig_tspans and (t_extra or (tg["attrs"].get("x") in (None, "") and orig_tspans[0]["attrs"].get("x") not in (None, "")) or (tg["attrs"].get("y") in (None, "") and orig_tspans[0]["attrs"].get("y") not in (None, ""))):
+        fa = orig_tspans[0]["attrs"]
+        xy_a = (''.join(' %s="%s"' % (k, xml_attr(fa[k])) for k in ("x", "y") if fa.get(k) not in (None, "") and tg["attrs"].get(k) in (None, "")))
+        inner = "<tspan%s%s>%s</tspan>" % (xy_a, t_extra, xml_text(tt))
       else: inner = xml_text(tt)
       if tg["end_begin"] == tg["start_end"] and wd[tg["start_end"]-2:tg["start_end"]] == b"/>":
         patches.append((tg["start_end"]-2, tg["start_end"], (">" + inner + "</" + (tg.get("raw_tag") or tg["tag"]) + ">").encode("utf-8")))
       else: patches.append((tg["start_end"], tg["end_begin"], inner.encode("utf-8")))
-      rchg(_el_lbl(tg), "text", tg["text"], tt, why)
+      rchg(_el_lbl(tg), "text", cur_txt, tt, why)
 
     elif do in ("set_attr", "set_style", "resize_canvas"):
       if do == "set_style":
@@ -1282,7 +1335,8 @@ def patch_svg(data, ops, file_key=None):
       if tg["tag"] not in ("line", "polyline", "path"): probs.append("%s: rewire requires line/polyline/path" % oid); continue
       lm = ms[tg["index"]]; inv_l = _minv(lm); tgs = path_end_tangents(tg, lm)
       if inv_l is None or tgs is None: probs.append("%s: cannot inspect %r" % (oid, lbl)); continue
-      op0, _, op1, _ = tgs; mf = mt = False; nfg, ntg = op0, op1; skb = set()
+      op0, ou0, op1, ou1 = tgs; mf = mt = False; nfg, ntg = op0, op1; skb = set()
+      pms = _line_poly_matches(line_points(tg, lm), phs, tgs)
       def _end(bk, pk, xk, opp):
         if op.get(xk) is not None: return _parse_xy(op[xk], xk)
         bval = op.get(bk) or op.get(bk.replace("_box", "_target"))
@@ -1302,6 +1356,20 @@ def patch_svg(data, ops, file_key=None):
       if re_: probs.append("%s: %s" % (oid, re_)); continue
       if not all(qxml(tg, uk, uv_, oid, lbl) for uk, uv_ in up.items()): continue
       af, at_ = (_am(lm, ntgs[0]), _am(lm, ntgs[2])) if ntgs else (nfg, ntg); proof = {}
+      nu0 = _uv(*_alin(lm, ntgs[1])) if (ntgs and ntgs[1]) else ou0
+      nu1 = _uv(*_alin(lm, ntgs[3])) if (ntgs and ntgs[3]) else ou1
+      for kd, ph in pms:
+        if ph["index"] in ptouch: continue
+        ie = (kd == "polygon-end")
+        o_ep, o_u, n_ep, n_u = (op1, ou1, at_, nu1) if ie else (op0, ou0, af, nu0)
+        if not n_u: continue
+        moved = _dist(o_ep, n_ep) > 1e-3
+        rotated = bool(o_u and (o_u[0]*n_u[0] + o_u[1]*n_u[1]) < 0.9995)
+        if moved or rotated:
+          hel = els[ph["index"]]; ot, _, _ = _head_tb(ph, o_u)
+          an, av, herr = _xform_head(hel, ph, n_ep if moved else ot, n_u, ms[hel["index"]], o_u)
+          if herr: probs.append("%s: %s" % (oid, herr)); continue
+          if qxml(hel, an, av, oid, _el_lbl(hel)): ptouch[hel["index"]] = oid
       if mf: proof["target_from"], proof["actual_from"], proof["err_from_px"] = [round(nfg[0], 2), round(nfg[1], 2)], [round(af[0], 2), round(af[1], 2)], round(_dist(nfg, af), 3)
       if mt: proof["target_to"], proof["actual_to"], proof["err_to_px"] = [round(ntg[0], 2), round(ntg[1], 2)], [round(at_[0], 2), round(at_[1], 2)], round(_dist(ntg, at_), 3)
       rw_chk.append((tg["index"], oid, mf, mt, nfg, ntg, skb))

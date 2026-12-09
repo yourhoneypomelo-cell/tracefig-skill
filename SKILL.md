@@ -5,18 +5,18 @@ description: "Use for every scientific figure task (科研绘图、图稿生成�
 
 # TraceFig: source-bound figure compiler
 
-Version 0.1.19.
+Version 0.1.20.
 Compiles `/input` into checked editable scientific figures (apparatus, process/material flows, technical routes, bio pathways, quantitative charts, SVG edits) plus `/app/output/result.json` and `figure_review.md`.
 Offline only; no subagents, web tools, or task-list tools. Run `python3 /skills/weekly-skill/scripts/tracefig.py <command>` (follow `NEXT:`).
 
 ## Workflow
 
-1. **Start & read once**: Run `start` (prints mode and `QUICKREF`), then read `/app/work/tracefig/source_digest.txt` in ONE `read_file` call (`<= 48 KB`: contract, task, `[wo:...]`, units, and `SVG INDEX`). Call `show` only if truncated or for `--svg FILE [ID]` / `--pdf-page FILE N`; use `read_image` on reference figures. Do not open `/input` text files directly.
+1. **Start & read once**: Run `start` (prints mode and `QUICKREF`), then read `/app/work/tracefig/source_digest.txt` in ONE `read_file` call (`<= 48 KB`: contract, task, `[wo:...]`, units, and `SVG INDEX`). Call `show` only if truncated or for `--pdf-page FILE N`; use `read_image` on reference figures. Do not open `/input` text files directly.
 2. **Write spec JSON** (`<= 25 records/file`, one NEW file per turn: `/app/work/tracefig/spec/01-main.json`, `02-...`; never overwrite—a later record with the same `id` updates the earlier one):
    - **`generate` (default)**: apparatus setups, process/material flows, technical routes, and bio mechanisms/pathways (`activate`/`inhibit`/`catalyze`/`bind` edges & 32 icons).
    - **`edit-svg`**: supplied SVG -> use `SVG INDEX` (`show --svg FILE` if >48 elements), atomic `svgop` (`set_text`, `set_attr`, `set_style`, `reverse_arrow`, `rewire`, `delete`, `insert`; unique `"op_id"`, `idx:N`/`occurrence`/`near_id`) preserving untouched bytes; never redraw.
    - **`chart`**: ONLY when numeric `.csv`/`.tsv`/`.xlsx` data exists in `/input` AND a quantitative chart/plot is requested -> `fig` with `kind:"chart"`, `chart_type`, `data`, `x`, `y`, optional `err` (verbatim source values; keep `N/R` as gaps).
-3. **Build & audit**: Run `build`. It exports PDF + 300 DPI PNG, audits `K1`–`K6`, checks `FIGURE` legibility (`>= 6 pt`) and `LAYOUT` geometry (overlaps, crossings, label collisions), and writes multi-line `<= 48 KB` `/app/output/result.json` (inline provenance + `runtime.resources_yaml`) + `figure_review.md`. Trust them; no pixel or SVG inspection scripts are needed. Never open/edit `result.json` or pipe `build` through `head`.
+3. **Build & audit**: Run `build`. It exports PDF + 300 DPI PNG, audits `K1`–`K6`, checks `FIGURE` legibility (`>= 6 pt`) and `LAYOUT` geometry (overlaps, crossings, label collisions), and writes multi-line `<= 48 KB` `/app/output/result.json` (inline provenance + `runtime.resources_yaml`) + `figure_review.md`. Trust them; no pixel or SVG inspection scripts are needed. Never open/edit `result.json` or pipe/filter `build` output.
 4. **Review, always:**
    - View every `/app/output/*.png` (and `*-before-after.png` on edits) with `read_image`.
    - Check `CONFLICT`, `RELATION REVIEW`, `VALUE REVIEW`, `NOT IN LEDGER`, `FIGURE`/`LAYOUT`, and `figure_review.md`.
@@ -24,7 +24,7 @@ Offline only; no subagents, web tools, or task-list tools. Run `python3 /skills/
 
 ## Budget (64 requests)
 
-Read `source_digest.txt` in 1 call, write 1–3 spec files (`<= 25 records/file`), `build`, view PNG(s), refine once if needed, then answer with status, files, and open exceptions. Follow `BUDGET:` / `NEXT: answer now`; after 540 s answer at once. Leave benign `WARN` flags in `exceptions`. `start` prints `QUICKREF` (call `help` at most twice: `ops`, `layout`, `symbols`, `flags`); never read `/skills/weekly-skill/scripts/`, `references/`, or `resources/`.
+Read `source_digest.txt` in 1 call, write 1–3 spec files (`<= 25 records/file`), `build`, view PNG(s), refine once if needed, then answer with status, files, and open exceptions. Follow `BUDGET:` / `NEXT: answer now`; after 540 s answer at once. Leave benign `WARN` flags in `exceptions`. `start` prints `QUICKREF` (call `help` only for unlisted fields); never read `/skills/weekly-skill/scripts/`, `references/`, or `resources/`.
 
 ## Records (one JSON object per line)
 

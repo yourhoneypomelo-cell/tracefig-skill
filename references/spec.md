@@ -1,10 +1,10 @@
 # TraceFig record reference
 
-Version 0.1.19. Printed one section at a time by `tracefig.py help TOPIC`.
+Version 0.1.20. Printed one section at a time by `tracefig.py help TOPIC`.
 
 ## records
 
-One JSON object per line in `/app/work/tracefig/spec/NN-name.json` (`<= 25 records/file`; complete figure 1's files before figure 2's). Later record with same `id` replaces earlier one (incrementing `ver`, preserving `fig` unless explicitly moved). `{"t":"drop","id":"N07"}` removes a record.
+One JSON object per line in `/app/work/tracefig/spec/NN-name.json` (`<= 25 records/file`; complete figure 1's files before figure 2's). Later record with same `id` replaces earlier one (incrementing `ver`, preserving `fig` unless explicitly moved). `{"t":"drop","id":"N07"}` removes a record (optional `"cascade":true` also removes referencing `param`/`edge`/`rel` records).
 
 - `fig`: `id`, `name` (file stem), `kind` (`apparatus|process|flow|route|mechanism|chart`; `pathway` aliases `mechanism`), `title`, `lang`, `layout` (`train|loop|bands|columns|lanes|hub`), `page` (`single|double|slide` or width mm), `dir` (`LR|TB`), `dpi`. For `chart` fields see `help chart`.
 - `group`: `id`, `label`, `kind` (`stage|zone|compartment|container|lane|panel`), `parent`, `layout` (for panels), `fig` (auto-inherits from member nodes if omitted), `s`.
@@ -12,7 +12,7 @@ One JSON object per line in `/app/work/tracefig/spec/NN-name.json` (`<= 25 recor
 - `edge`: `id`, `a`, `b` (`a -> b`), `kind` (`material|energy|signal|sequence|dependency|recycle|waste|activate|inhibit|catalyze|bind`), `label`, `a_port`, `b_port`, `fig`, `s`, `s2`, `ev`, `why`.
 - `param`: `of` (node id), `k`, `v`, `u`, `s` (number in `v` must exist in sources or it is withheld).
 - `rel`: `type` (`above|below|left_of|right_of|inside|adjacent`), `a`, `b`, `fig`, `s`.
-- `note`: `at` (node id), `text`, `fig`, `s`.
+- `note`: `at` (node id), `text`, `fig`, `s`. For conflicting scalar values, attach a `note` (or dual `param`s) to the owning measurement node rather than creating floating value-only boxes.
 - `req`: `id`, `from` (`wo:` leaf or prefix), `text`, `status` (`met|partly|not_applicable|blocked`), `by`, `why`.
 - `decision`: `what`, `because`, `cond`. `issue`: `type` (`missing|missing_parameter|ambiguous|conflict|conflicting_information|undecidable`), `detail`, `s`, `action`.
 - `field`: `name`, `value` (unmapped contract field). `ack`: `ids`, `why` (resolves eligible `CONFLICT`s).
@@ -81,6 +81,7 @@ Used ONLY when numeric `.csv`/`.tsv`/`.xlsx` data exists in `/input` AND the tas
 - bioreactor: air_in (bottom, in), feed (top, in), harvest (bottom, out), sample (right, out), vent (top, out)
 - cell: secretion (right, out), surface (top, both), uptake (left, in)
 - chip: feed (left, in), outlet (right, out), side_in (top, in)
+- cold_trap: gas_out (top, out), liquid_out (bottom, out)
 - column: bottom (bottom, both), feed (left, in), reflux (top, in), top (top, both)
 - compressor: discharge (right, out), suction (left, in)
 - controller: signal_in (left, in), signal_out (right, out)
@@ -93,7 +94,9 @@ Used ONLY when numeric `.csv`/`.tsv`/`.xlsx` data exists in `/input` AND the tas
 - kinase: active_site (right, both), binding (left, both)
 - light: beam_out (right, out)
 - membrane: feed (left, in), permeate (bottom, out), retentate (right, out)
+- microscope: beam_in (left, in), sample_in (left, in), signal (right, out)
 - optics_lens: beam_in (left, in), beam_out (right, out)
+- peristaltic_pump: discharge (right, out), suction (left, in)
 - pump: discharge (right, out), suction (left, in)
 - receptor: ligand_in (top, in), signal_out (bottom, out)
 - sensor: signal (right, out)
@@ -101,7 +104,7 @@ Used ONLY when numeric `.csv`/`.tsv`/`.xlsx` data exists in `/input` AND the tas
 - tank: gas_out (top, out), liquid_out (bottom, out)
 - vesicle: cargo_in (left, in), fuse (right, both), surface (top, both)
 - vessel: drain (bottom, out), feed (top, in), jacket_in (bottom, in), jacket_out (top, out), vent (top, out)
-- Generic ports (`left|right|top|bottom|in|out`): centrifuge, cylinder, furnace, mixer, power, syringe, valve
+- Generic ports (`left|right|top|bottom|in|out`): centrifuge, cylinder, furnace, glovebox, mixer, potentiostat, power, syringe, valve
 
 ## contract
 

@@ -174,7 +174,11 @@ def preflight(target):
   stamps = {"SKILL.md": version, "scripts/tf_core.py": match.group(1) if match else None}
   for doc, pat in (("README.md", r"Version (\d+\.\d+\.\d+)"), ("CHANGELOG.md", r"(?m)^## (\d+\.\d+\.\d+)"),
           ("references/method.md", r"Version (\d+\.\d+\.\d+)"), ("references/rubric-map.md", r"Version (\d+\.\d+\.\d+)"),
-          ("references/spec.md", r"Version (\d+\.\d+\.\d+)")):
+          ("references/spec.md", r"Version (\d+\.\d+\.\d+)"), ("references/failure-catalog.md", r"Version (\d+\.\d+\.\d+)"),
+          ("examples/README.md", r"Version (\d+\.\d+\.\d+)"),
+          ("resources/symbols.json", r'"version"\s*:\s*"(\d+\.\d+\.\d+)"'),
+          ("resources/styles.json", r'"version"\s*:\s*"(\d+\.\d+\.\d+)"'),
+          ("resources/layouts.json", r'"version"\s*:\s*"(\d+\.\d+\.\d+)"')):
     if doc in texts:
       m = re.search(pat, texts[doc])
       stamps[doc] = m.group(1) if m else None
@@ -763,7 +767,7 @@ def test_lifecycle(data, root, report):
   report.add("lifecycle", "tf_chart (TRACEFIG_NO_MPL=1) plots verbatim stdlib SVG with N/R gap and plotted_equals_source",
        ch_ok, "status=%s pes=%s excs=%d" % (ch_res.get("status"), pes_ok, len(ch_excs)))
 
-  # 15. v0.1.7: 32 multi-tone cutaway icons (zero polygon/A-arc) and WCAG AAA palettes
+  # 15. v0.1.7/v0.1.20: 37 multi-tone cutaway icons (zero polygon/A-arc) and WCAG AAA palettes
   sym_bad = []
   for sym in sorted(tf_core.SYMBOL_NAMES):
     isvg = tf_draw.icon_svg(sym, 0.0, 0.0, 20.0, "#1e293b", 1.0)
@@ -785,8 +789,8 @@ def test_lifecycle(data, root, report):
   pal_keys_bad = [pk for pk in ("icon_palettes", "group_palettes", "compartment_palettes")
           if pk in st15 and (not isinstance(st15.get(pk), (dict, list)) or not st15.get(pk))]
   pal_ok = bool(pal_audit["ok"] and pal_audit["min_palette"] >= 14.0 and pal_audit["secondary"] >= 10.0 and not pal_keys_bad)
-  v17_ok = len(tf_core.SYMBOL_NAMES) == 32 and not sym_bad and pal_ok
-  report.add("lifecycle", "32 cutaway icons (zero polygon/A-arc) and WCAG AAA palettes (>=14:1)",
+  v17_ok = len(tf_core.SYMBOL_NAMES) == 37 and not sym_bad and pal_ok
+  report.add("lifecycle", "37 cutaway icons (zero polygon/A-arc) and WCAG AAA palettes (>=14:1)",
        v17_ok, "icons=%d bad=%s min_pal=%.1f:1 sec=%.1f:1%s" % (
          len(tf_core.SYMBOL_NAMES), ",".join(sym_bad[:4]) or "0", pal_audit["min_palette"], pal_audit["secondary"],
          (" pal_err=%s" % ",".join(pal_keys_bad + pal_audit["failures"][:3])) if (pal_keys_bad or pal_audit["failures"]) else ""))
@@ -1169,7 +1173,7 @@ def test_lifecycle(data, root, report):
   )
 
   # SV-1 safety + tf_chart VERSION sync + pw_batch
-  v22_ok = (tf_chart.VERSION == tf_chart.CHART_VERSION == tf_core.VERSION == "0.1.19")
+  v22_ok = (tf_chart.VERSION == tf_chart.CHART_VERSION == tf_core.VERSION == "0.1.20")
   rt22_pos = all(
     (exp in re.sub(r"<[^>]+>", "", tf_draw.rich_text(raw)))
     and (tf_core.squeeze(raw) == tf_core.squeeze(re.sub(r"<[^>]+>", "", tf_draw.rich_text(raw))))
@@ -1358,6 +1362,59 @@ def test_lifecycle(data, root, report):
   no_stop_early = not any(bad in sk25 or bad in tf25 for bad in ("Target **10", "Target 10-14", "at most one fix", "no speculative 3rd", "do not run a 3rd rebuild", "brief <= 8-line"))
   sk25_ok = ("Review, always:" in sk25 and "<= 25 records/file" in sk25 and "compartment" in sk25 and len(sk25.encode("utf-8")) <= 6600 and no_stop_early)
   report.add("lifecycle", "v0.1.19 guards", dim25_ok and qref_g_ok and qref_e_ok and qref_c_ok and ch25_ok and sk25_ok, "dim=%s qg=%s qe=%s qc=%s ch25=%s sk=%s d22=%s" % (dim25_ok, qref_g_ok, qref_e_ok, qref_c_ok, ch25_ok, sk25_ok, no_stop_early))
+
+  # 24. v0.1.20 guards (Check #26): zero-clip QUICKREF, zero-noise B03/B19/B04, clean top-8KB result.json, 0px visual/chart/edit bugfixes
+  q26_ok = (all(len(ln) < 400 and not ln.endswith("...") for r_ in (r25g, r25e, r25c) for ln in r_["out"].splitlines())
+        and "behind" not in r25g["out"] and "SYMS:" not in r25g["out"] and "N01.k" in r25g["out"]
+        and "rewire(" in r25e["out"] and "insert(" in r25e["out"] and "QUICKREF (records):" in r25e["out"]
+        and "at most twice" not in sk25)
+  u26 = tf_core.Units()
+  u26.add("M1", "material", "m.json", u"C2H4 FE peak was 58.0% in summary table. Seeded at 2.5 \u00d7 10^5 cells/well. \u8d28\u91cf\u6d41\u91cf\u8ba1\u63a7\u5236\u9ad8\u7eaf N2 \u8f7d\u6c14 20 mL/min\u3002\u6db2\u76f8\u4ea7\u7269\u6c47\u5165\u51b0\u6d74\uff084 \u00b0C\uff09\u5fae\u5347\u6536\u96c6\u74f6\u3002")
+  l26 = tf_core.Ledger()
+  l26.records = [
+    {"t": "fig", "id": "F1", "name": "f26", "kind": "apparatus", "title": "Test 26"},
+    {"t": "node", "id": "N1", "label": "C2H4 FE, summary table", "s": "M1", "ev": "supported", "why": "summary table row"},
+    {"t": "node", "id": "N2", "label": u"\u51b0\u6d74\u5fae\u5347\u6536\u96c6\u74f6", "s": "M1"},
+    {"t": "node", "id": "N3", "label": u"\u8d28\u91cf\u6d41\u91cf\u8ba1\uff08\u9ad8\u7eaf N\u2082 \u8f7d\u6c14\uff09", "s": "M1"},
+    {"t": "edge", "id": "E1", "a": "N3", "b": "N2", "kind": "material", "s": "M1"},
+    {"t": "edge", "id": "E2", "a": "N2", "b": "N1", "kind": "signal", "s": "M1"},
+    {"t": "param", "id": "P1", "of": "N1", "k": "seeding", "v": "2.5", "u": "10^5 cells/well", "s": "M1"},
+    {"t": "param", "id": "P2", "of": "N3", "k": "flow", "v": "20", "u": "mL/min", "s": "M1"},
+    {"t": "req", "id": "R1", "text": "fig", "status": "met", "by": ["F1"]},
+  ]
+  l26.by_id = dict((r["id"], r) for r in l26.records)
+  tf_core.run_rules(l26, u26)
+  m26_ok = (not any(f.get("rule") == "B03" and f.get("id") in ("N1", "N2") for f in l26.findings)
+        and not any(f.get("rule") == "B04" and f.get("id") == "P1" for f in l26.findings)
+        and not any(f.get("rule") == "B19" and f.get("id") == "P2" for f in l26.findings))
+  p26s = tf_core.Paths(); p26s.spec = os.path.join(p22.work, "spec26_cas"); os.makedirs(p26s.spec, exist_ok=True)
+  tf_core.write_text(os.path.join(p26s.spec, "01.json"), "\n".join(json.dumps(r, ensure_ascii=False) for r in l26.records + [{"t": "drop", "id": "N3", "cascade": True}]) + "\n")
+  l26c = tf_core.load_spec(p26s)
+  cas26_ok = (l26c.get("N3") is None and l26c.get("P2") is None and l26c.get("E1") is None and l26c.get("N2") is not None)
+  ic26_ok = (tf_draw.icon_for({"label": "Freeze dryer"}, True) == "cold_trap"
+         and tf_draw.icon_for({"label": "Silica spin column"}, True) == "filter"
+         and tf_draw.icon_for({"label": "532 nm Notch Filter"}, True) == "optics_lens"
+         and tf_draw.icon_for({"label": "Potentiostat"}, True) == "potentiostat"
+         and tf_draw.icon_for({"label": "Glovebox"}, True) == "glovebox"
+         and tf_draw.icon_for({"label": "Peristaltic pump"}, True) == "peristaltic_pump"
+         and tf_draw.icon_for({"label": "Confocal microscope"}, True) == "microscope"
+         and tf_draw._group_palette({"label": "Photoreactor and illumination"})[0] == "reaction")
+  tf_core.write_text(os.path.join(f25c, "input", "artifacts", "d26.csv"), "temp_C,conv_pct,sel_pct\n400,20,90\n400,22,88\n500,40,80\n500,42,78\n")
+  sc26_cjk, _ = tf_chart.render_chart({"id": "F26C", "name": "c26", "kind": "chart", "chart_type": "line", "data": "artifacts/d26.csv", "x": "temp_C", "y": ["conv_pct"], "y2": "sel_pct", "y2_label": "Sel (%)", "replicates": True, "page": "single", "title": u"CO\u2082 \u8fd8\u539f\u6cd5\u62c9\u7b2c\u6548\u7387\u4e0e\u53cd\u5e94\u6e29\u5ea6\u5173\u7cfb\u66f2\u7ebf\uff08\u96f6\u95f4\u9699\u5fae\u6d41\u63a7\u7535\u89e3\u69fd\uff09"}, os.path.join(f25c, "input"), os.path.join(f25c, "work"), tools=t22, timeout=25.0)
+  ch26_ok = (bool(sc26_cjk) and "translate(-" not in sc26_cjk and "<polygon" not in sc26_cjk.lower())
+  es26 = (b'<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="50mm" viewBox="0 0 260 140">'
+      b'<defs><g id="sym1"><rect x="0" y="0" width="40" height="20"/></g></defs>'
+      b'<rect id="b1" x="10" y="20" width="50" height="30"/><rect id="b2" x="140" y="20" width="50" height="30"/>'
+      b'<use id="u1" href="#sym1" x="140" y="90"/>'
+      b'<line id="e1" x1="60" y1="35" x2="140" y2="35" stroke="#000"/><polygon id="h1" points="140,35 130,30 130,40" fill="#000"/>'
+      b'<text id="t1" x="35" y="40"><tspan x="35">Collection </tspan><tspan>Lens</tspan></text></svg>')
+  eo26, _, ep26 = tf_edit.patch_svg(es26, [
+    {"id": "E1", "do": "rewire", "target": "e1", "to_box": "u1", "why": "t"},
+    {"id": "E2", "do": "set_text", "text": "Collection Lens", "to": "Objective Lens", "why": "t"},
+  ])
+  ed26_ok = (not ep26 and b"Objective Lens" in eo26 and b'points="140,35 130,30 130,40"' not in eo26)
+  report.add("lifecycle", "v0.1.20 guards", q26_ok and m26_ok and cas26_ok and ic26_ok and ch26_ok and ed26_ok,
+       "q26=%s m26=%s cas=%s ic=%s ch26=%s ed26=%s" % (q26_ok, m26_ok, cas26_ok, ic26_ok, ch26_ok, ed26_ok))
 
 
 def test_contract_matrix():

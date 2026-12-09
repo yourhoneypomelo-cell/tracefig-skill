@@ -1,6 +1,6 @@
 # TraceFig Public Synthetic Examples
 
-Version 0.1.17. Label: `public-synthetic-example-only`.
+Version 0.1.20. Label: `public-synthetic-example-only`.
 All examples and tests in this folder use `SYN-` IDs and synthetic text written solely for offline verification. No formal challenge case or hidden benchmark is included.
 
 ## 1. Minimal Invocation Example (`public-synthetic-example-only`)
@@ -13,6 +13,9 @@ Input files (`/input/case.json`, `/input/material.json`, `/input/artifacts/figur
 {"paper":{"title":"Synthetic example","paragraphs":[
   {"id":"SYN-P002","section":"Methods","text":"Hydrogen from a gas cylinder was metered by a mass flow controller at 50 mL/min and fed to the fixed-bed reactor. The reactor was heated by a tube furnace to 350 °C."},
   {"id":"SYN-P003","section":"Methods","text":"The reactor effluent passed into a condenser held at 5 °C. The condensed liquid was collected in a gas-liquid separator."}]}}
+```
+```json
+{"deliverables":[{"filename":"apparatus.svg","description":"Editable SVG apparatus diagram"}]}
 ```
 
 CLI sequence:
@@ -64,9 +67,16 @@ Illustrative excerpt of the judge-first `result.json` header and `figure_review.
   "status": "complete",
   "figures_delivered": 1,
   "real_source_exceptions": 0,
-  "citation_hints_count": 0,
   "gating_passed": true,
-  "smallest_text_pt": 7.5
+  "smallest_text_pt": 7.5,
+  "checks_summary": {
+   "gating": "6/6 pass",
+   "self_checks": "12/12 pass",
+   "six_elements": "6/6",
+   "requirements_met": "1/1",
+   "i11_self_check": "9/9",
+   "layout_defects": 0
+  }
  },
  "deliverables": {
   "svg": ["apparatus.svg"],
