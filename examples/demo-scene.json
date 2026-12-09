@@ -1,0 +1,33 @@
+{
+  "example_label": "public-synthetic-example-only",
+  "fig_id": "F1",
+  "name": "demo-synthetic-rig",
+  "kind": "apparatus",
+  "title": "Synthetic Gas-Phase Catalytic Reactor Setup (Public Example Only)",
+  "subtitle": "Feed metering -> horizontal tube furnace -> ice-bath trap -> online GC",
+  "lang": "en",
+  "canvas": {"preset": "wide"},
+  "claims": [
+    {"id": "C1", "src": "EX-P1.s1", "claim": "CO2 and H2 metered by MFCs into horizontal tube furnace", "visual_check": "cylinders -> MFC -> tube_furnace"},
+    {"id": "C2", "src": "EX-P1.s2", "claim": "Effluent cooled in 0 C cold trap before online GC analysis", "visual_check": "tube_furnace -> cold_trap -> analyzer"}
+  ],
+  "zones": [
+    {"id": "Z1", "label": "1. Gas Feed", "tone": "feed"},
+    {"id": "Z2", "label": "2. Reaction Zone", "tone": "reaction"},
+    {"id": "Z3", "label": "3. Condensation & Analysis", "tone": "analysis"}
+  ],
+  "nodes": [
+    {"id": "N1", "assembly": "cylinder", "label": "CO2 / H2", "params": ["99.999%"], "zone": "Z1", "row": 0, "col": 0, "src": "EX-P1.s1"},
+    {"id": "N2", "assembly": "mfc", "label": "MFC", "params": ["50 mL/min"], "zone": "Z1", "row": 0, "col": 1, "src": "EX-P1.s1"},
+    {"id": "N3", "assembly": "tube_furnace", "label": "Quartz Tube Furnace", "params": ["350 degC", "100 mg catalyst"], "zone": "Z2", "row": 0, "col": 0, "src": "EX-P1.s1"},
+    {"id": "N4", "assembly": "cold_trap", "label": "Cold Trap", "params": ["0 degC ice bath"], "zone": "Z3", "row": 0, "col": 0, "src": "EX-P1.s2"},
+    {"id": "N5", "assembly": "analyzer", "label": "Online GC-TCD", "params": ["15 min interval"], "zone": "Z3", "row": 0, "col": 1, "src": "EX-P1.s2"}
+  ],
+  "edges": [
+    {"id": "E1", "from": "N1", "to": "N2", "from_port": "outlet", "to_port": "inlet", "kind": "material", "label": "feed gas", "src": "EX-P1.s1"},
+    {"id": "E2", "from": "N2", "to": "N3", "from_port": "outlet", "to_port": "inlet", "show_ports": true, "kind": "material", "label": "metered feed", "src": "EX-P1.s1"},
+    {"id": "E3", "from": "N3", "to": "N4", "from_port": "outlet", "to_port": "inlet", "show_ports": true, "kind": "material", "label": "effluent", "src": "EX-P1.s2"},
+    {"id": "E4", "from": "N4", "to": "N5", "from_port": "outlet", "to_port": "inlet", "kind": "material", "label": "dried gas", "src": "EX-P1.s2"}
+  ],
+  "notes": ["public-synthetic-example-only; N/R = purge duration not stated"]
+}
