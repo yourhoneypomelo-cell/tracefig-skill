@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.1
+
+- **Publication-Grade Hero Cutaways, Flush Layered-Cell Cross-Section (`layout="stack"`), Zero-Noise Typography & Passive Real-PDF Starter Ergonomics**:
+  - **Parametric *Nature*-Grade Cutaways & `layout="stack"` (`tf_draw.py`, `resources/symbols.json`, `resources/layouts.json`)**: upgrades focal primary apparatus nodes (`<= 22` nodes, automatic K3-safe `hero 50×52 -> compact 34×34 -> standard 22×22` fallback) with rich flat-AAA vector cutaways (cooling-jacketed STR bioreactor with 3× Rushton impellers, baffles, ring sparger/bubbles, pH/DO dip probes, and flanged headplate; 4-turn 90°-inverted helical CFI coil + Dean-vortex secondary-flow badge; 5-layer BPM nanoparticle junction); fixes `icon_for()` refinement so generic `sym="reactor"` or `sym="coil"` refines to exact `bioreactor`/`cfi` icons without parenthetical `(TCB)` false matches; adds 7th layout template `stack` rendering flush equal-height abutting device/membrane/cell cross-section slabs with integrated color headers, junction nanoparticle dots, generous seam label clearance, and outer-boundary overhead external-circuit bridges (`0` crossings, `0 <polygon>`, `0 <linearGradient>`, full `compose` & `<desc>` support).
+  - **Zero Remaining P1 Typography & Footnote Noise (`tf_draw.py`, `tf_chart.py`)**: eliminates `"None: "` footnote prefix when `note.at` targets a figure record; adds `V0`, `µset`/`µmax`/`ηCell`/`λex`, and subscripted negative-exponent units (`g_Bio-1`/`gBio⁻¹` -> `g_Bio⁻¹`) staying strictly K1/K2 `squeeze()`-invariant; adds `_crossline_species_leads()` carrying binomial species italics across wrapped lines (`Escherichia\ncoli`); strips redundant bare space-separated stage-number prefixes (`"1 RNAi 筛选"` next to `①`) while guarding physical units (`"1 h ..."`).
+  - **Passive Real-PDF Speed & Zero-Shell-Hack Ergonomics (`tracefig.py`, `SKILL.md`)**: bumps passive PDF figure-page rendering to `220 DPI` plus auto-zoomed `260 DPI` upper/figure-region crops for dense 2-column plates (`<= 2.4 s` guard, `110 DPI` DoS cap intact); passively exports clean banner-stripped `.csv` tables from small `.xlsx` workbooks into `/app/work/tracefig/data/` during `start`; auto-renders supplied `edit-svg` draft previews into `/app/work/tracefig/draft_preview/`; emits concise `CONTRACT_SUMMARY:` in `build` stdout eliminating post-build `result.json` shell probes while preserving 100% of `D22` review depth and the `55`-pt foundation.
+
 ## 0.3.0
 
 - **Route A+ Real-PDF Engineering, Publication Visual Craft, Composite Assembly & Passive Speed**:

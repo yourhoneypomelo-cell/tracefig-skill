@@ -472,8 +472,9 @@ def _digest_task_keywords(units, non_ref_texts):
   return kept
 
 
-def _extract_pdf_figure_pages(paths, units, max_pages=4, dpi=180):
-  """Passively render up to max_pages figure-bearing PDF pages (main + SI, >=180 DPI) for read_image visual checks.
+def _extract_pdf_figure_pages(paths, units, max_pages=4, dpi=220):
+  """Passively render up to max_pages figure-bearing PDF pages (main + SI, >=220 DPI) plus high-DPI figure-region
+  crops for dense tall 2-column pages so read_image sees fine multi-panel details without manual crop scripts.
   Zero-cost no-op when no PDFs exist, no embedded figures exist, or PyMuPDF is absent; guards against vector DoS."""
   pdf_files = [e["path"] for e in (units.files or []) if e.get("kind") == "pdf"]
   if not pdf_files:
@@ -575,30 +576,182 @@ def _extract_pdf_figure_pages(paths, units, max_pages=4, dpi=180):
   for _, pi, rel, full, cap, _ in chosen[:max_pages]:
     by_file.setdefault((rel, full), []).append((pi, cap))
   for (rel, full), plist in by_file.items():
-    if time.monotonic() - t0 > 1.8:
+    if time.monotonic() - t0 > 2.4:
       break
     is_hf = rel in heavy_files
     use_dpi = 110 if is_hf else dpi
     use_list = plist[:1] if is_hf else plist
     stem = re.sub(r"[^A-Za-z0-9._-]+", "_", os.path.splitext(os.path.basename(rel))[0]).strip("_") or "doc"
+    crops_done = 0
     try:
       doc = fitz.open(full)
       try:
         for pi, cap in use_list:
-          if time.monotonic() - t0 > 1.8 and len(rendered) >= 1:
+          if time.monotonic() - t0 > 2.4 and len(rendered) >= 1:
             break
+          pg = doc[pi]
           out_png = os.path.join(out_dir, "%s_p%d.png" % (stem, pi + 1))
-          doc[pi].get_pixmap(dpi=use_dpi, alpha=False).save(out_png)
+          pix = pg.get_pixmap(dpi=use_dpi, alpha=False)
+          pix.save(out_png)
           rendered.append((rel, pi + 1, out_png.replace("\\", "/"), cap))
+          # Dense tall 2-column plate: also export a zoomed 260 DPI figure-region crop for crisp panel inspection
+          if not is_hf and crops_done < 2 and pix.height >= 1900 and time.monotonic() - t0 < 2.2:
+            try:
+              pr = pg.rect
+              clip_r = None
+              img_rects = []
+              for im in (pg.get_images(full=False) or ())[:12]:
+                for rc in (pg.get_image_rects(im[0]) or ()):
+                  if rc.width * rc.height >= 0.04 * pr.width * pr.height:
+                    img_rects.append(rc)
+              if img_rects:
+                x0 = max(pr.x0, min(r.x0 for r in img_rects) - 10.0)
+                y0 = max(pr.y0, min(r.y0 for r in img_rects) - 10.0)
+                x1 = min(pr.x1, max(r.x1 for r in img_rects) + 10.0)
+                y1 = min(pr.y1, max(r.y1 for r in img_rects) + 24.0)
+                if (x1 - x0) >= pr.width * 0.35 and (y1 - y0) <= pr.height * 0.72 and (y1 - y0) >= pr.height * 0.16:
+                  clip_r = fitz.Rect(x0, y0, x1, y1)
+              if clip_r is None:
+                clip_r = fitz.Rect(pr.x0, pr.y0, pr.x1, pr.y0 + pr.height * 0.56)
+              crop_png = os.path.join(out_dir, "%s_p%d_figcrop.png" % (stem, pi + 1))
+              pg.get_pixmap(dpi=260, clip=clip_r, alpha=False).save(crop_png)
+              rendered.append((rel, pi + 1, crop_png.replace("\\", "/"), "zoomed figure crop: " + cap[:40]))
+              crops_done += 1
+            except Exception:
+              pass
       finally:
         doc.close()
     except Exception:
       continue
-  rendered.sort(key=lambda x: (x[0], x[1]))
+  rendered.sort(key=lambda x: (x[0], x[1], "_figcrop" in x[2]))
   return rendered
 
 
-def write_source_digest(paths, units, info, quantities, cues, mode, prefix, child_counts=None, deliverable_names=None, pdf_fig_pages=None):
+def _export_clean_xlsx_csvs(paths, units, max_sheets=6):
+  """Passively export clean banner-stripped CSV tables from small input .xlsx workbooks into
+  /app/work/tracefig/data/ so kind='chart' can plot them directly without manual openpyxl scripts."""
+  import csv as _csv
+  xlsx_files = [e["path"] for e in (units.files or []) if e.get("kind") == "data" and str(e.get("path", "")).lower().endswith(".xlsx") and e.get("bytes", 0) < 25 * 1024 * 1024]
+  if not xlsx_files:
+    return []
+  t0 = time.monotonic()
+  data_dir = os.path.join(paths.work, "data")
+  os.makedirs(data_dir, exist_ok=True)
+  exported = []
+  num_re = re.compile(r"^\s*[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?\s*$")
+  for rel in xlsx_files[:3]:
+    if time.monotonic() - t0 > 1.5 or len(exported) >= max_sheets:
+      break
+    full = os.path.join(paths.input, rel)
+    if not os.path.isfile(full):
+      continue
+    try:
+      sheets, _ = tf_core._xlsx_sheets_detailed(full)
+    except Exception:
+      continue
+    wb_stem = re.sub(r"[^A-Za-z0-9._-]+", "_", os.path.splitext(os.path.basename(rel))[0]).strip("_") or "data"
+    for sh_name, rows_data in sheets:
+      if len(exported) >= max_sheets or time.monotonic() - t0 > 1.5:
+        break
+      clean_rows = [[str(c).strip() for c in r] for _, r in rows_data if any(str(c).strip() for c in r)]
+      if len(clean_rows) < 3:
+        continue
+      # Find true header row (skipping single-cell title banners before the multi-column header + numeric data)
+      hdr_idx = None
+      for ri in range(min(8, len(clean_rows) - 1)):
+        row = clean_rows[ri]
+        non_empty = [c for c in row if c]
+        if len(non_empty) < 2:
+          continue
+        nxt = clean_rows[ri + 1]
+        num_nxt = sum(1 for c in nxt if num_re.match(c))
+        num_cur = sum(1 for c in row if num_re.match(c))
+        if num_nxt >= 1 and num_cur < len(non_empty):
+          hdr_idx = ri
+          break
+      if hdr_idx is None:
+        continue
+      hdr = clean_rows[hdr_idx]
+      max_c = max(len(r) for r in clean_rows[hdr_idx:min(len(clean_rows), hdr_idx + 40)])
+      # Trim trailing completely empty columns
+      while max_c > 2 and all(max_c - 1 >= len(r) or not r[max_c - 1] for r in clean_rows[hdr_idx:min(len(clean_rows), hdr_idx + 40)]):
+        max_c -= 1
+      # Deduplicate header names cleanly
+      seen_h, fixed_h = {}, []
+      for ci in range(max_c):
+        raw_h = (hdr[ci] if ci < len(hdr) else "").strip() or ("col_%d" % (ci + 1))
+        if raw_h in seen_h:
+          seen_h[raw_h] += 1
+          fixed_h.append("%s_%d" % (raw_h, seen_h[raw_h]))
+        else:
+          seen_h[raw_h] = 1
+          fixed_h.append(raw_h)
+      body = []
+      for r in clean_rows[hdr_idx + 1:]:
+        rr = [(r[ci] if ci < len(r) else "") for ci in range(max_c)]
+        if any(rr):
+          body.append(rr)
+      if len(body) < 2:
+        continue
+      sh_tag = re.sub(r"[^A-Za-z0-9._-]+", "_", sh_name).strip("_") or "sheet"
+      csv_name = "%s__%s.csv" % (wb_stem[:28], sh_tag[:28])
+      csv_path = os.path.join(data_dir, csv_name)
+      try:
+        with open(csv_path, "w", encoding="utf-8", newline="") as fh:
+          w = _csv.writer(fh)
+          w.writerow(fixed_h)
+          w.writerows(body[:500])
+        exported.append(("data/" + csv_name, sh_name, fixed_h[:8], len(body[:500])))
+      except OSError:
+        continue
+  return exported
+
+
+def _render_draft_svg_previews(paths, info, tools):
+  """Passively render preview PNGs for supplied edit-svg drafts into /app/work/tracefig/draft_preview/
+  so the Agent can inspect the starting draft with read_image without running manual export scripts."""
+  svgs = list(info.get("supplied_svg") or ())[:2]
+  if not svgs:
+    return []
+  t0 = time.monotonic()
+  prev_dir = os.path.join(paths.work, "draft_preview")
+  os.makedirs(prev_dir, exist_ok=True)
+  previews = []
+  for rel in svgs:
+    if time.monotonic() - t0 > 2.5:
+      break
+    full = os.path.join(paths.input, rel)
+    if not os.path.isfile(full):
+      continue
+    stem = re.sub(r"[^A-Za-z0-9._-]+", "_", os.path.splitext(os.path.basename(rel))[0]).strip("_") or "draft"
+    out_png = os.path.join(prev_dir, "%s.png" % stem)
+    ok = False
+    # Fast path 1: PyMuPDF direct SVG rasterize (< 0.15 s)
+    try:
+      fitz = tf_core._import_fitz()
+      doc = fitz.open(full)
+      try:
+        if len(doc) > 0:
+          doc[0].get_pixmap(dpi=160, alpha=False).save(out_png)
+          ok = os.path.isfile(out_png) and os.path.getsize(out_png) > 256
+      finally:
+        doc.close()
+    except Exception:
+      ok = False
+    # Fast path 2: rsvg-convert CLI if present
+    if not ok and (tools.get("commands") or {}).get("rsvg-convert"):
+      try:
+        subprocess.run([tools["commands"]["rsvg-convert"], "-d", "160", "-p", "160", "-b", "white", "-o", out_png, full],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2.0, check=False)
+        ok = os.path.isfile(out_png) and os.path.getsize(out_png) > 256
+      except Exception:
+        ok = False
+    if ok:
+      previews.append((rel, out_png.replace("\\", "/")))
+  return previews
+
+
+def write_source_digest(paths, units, info, quantities, cues, mode, prefix, child_counts=None, deliverable_names=None, pdf_fig_pages=None, clean_csvs=None, draft_previews=None):
   """Write <= 48 KB priority-partitioned source_digest.txt so the Agent reads key sources in one read_file call."""
   dp = os.path.join(paths.work, "source_digest.txt")
   if child_counts is None:
@@ -708,8 +861,13 @@ def write_source_digest(paths, units, info, quantities, cues, mode, prefix, chil
       art.append("- RASTER: %s (%d B; view with read_image, cite art:%s)" % (rel, e.get("bytes", 0), rel))
     elif k in ("material", "text", "pdf"):
       art.append("- SOURCE (%s): %s (%d B, %d paras)" % (k, rel, e.get("bytes", 0), len([u for u in units.items if u.get("file") == rel and u["parent"] is None])))
-  for rel_p, pno, png_p, cap in (pdf_fig_pages or [])[:4]:
-    art.append("- PDF FIGURE PAGE (%s p.%d): %s (view with read_image; %s)" % (rel_p, pno, png_p, cap[:56]))
+  for rel_p, pno, png_p, cap in (pdf_fig_pages or [])[:6]:
+    art.append("- PDF FIG (%s p.%d): %s (%s)" % (os.path.basename(rel_p), pno, png_p, cap[:44]))
+  if clean_csvs:
+    c_items = ["%s (%dr: %s)" % (rc, nr, "|".join(hdrs[:5])) for rc, _, hdrs, nr in clean_csvs[:6]]
+    art.append("- CLEAN CSVs (work/, for kind:\"chart\"): " + "; ".join(c_items))
+  for rel_s, png_s in (draft_previews or [])[:2]:
+    art.append("- DRAFT SVG PREVIEW (%s): %s (read_image)" % (os.path.basename(rel_s), png_s))
   for line in (art or ["- (none)"])[:40]:
     add(line, cap=DIGEST_MAX_BYTES - 6000)
   for blk in svg_blocks[:2]:
@@ -770,11 +928,25 @@ def write_source_digest(paths, units, info, quantities, cues, mode, prefix, chil
   if used[0] + doc_bytes <= body_cap:
     ordered = non_ref
   else:
+    # Ensure every multi-sheet workbook's header and first 4 rows surface before deep rows of earlier sheets
+    sh_seen = {}
+    data_prio = {}
+    for item in non_ref:
+      u = item[1]
+      if item[5] == 1 and u["kind"] == "data":
+        uid = u["id"]
+        if uid.endswith("header"):
+          data_prio[item[0]] = 0
+        else:
+          sh_k = uid.split("!", 1)[0]
+          cnt = sh_seen.get(sh_k, 0) + 1
+          sh_seen[sh_k] = cnt
+          data_prio[item[0]] = 1 if cnt <= 4 else 2
     ordered = sorted(
       non_ref,
       key=lambda it: (
         it[5],
-        0 if (it[5] == 1 and (it[1]["kind"] != "data" or it[1]["id"].endswith("header"))) else 1,
+        data_prio.get(it[0], 1) if it[5] == 1 else 0,
         it[0],
       ),
     )
@@ -887,7 +1059,12 @@ def cmd_start(paths, argv):
   else:
     mode = "generate: write spec JSON (<= 25 records/file), then build"
   pdf_fig_pages = _extract_pdf_figure_pages(paths, units)
-  dp, dbytes, dshown, dtotal, domit = write_source_digest(paths, units, info, quantities, cues, mode, prefix, child_counts, deliverable_names=deliverable_names, pdf_fig_pages=pdf_fig_pages)
+  clean_csvs = _export_clean_xlsx_csvs(paths, units)
+  draft_previews = _render_draft_svg_previews(paths, info, state["tools"])
+  dp, dbytes, dshown, dtotal, domit = write_source_digest(
+    paths, units, info, quantities, cues, mode, prefix, child_counts,
+    deliverable_names=deliverable_names, pdf_fig_pages=pdf_fig_pages,
+    clean_csvs=clean_csvs, draft_previews=draft_previews)
   dpos = dp.replace("\\", "/")
 
   lines = ["TRACEFIG %s start: case_id=%s, %d input files, %d source units" % (tf_core.VERSION, info["case_id"], len(units.files), len(units.items)),
@@ -940,8 +1117,13 @@ def cmd_start(paths, argv):
   if cues:
     lines.append("SENTENCES with a flow direction: " + ", ".join(cues))
   if pdf_fig_pages:
-    p_desc = "; ".join("%s (%s p.%d)" % (png_p, os.path.basename(rel_p), pno) for rel_p, pno, png_p, _ in pdf_fig_pages[:4])
-    lines.append(("PDF FIGURE PAGES (180 DPI, view with read_image to verify layout/orientation): " + p_desc)[:395])
+    p_desc = "; ".join("%s (%s p.%d)" % (png_p, os.path.basename(rel_p), pno) for rel_p, pno, png_p, _ in pdf_fig_pages[:6])
+    lines.append(("PDF FIGURE PAGES (220-260 DPI, view with read_image — no manual PDF crop scripts needed): " + p_desc)[:395])
+  if clean_csvs:
+    c_desc = "; ".join("%s [%s, %dr]" % (rc, ", ".join(hdrs[:4]), nr) for rc, _, hdrs, nr in clean_csvs[:4])
+    lines.append(("CLEAN DATA CSVs (in /app/work/tracefig/, ready for kind:\"chart\"): " + c_desc)[:395])
+  if draft_previews:
+    lines.append("DRAFT SVG PREVIEW (view with read_image before editing): " + "; ".join(p for _, p in draft_previews[:2]))
   t = state["tools"]
   lines.append("TOOLS: python %s; playwright %s; pymupdf %s; pillow %s; matplotlib %s; chrome %s; fonts %s%s" % (
     t["python"], "yes" if t["modules"]["playwright"] else "no", "yes" if t["modules"]["fitz"] else "no",
@@ -962,9 +1144,9 @@ def cmd_start(paths, argv):
           '"data":"artifacts/f.csv","sheet":"...","x":"Col","y":"Col"|["c1","c2"],"err":"SD"|["e1","e2"],"series_labels":["..."],"xlabel":"...","ylabel":"...","s":"data:f#header"} '
           '(data accepts /input files OR work-dir CSVs like data/tab1.csv; N/R gaps auto-preserved).')
   if (not info["supplied_svg"]) or extra_gen:
-    qref.append('QUICKREF (layout/records): layout=train(LR/LR)|bands(TB/LR)|columns(LR/TB)|lanes(TB/LR)|loop(LR/LR)|hub(LR/TB); '
+    qref.append('QUICKREF (layout/records): layout=train(LR/LR)|bands(TB/LR)|columns(LR/TB)|lanes(TB/LR)|loop(LR/LR)|hub(LR/TB)|stack(layered cell cross-section); '
           'page=single(85)|double(180)|slide(254); group.kind=zone|stage|compartment|container|lane|panel((a)/(b)); '
-          'multi-fig: use distinct ID prefixes per fig (e.g. A01/B01 or M01/R01); icons auto-assign from labels (sym optional).')
+          'multi-fig: distinct ID prefixes (A01/B01); icons auto-assign.')
     qref.append('QUICKREF (compose): stitch 2-4 sub-figs (e.g. apparatus+chart) preserving <use> markers: '
           '{"t":"fig","id":"F3","name":"figure1","kind":"compose","panels":["F1","F2"],"labels":["(a)","(b)"],"layout":"col|row|grid","title":"...","notes":"..."} (default auto uses full-width vertical col stack for wide schematic+chart; hide_sources:true prunes sub-panels).')
     qref.append('QUICKREF (edges/params): edge.kind=material|energy|signal|physical|sequence|dependency|waste|recycle|activate|inhibit|catalyze|bind '
@@ -1541,6 +1723,14 @@ def report(paths, state, units, ledger, result, gates, status, unknown, items, t
   if any(g["id"] == "K4" and g["result"] == "pass" for g in gates):
     lines.append("RESULT: result.json holds every field of the output contract (checked by K4) and is rewritten by "
            "every build; do not open or edit it.")
+  c_keys = [f["name"] for f in (state.get("contract") or [])]
+  c_ok = sum(1 for k in c_keys if k in result)
+  d_names = [i.get("name") for i in items if i.get("name")]
+  exc_n = len(result.get("exceptions") or []) if isinstance(result.get("exceptions"), list) else 0
+  cr_n = len(result.get("change_records") or []) if isinstance(result.get("change_records"), list) else 0
+  lines.append("CONTRACT_SUMMARY: status=%s | contract_keys=%d/%d (%s) | deliverables=%s | smallest_pt=%s | exceptions=%d | change_records=%d" % (
+    result.get("status"), c_ok, len(c_keys), ",".join(c_keys[:8]) or "none",
+    ",".join(d_names) or "none", ("%.2f" % cur_pt) if cur_pt is not None else "n/a", exc_n, cr_n))
   for item in items:
     if item.get("page_mm"):
       lc = item.get("layout_choice") if isinstance(item.get("layout_choice"), dict) else {}

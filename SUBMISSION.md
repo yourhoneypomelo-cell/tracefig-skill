@@ -1,7 +1,7 @@
 # TraceFig Submission Overview
 
 - **Skill Name**: `weekly-skill` (TraceFig — Source-Bound Scientific Figure Compiler)
-- **Version**: `0.3.0`
+- **Version**: `0.3.1`
 - **Target Challenge**: Experimental Setup & Technical Roadmap (`challenge-9034312d`)
 - **Runtime Contract**: Offline-only execution inside `/skills/weekly-skill`, reading `/input/{case.json,task.md,material.*,artifacts/*}` and `/app/environment/resources.yaml`, writing all final artifacts to `/app/output/` and intermediate files to `/app/work/tracefig/`.
 

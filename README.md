@@ -1,6 +1,6 @@
 # TraceFig
 
-Version 0.3.0. A source-bound scientific figure compiler packaged as an Agent Skill for the DeepSeek Harness. Compiles experimental apparatus diagrams, process/material flows, technical routes, biological mechanisms/pathways, quantitative data charts, and byte-preserving SVG edits into verified vector SVG, PDF, 300 DPI PNG, `figure_review.md`, and `<= 48 KB` `result.json`.
+Version 0.3.1. A source-bound scientific figure compiler packaged as an Agent Skill for the DeepSeek Harness. Compiles experimental apparatus diagrams, process/material flows, technical routes, biological mechanisms/pathways, quantitative data charts, and byte-preserving SVG edits into verified vector SVG, PDF, 300 DPI PNG, `figure_review.md`, and `<= 48 KB` `result.json`.
 
 ## Workflow
 
@@ -40,7 +40,7 @@ python3 /skills/weekly-skill/scripts/tf_out.py export IN.svg --out-dir DIR [--dp
 
 - **One-call intake (`source_digest.txt`)**: `start` indexes `/input` (JSON, Markdown, PDF, DOCX, PPTX, XML, HTML, CSV, TSV, XLSX, YAML, SVG, rasters) and writes `<= 48 KB` `/app/work/tracefig/source_digest.txt` so the Agent reads the whole case in one `read_file` call.
 - **3 clean modes**:
-  - `generate` (default): apparatus, process/material flows, technical routes, and biological mechanisms/pathways (`physical` undirected connections + `activate`/`inhibit`/`catalyze`/`bind` SBGN arrows + 37 MuPDF-safe `<path>` icons + named SVG port markers loaded from `resources/symbols.json` + 6 layout templates from `resources/layouts.json`).
+  - `generate` (default): apparatus, process/material flows, technical routes, and biological mechanisms/pathways (`physical` undirected connections + `activate`/`inhibit`/`catalyze`/`bind` SBGN arrows + 37 MuPDF-safe `<path>` icons with focal/hero apparatus cutaways + named SVG port markers loaded from `resources/symbols.json` + 7 layout templates incl. flush `stack` cross-section from `resources/layouts.json`).
   - `edit-svg`: atomic compare-and-swap `svgop` patching with inline CSS `style` support and `K1` untouched-byte proof.
   - `chart`: verbatim CSV/TSV/XLSX plotting (`tf_chart.py`, matplotlib with pure-stdlib SVG fallback under `TRACEFIG_NO_MPL=1`), keeping `N/R` cells as gaps (never imputed) and verifying `plotted_equals_source`.
 - **Visual craft (v0.3.0)**: 37 multi-tone cutaway icons (zero `<polygon>` / elliptical arcs) with inset icon wells, optional named SVG port markers/labels, undirected `physical` connections, flat WCAG AAA (`>= 14.4:1`) Nature/Science/Chem zone & bio compartment palettes (organelle double membranes), card top accent stripes, clean bold-title/subtitle `tag` hierarchy, dimensionless-unit cleanup (`pH`/`OD600`), rounded legend bands, and stem-guarded chart axis/legend/footnote humanization.

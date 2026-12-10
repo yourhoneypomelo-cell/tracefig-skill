@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""TraceFig lean chart engine (v0.3.0). Stdlib + optional matplotlib; zero <polygon>/A-arc. Py3.8."""
+"""TraceFig lean chart engine (v0.3.1). Stdlib + optional matplotlib; zero <polygon>/A-arc. Py3.8."""
 import sys
 sys.dont_write_bytecode = True
 import argparse, csv, hashlib, importlib.util, io, json, math, os, re, subprocess, tempfile  # noqa: E402
@@ -8,7 +8,7 @@ from xml.sax.saxutils import escape as _E, quoteattr as _Q  # noqa: E402
 try: import tf_core  # noqa: E402
 except ImportError: tf_core = None
 
-VERSION = CHART_VERSION = getattr(tf_core, "VERSION", "0.3.0")
+VERSION = CHART_VERSION = getattr(tf_core, "VERSION", "0.3.1")
 PX_PER_MM, PX_PER_PT = 96. / 25.4, 96. / 72.
 CHART_TYPES = ("line", "bar", "grouped_bar", "stacked_bar", "barh", "scatter")
 PAGE_WIDTHS_MM = {"single": 85., "double": 180., "slide": 254.}
@@ -67,7 +67,7 @@ _ION_R = re.compile(
 _SCI_R = re.compile(r"(?<![A-Za-z0-9])10\^([-+]?\d+)(?![A-Za-z0-9])")
 _R2_R = re.compile(r"(?<![A-Za-z0-9_])R\^2(?![A-Za-z0-9])")
 _R2_P = re.compile(r"(?<![A-Za-z0-9_])R2(?=\s*=)")
-_R0_R = re.compile(u"(?<![A-Za-z0-9_\\-])([RI])0(?=(?:[/=\\s,);]|$))")
+_R0_R = re.compile(u"(?<![A-Za-z0-9_\\-])([RIV])0(?=(?:[/=\\s,);]|$))")
 _GSUB_R = re.compile(u"(?<![A-Za-z0-9_])([\u03b1-\u03c9\u0394\u039b\u03a6\u03a8\u03a9])([0-9]{1,2})(?![A-Za-z0-9_])")
 _VSUB_NUM = re.compile(u"(?<![A-Za-z0-9_.])((?:OD|IC|EC|LD|FE|Re|Pe|Bo|Dn|K|k|q|V|F|C|c|d|n|p|t|T|P|R|I|E|U|J|H|G|S|m|v|u|w|x|y|z|a|b|r|L|D|M|N|Q|A|B|W|Z|[\u0391-\u03a9\u03b1-\u03c9])[\u0307\u0304\u0302]?)_([0-9+-]{1,4})(?![_A-Za-z0-9])")
 _UNI_R = re.compile(u"(?<![A-Za-z0-9])(cm|mm|nm|mL|ml|\u00b5L|\u03bcL|uL|mg|\u00b5g|\u03bcg|ug|kg|mol|min|kJ|Pa|atm|bar|m|s|h|L|g|J|W|K)(\\^?)(-?[123])(?![A-Za-z0-9])")
@@ -117,7 +117,10 @@ def _norm_chart_units(s, temp_ctx=False):
         num, sp = m.group(1), m.group(2)
         if _NON_C_LOCAL.search(s[max(0, m.start() - 16):min(len(s), m.end() + 16)]):
           return m.group(0)
-        if has_t or num.startswith("-") or any(c in num for c in u"-\u2013\u2014"):
+        # Also recognize trailing comma-separated series temperatures like "Pristine BPM, 25 C"
+        prev_seg = s[max(0, m.start() - 4):m.start()]
+        is_series_t = ("," in prev_seg and m.end() == len(s))
+        if has_t or is_series_t or num.startswith("-") or any(c in num for c in u"-\u2013\u2014"):
           return num + sp + u"\u00b0C"
         return m.group(0)
       s = _ASCII_C.sub(_rc, s)

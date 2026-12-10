@@ -1173,7 +1173,7 @@ def test_lifecycle(data, root, report):
   )
 
   # SV-1 safety + tf_chart VERSION sync + pw_batch
-  v22_ok = (tf_chart.VERSION == tf_chart.CHART_VERSION == tf_core.VERSION == "0.3.0")
+  v22_ok = (tf_chart.VERSION == tf_chart.CHART_VERSION == tf_core.VERSION == "0.3.1")
   rt22_pos = all(
     (exp in re.sub(r"<[^>]+>", "", tf_draw.rich_text(raw)))
     and (tf_core.squeeze(raw) == tf_core.squeeze(re.sub(r"<[^>]+>", "", tf_draw.rich_text(raw))))
@@ -1500,7 +1500,7 @@ def test_lifecycle(data, root, report):
   l28.by_id = dict((r["id"], r) for r in l28.records)
   svg28a, meta28a = tf_draw.render_figure(l28, l28.get("F1"), st28, u28)
   svg28r, meta28r = tf_draw.render_figure(l28, l28.get("F2"), st28, u28)
-  lay28_ok = ('width="34"' in svg28a or 'height="34"' in svg28a) and meta28a["smallest_text_pt"] >= tf_core.MIN_TEXT_PT and meta28r["smallest_text_pt"] >= tf_core.MIN_TEXT_PT and '<circle cx=' in svg28r
+  lay28_ok = ('width="50"' in svg28a or 'width="34"' in svg28a or 'height="34"' in svg28a) and meta28a["smallest_text_pt"] >= tf_core.MIN_TEXT_PT and meta28r["smallest_text_pt"] >= tf_core.MIN_TEXT_PT and '<circle cx=' in svg28r
   w28_dir = os.path.join(root, "w28_chart")
   os.makedirs(os.path.join(w28_dir, "data"), exist_ok=True)
   tf_core.write_text(os.path.join(w28_dir, "data", "pdf_tab1.csv"), "x,y1,y2\n1,1.877,1.875\n2,2.10,2.12\n3,2.50,2.48\n")
@@ -1542,6 +1542,86 @@ def test_lifecycle(data, root, report):
   report.add("lifecycle", "v0.3.0 guards", op28_ok and ty28_ok and ic28_ok and lay28_ok and ch28_ok and cmp28_ok and ba28_ok and doc28_ok and cf28_ok and xd28_ok,
        "op=%s ty=%s ic=%s lay=%s ch=%s cmp=%s(%.2fpt) ba=%s doc=%s cf=%s xd=%s" % (
          op28_ok, ty28_ok, ic28_ok, lay28_ok, ch28_ok, cmp28_ok, cmp28_pt or 0.0, ba28_ok, doc28_ok, cf28_ok, xd28_ok))
+
+  # 27. v0.3.1 guards (Check #29): hero STR/CFI cutaways & icon_for refinement (no TCB hijack), layout="stack" flush cell
+  #     cross-section + overhead bridge + compose, zero "None:" footnote prefix, V0/gBio^-1/mu_set/cross-line species italics,
+  #     bare-digit stage dedup, passive auto-cleaned XLSX->CSV, draft SVG preview, and CONTRACT_SUMMARY in build output
+  ic29_str = tf_draw.icon_for({"label": "Stirred-tank bioreactor Labfors 5", "sym": "reactor"}, True)
+  ic29_cfi = tf_draw.icon_for({"label": "Heterogeneous zone: coiled flow inverter (CFI)", "sym": "coil"}, True)
+  ic29_tcb = tf_draw.icon_for({"label": "Air (TCB)"}, True)
+  ic29_ok = (ic29_str == "bioreactor" and ic29_cfi == "vessel" and ic29_tcb is None
+         and "#0f766e" in tf_draw.icon_svg("vessel", 0, 0, 44, "#334155", 1.1, label_hint="coil CFI")
+         and "#e0f2fe" in tf_draw.icon_svg("bioreactor", 0, 0, 44, "#334155", 1.1, label_hint="STR"))
+  ty29_samples = (
+    ("V0 = 1.35 L", 'V<tspan baseline-shift="-20%" font-size="70%">0</tspan> = 1.35 L'),
+    ("0.18 g_Sub g_Bio-1 h-1", 'g<tspan baseline-shift="-20%" font-size="70%">Bio</tspan><tspan baseline-shift="28%" font-size="70%">-1</tspan>'),
+    (u"0.18 gBio\u207b\u00b9", 'g<tspan baseline-shift="-20%" font-size="70%">Bio</tspan><tspan baseline-shift="28%" font-size="70%">-1</tspan>'),
+    (u"\u00b5set = 0.1 h-1", u'\u00b5<tspan baseline-shift="-20%" font-size="70%">set</tspan>'),
+    (u"\u03b7Cell = 0.4 V", u'\u03b7<tspan baseline-shift="-20%" font-size="70%">Cell</tspan>'),
+  )
+  ty29_ok = all(
+    (want in tf_draw.rich_text(raw))
+    and (tf_core.squeeze(raw) == tf_core.squeeze(re.sub(r"<[^>]+>", "", tf_draw.rich_text(raw))))
+    for raw, want in ty29_samples
+  )
+  cl29 = tf_draw._crossline_species_leads(["Cryopreserved Escherichia", "coli 4RP (FUS4)"])
+  cl29_ok = (cl29 == [None, "coli"] and '<tspan font-style="italic">coli</tspan>' in tf_draw.rich_text("coli 4RP", lead_species=cl29[1]))
+  st29_ok = (tf_draw._stage_display_title(u"1 RNAi \u7b5b\u9009", 1) == u"RNAi \u7b5b\u9009"
+         and tf_draw._stage_display_title(u"1 h \u9884\u57f9\u517b", 1) == u"1 h \u9884\u57f9\u517b")
+  l29 = tf_core.Ledger()
+  l29.records = [
+    {"t": "fig", "id": "F1", "name": "stack29", "kind": "apparatus", "layout": "stack", "title": "Stack Test"},
+    {"t": "group", "id": "G1", "fig": "F1", "kind": "compartment", "label": "Anode: H2"},
+    {"t": "group", "id": "G2", "fig": "F1", "kind": "compartment", "label": "AEL, 25 um"},
+    {"t": "group", "id": "G3", "fig": "F1", "kind": "zone", "label": "Bipolar junction"},
+    {"t": "group", "id": "G4", "fig": "F1", "kind": "compartment", "label": "CEL, 50 um"},
+    {"t": "group", "id": "G5", "fig": "F1", "kind": "compartment", "label": "Cathode: H2"},
+    {"t": "node", "id": "N1", "fig": "F1", "group": "G1", "label": "Pt/C GDE", "sym": "electrode", "s": "M1"},
+    {"t": "node", "id": "N2", "fig": "F1", "group": "G2", "label": "AEL", "sym": "membrane", "s": "M1"},
+    {"t": "node", "id": "N3", "fig": "F1", "group": "G3", "label": "TiO2 catalyst", "s": "M1"},
+    {"t": "node", "id": "N4", "fig": "F1", "group": "G4", "label": "CEL", "sym": "membrane", "s": "M1"},
+    {"t": "node", "id": "N5", "fig": "F1", "group": "G5", "label": "Pt/C GDE", "sym": "electrode", "s": "M1"},
+    {"t": "edge", "id": "E1", "fig": "F1", "a": "N1", "b": "N2", "kind": "physical", "label": "zero-gap contact", "s": "M1"},
+    {"t": "edge", "id": "E2", "fig": "F1", "a": "N2", "b": "N3", "kind": "physical", "label": "OH-", "s": "M1"},
+    {"t": "edge", "id": "E3", "fig": "F1", "a": "N3", "b": "N4", "kind": "physical", "label": "H+", "s": "M1"},
+    {"t": "edge", "id": "E4", "fig": "F1", "a": "N4", "b": "N5", "kind": "physical", "s": "M1"},
+    {"t": "edge", "id": "E5", "fig": "F1", "a": "N1", "b": "N5", "kind": "signal", "label": "e-", "s": "M1"},
+    {"t": "note", "id": "T1", "fig": "F1", "at": "F1", "text": "Symmetric H2 cell note.", "s": "M1"},
+  ]
+  l29.by_id = dict((r["id"], r) for r in l29.records)
+  svg29, meta29 = tf_draw.render_figure(l29, l29.get("F1"), st28, u28)
+  stack29_ok = ("None: " not in svg29 and "<polygon" not in svg29.lower() and "lineargradient" not in svg29.lower()
+          and 'fill-opacity="0.45"' in svg29 and meta29["smallest_text_pt"] >= tf_core.MIN_TEXT_PT
+          and not meta29["layout_issues"]["overlaps"] and not meta29["layout_issues"]["crossings"]
+          and meta29["layout_issues"]["edge_crossings"] == 0)
+  # Passive clean CSV export from banner-headed .xlsx
+  import zipfile as _zf29
+  x29_dir = os.path.join(root, "x29_case")
+  os.makedirs(os.path.join(x29_dir, "input"), exist_ok=True)
+  os.makedirs(os.path.join(x29_dir, "work", "tracefig"), exist_ok=True)
+  xp29 = os.path.join(x29_dir, "input", "src.xlsx")
+  with _zf29.ZipFile(xp29, "w") as zf:
+    zf.writestr("[Content_Types].xml", '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/></Types>')
+    zf.writestr("xl/workbook.xml", '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="PolCurve" sheetId="1" r:id="rId1"/></sheets></workbook>')
+    zf.writestr("xl/_rels/workbook.xml.rels", '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>')
+    zf.writestr("xl/worksheets/sheet1.xml",
+      '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>'
+      '<row r="1"><c r="A1" t="inlineStr"><is><t>Fig 1b Source Data</t></is></c></row>'
+      '<row r="2"><c r="A2" t="inlineStr"><is><t>Overpotential</t></is></c><c r="B2" t="inlineStr"><is><t>J_mA</t></is></c></row>'
+      '<row r="3"><c r="A3"><v>0.1</v></c><c r="B3"><v>12.5</v></c></row>'
+      '<row r="4"><c r="A4"><v>0.2</v></c><c r="B4"><v>28.4</v></c></row>'
+      '</sheetData></worksheet>')
+  p29 = tf_core.Paths()
+  p29.input = os.path.join(x29_dir, "input")
+  p29.work = os.path.join(x29_dir, "work", "tracefig")
+  u29, _ = tf_core.index_input(p29)
+  csvs29 = _tf28._export_clean_xlsx_csvs(p29, u29)
+  csv29_ok = bool(csvs29 and os.path.isfile(os.path.join(p29.work, csvs29[0][0])) and csvs29[0][2] == ["Overpotential", "J_mA"])
+  # CONTRACT_SUMMARY check via tracefig source inspection
+  cs29_ok = "CONTRACT_SUMMARY:" in tf_core.read_text(os.path.join(p22.skill, "scripts", "tracefig.py"))
+  report.add("lifecycle", "v0.3.1 guards", ic29_ok and ty29_ok and cl29_ok and st29_ok and stack29_ok and csv29_ok and cs29_ok,
+       "ic=%s ty=%s cl=%s st=%s stack=%s(%.2fpt) csv=%s cs=%s" % (
+         ic29_ok, ty29_ok, cl29_ok, st29_ok, stack29_ok, meta29["smallest_text_pt"], csv29_ok, cs29_ok))
 
 
 def test_contract_matrix():

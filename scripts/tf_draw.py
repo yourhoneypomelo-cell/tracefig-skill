@@ -43,7 +43,7 @@ _COMPARTMENT_PALETTES = {
 }
 
 DEFAULT_STYLE = {
-  "version": "0.3.0",
+  "version": "0.3.1",
   "pages": {"single": 85, "double": 180, "slide": 254},
   "max_height_mm": 240,
   "margin_mm": 4,
@@ -95,12 +95,14 @@ MIN_ENTRY_STUB = 13.0
 
 ICON_W = 24.0
 ICON_W_FOCAL = 38.0
+ICON_W_HERO = 54.0
 _FOCAL_CUTAWAY_ICONS = frozenset((
   "bioreactor", "echem", "vessel", "column", "furnace", "exchanger",
   "membrane", "chip", "optics_lens", "detector", "microscope", "potentiostat", "light",
 ))
+_HERO_CUTAWAY_ICONS = frozenset(("bioreactor", "echem", "column", "furnace", "exchanger"))
 _ROUTE_STAGE_CYCLE = ("feed", "separation", "reaction", "analysis", "characterization", "waste")
-_CFI_HINT_RE = re.compile(r"(?:\bcfi\b|coiled[\s\-]+flow|helical[\s\-]+coil|plug[\s\-]+flow|\bpfr\b|tubular\s+reactor|\u76d8\u7ba1)", re.I)
+_CFI_HINT_RE = re.compile(r"(?:\bcfi\b|coiled[\s\-]+flow|helical[\s\-]+coil|\bcoil(?:ed)?\b|\bhelical\b|\bhelix\b|plug[\s\-]+flow|\bpfr\b|tubular\s+reactor|\u76d8\u7ba1)", re.I)
 _BPM_HINT_RE = re.compile(r"(?:\bbpm\b|bipolar[\s\-]+membrane|\bael\b|\bcel\b|symmetric\s+cell|membrane\s+cell|\u53cc\u6781\u819c)", re.I)
 _OPTODE_HINT_RE = re.compile(r"(?:\boptode\b|flow[\s\-]+cell\b|biosensor|cuvette|fluor|\u5149\u6781|\u6d41\u52a8\u6c60)", re.I)
 _QOPTICS_HINT_RE = re.compile(r"(?:\bpbs\b|\bqfc\b|\bppln\b|\baom\b|\beom\b|beam[\s\-]*splitter|cavity|interferometer|waveplate|\u5206\u675f\u5668|\u5e72\u6d89\u4eea)", re.I)
@@ -166,25 +168,30 @@ def _match_icon_text(text_norm, allowed=None):
 
 
 def icon_for(node, apparatus, bio_auto=False):
+  raw_label = str(node.get("label", ""))
+  outside = re.sub(u"[\uff08(][^\uff09)]*[\uff09)]", " ", raw_label)
+  alias_text = " ".join([raw_label] + [str(a) for a in tf_core.as_list(node.get("alias"))])
   symbol = tf_core.norm(node.get("sym", ""))
   if symbol:
-    if symbol in ICON_NAMES:
-      return symbol
     if symbol in tf_core.FLOWCHART_SHAPES:
       return None
-    return _match_icon_text(symbol)
+    matched = symbol if symbol in ICON_NAMES else _match_icon_text(symbol)
+    if matched is None or matched == "vessel":
+      lbl_m = _match_icon_text(tf_core.norm(outside)) or _match_icon_text(tf_core.norm(alias_text))
+      if lbl_m and (matched is None or lbl_m in ("bioreactor", "echem", "column", "exchanger", "cold_trap", "furnace", "membrane", "chip")):
+        return lbl_m
+    if matched in ("vessel", "exchanger", "column") and _CFI_HINT_RE.search(alias_text):
+      return "vessel"
+    return matched
   if str(node.get("kind", "")).lower() in ("step", "milestone", "stage", "material"):
     return None
   if not apparatus and not bio_auto:
     return None
   allowed = None if apparatus else BIO_AUTO_ICONS
-  raw_label = str(node.get("label", ""))
-  outside = re.sub(u"[\uff08(][^\uff09)]*[\uff09)]", " ", raw_label)
   matched = _match_icon_text(tf_core.norm(outside), allowed=allowed)
   if matched:
     return matched
-  text = tf_core.norm(" ".join([raw_label] + [str(a) for a in tf_core.as_list(node.get("alias"))]))
-  return _match_icon_text(text, allowed=allowed)
+  return _match_icon_text(tf_core.norm(alias_text), allowed=allowed)
 
 
 _DEFAULT_SYMBOL_TONES = {
@@ -343,24 +350,27 @@ def icon_svg(kind, x, y, size, stroke, width=1.0, palette=None, label_hint=""):
   dot = fs(stroke)
 
   hint_s = str(label_hint or "")
-  if kind == "vessel" and _CFI_HINT_RE.search(hint_s):
-    # Helical Coiled Flow Inverter (CFI) cutaway with 90-deg inverted coil loops
+  if kind in ("vessel", "exchanger", "column") and _CFI_HINT_RE.search(hint_s):
+    # Publication Helical Coiled Flow Inverter (CFI) cutaway: 4-tier 90-deg inverted coils + stainless tie-rods + Dean-vortex badge
+    coil_d = "M%s C%s %s %s C%s %s %s C%s %s %s C%s %s %s" % (
+      p(2.4, 4.6), p(16.6, 3.0), p(16.6, 6.8), p(4.2, 7.2),
+      p(2.4, 7.4), p(2.4, 10.2), p(14.8, 10.2),
+      p(16.8, 10.2), p(16.8, 13.0), p(4.2, 13.2),
+      p(2.4, 13.4), p(2.4, 15.8), p(12.2, 15.8))
     parts = [
-      rect(2.4, 2.6, 15.2, 14.8, flat_bg, 2.2),
-      path("M%s C%s %s %s C%s %s %s C%s %s %s C%s %s %s" % (
-        p(3.2, 5.2), p(16.8, 3.6), p(16.8, 7.6), p(5.0, 7.8),
-        p(3.0, 8.0), p(3.0, 10.6), p(15.0, 10.6),
-        p(17.0, 10.6), p(17.0, 13.4), p(5.0, 13.6),
-        p(3.0, 13.8), p(3.0, 16.0), p(16.6, 15.6)), sk(mid_c, 2.3)),
-      path("M%s C%s %s %s C%s %s %s C%s %s %s C%s %s %s" % (
-        p(3.2, 5.2), p(16.8, 3.6), p(16.8, 7.6), p(5.0, 7.8),
-        p(3.0, 8.0), p(3.0, 10.6), p(15.0, 10.6),
-        p(17.0, 10.6), p(17.0, 13.4), p(5.0, 13.6),
-        p(3.0, 13.8), p(3.0, 16.0), p(16.6, 15.6)), s_acc),
-      segs(((6.4, 3.2, 6.4, 16.8), (13.6, 3.2, 13.6, 16.8)), s_thin),
-      rect(2.4, 2.6, 15.2, 14.8, s, 2.2),
-      segs(((0.6, 5.2, 3.2, 5.2), (16.6, 15.6, 19.4, 15.6)), s),
-      circ(10.0, 7.8, 0.75, flat_acc), circ(10.0, 13.6, 0.75, flat_acc),
+      rect(1.8, 2.0, 16.4, 15.6, fs("#f8fafc", stroke, 0.85), 2.0),
+      segs(((5.8, 2.4, 5.8, 17.2), (13.4, 2.4, 13.4, 12.6)), sk("#94a3b8", 0.72)),
+      path(coil_d, sk("#9a3412", 2.35)),
+      path(coil_d, sk("#f97316", 1.35)),
+      path(coil_d, sk("#ffedd5", 0.42)),
+      segs(((0.4, 4.6, 2.4, 4.6), (12.2, 15.8, 13.0, 15.8)), sk("#9a3412", 1.25)),
+      circ(9.6, 7.2, 0.65, flat_acc), circ(9.6, 10.2, 0.65, flat_acc), circ(9.6, 13.2, 0.65, flat_acc),
+      # Dean-vortex secondary-flow cross-section micro-badge
+      circ(15.6, 15.0, 2.5, fs("#ffffff", "#0f766e", 0.95)),
+      path("M%s Q%s %s" % (p(14.0, 14.5), p(15.2, 13.3), p(16.7, 14.4)), sk("#0f766e", 0.75)),
+      path("M%s Q%s %s" % (p(14.0, 15.5), p(15.2, 16.7), p(16.7, 15.6)), sk("#0f766e", 0.75)),
+      circ(15.6, 15.0, 0.45, fs("#0f766e")),
+      segs(((18.0, 15.0, 19.6, 15.0),), s),
     ]
   elif kind in ("vessel", "detector", "sensor") and _OPTODE_HINT_RE.search(hint_s):
     # Optical flow cell / optode cutaway (quartz window + luminescent sensing foil + excitation/emission rays)
@@ -519,18 +529,23 @@ def icon_svg(kind, x, y, size, stroke, width=1.0, palette=None, label_hint=""):
       segs(((12.4, 7, 18.6, 4.4), (12.4, 10, 19, 10), (12.4, 13, 18.6, 15.6)), s_acc),
     ]
   elif kind == "echem" and _BPM_HINT_RE.search(hint_s):
-    # Bipolar Membrane (BPM) cross-section: AEL + water-dissociation interface + CEL + electrodes
+    # Publication Bipolar Membrane (BPM) 5-layer cross-section: porous GDEs + AEL + nanoparticle WD catalyst + CEL + external circuit
     parts = [
-      rect(1.8, 3.2, 16.4, 13.6, flat_w, 1.6),
-      rect(2.2, 3.6, 3.0, 12.8, flat_bg, 0.6),
-      rect(14.8, 3.6, 3.0, 12.8, flat_bg, 0.6),
-      rect(5.6, 3.8, 4.1, 12.4, fs("#bae6fd", "#0369a1", 0.72), 0.4),
-      rect(10.3, 3.8, 4.1, 12.4, fs("#fde68a", "#b45309", 0.72), 0.4),
-      rect(9.55, 3.8, 0.9, 12.4, fs("#be123c"), 0.2),
-      rect(2.6, 4.6, 1.4, 10.8, fs(acc_c, stroke, 0.65), 0.3),
-      rect(16.0, 4.6, 1.4, 10.8, fs(mid_c, stroke, 0.65), 0.3),
-      segs(((3.3, 1.4, 3.3, 4.6), (16.7, 1.4, 16.7, 4.6), (3.3, 1.4, 16.7, 1.4)), s_thin),
-      rect(1.8, 3.2, 16.4, 13.6, s, 1.6),
+      rect(1.4, 3.8, 17.2, 13.4, flat_w, 1.6),
+      rect(1.8, 4.2, 3.4, 12.6, fs("#f1f5f9"), 0.6),
+      rect(14.8, 4.2, 3.4, 12.6, fs("#f1f5f9"), 0.6),
+      rect(5.4, 4.2, 3.9, 12.6, fs("#bae6fd", "#0369a1", 0.72), 0.3),
+      rect(10.7, 4.2, 3.9, 12.6, fs("#fde68a", "#b45309", 0.72), 0.3),
+      rect(9.35, 4.2, 1.3, 12.6, fs("#be123c"), 0.2),
+      circ(10.0, 6.2, 0.55, fs("#fef08a")), circ(10.0, 9.0, 0.55, fs("#ffffff")),
+      circ(10.0, 11.8, 0.55, fs("#fef08a")), circ(10.0, 14.6, 0.55, fs("#ffffff")),
+      rect(2.8, 4.8, 1.5, 11.4, fs("#334155", stroke, 0.65), 0.3),
+      rect(15.7, 4.8, 1.5, 11.4, fs("#334155", stroke, 0.65), 0.3),
+      segs(((2.2, 6.8, 2.8, 6.8), (2.2, 10.5, 2.8, 10.5), (2.2, 14.2, 2.8, 14.2),
+            (17.2, 6.8, 17.8, 6.8), (17.2, 10.5, 17.8, 10.5), (17.2, 14.2, 17.8, 14.2)), s_thin),
+      segs(((3.55, 1.6, 3.55, 4.8), (16.45, 1.6, 16.45, 4.8), (3.55, 1.6, 16.45, 1.6)), s_acc),
+      circ(10.0, 1.6, 1.15, fs("#ffffff", acc_c, 0.85)),
+      rect(1.4, 3.8, 17.2, 13.4, s, 1.6),
     ]
   elif kind == "echem":
     ed = "M%s L%s Q%s %s L%s Q%s %s L%s Z" % (p(3, 5.2), p(3, 16.4), p(3, 18.2), p(4.8, 18.2), p(15.2, 18.2), p(17, 18.2), p(17, 16.4), p(17, 5.2))
@@ -545,23 +560,37 @@ def icon_svg(kind, x, y, size, stroke, width=1.0, palette=None, label_hint=""):
       path(ed, s),
     ]
   elif kind == "bioreactor":
-    # Publication STR / bioreactor cutaway: domed flanged head, 2 vertical baffles, 3x Rushton impellers, sparger & bubbles
+    # Publication STR / glass bioreactor cutaway: cooling jacket, flanged head + motor, 2 baffles, 3x Rushton impellers, ring sparger + bubbles, pH/DO dip probes
     parts = [
-      rect(3.4, 3.4, 13.2, 15.0, flat_w, 3.2),
+      rect(2.4, 7.6, 15.2, 9.8, fs("#e0f2fe", "#7dd3fc", 0.55), 3.4),
+      rect(3.3, 3.6, 13.4, 14.8, flat_w, 3.1),
       path("M%s L%s L%s Q%s %s L%s Q%s %s Z" % (
-        p(3.8, 8.6), p(16.2, 8.6), p(16.2, 15.0), p(16.2, 18.0), p(13.0, 18.0),
-        p(7.0, 18.0), p(3.8, 18.0), p(3.8, 15.0)), flat_mid),
-      ell(10, 8.6, 6.0, 0.85, fs(bg_c, acc_c, 0.72)),
-      rect(4.6, 5.2, 1.15, 10.8, spec, 0.55),
-      segs(((4.5, 8.8, 4.5, 16.2), (15.5, 8.8, 15.5, 16.2)), s_acc_thin),
-      segs(((10, 1.3, 10, 15.2), (7.6, 1.3, 12.4, 1.3),
-            (6.4, 10.4, 13.6, 10.4), (6.4, 12.6, 13.6, 12.6), (6.8, 14.8, 13.2, 14.8)), s),
-      rect(7.1, 9.9, 1.1, 1.0, flat_acc, 0.2), rect(11.8, 9.9, 1.1, 1.0, flat_acc, 0.2),
-      rect(7.1, 12.1, 1.1, 1.0, flat_acc, 0.2), rect(11.8, 12.1, 1.1, 1.0, flat_acc, 0.2),
-      circ(7.2, 16.5, 0.75, fs("#ffffff", acc_c, 0.65)), circ(10.0, 17.0, 0.75, fs("#ffffff", acc_c, 0.65)),
-      circ(12.8, 16.5, 0.75, fs("#ffffff", acc_c, 0.65)),
-      segs(((2.2, 5.2, 17.8, 5.2),), s_thin),
-      rect(3.4, 3.4, 13.2, 15.0, s, 3.2),
+        p(3.7, 8.2), p(16.3, 8.2), p(16.3, 15.0), p(16.3, 18.0), p(13.2, 18.0),
+        p(6.8, 18.0), p(3.7, 18.0), p(3.7, 15.0)), flat_mid),
+      ell(10, 8.2, 6.1, 0.85, fs(bg_c, acc_c, 0.72)),
+      rect(4.4, 5.2, 1.05, 11.2, spec, 0.5),
+      # Twin vertical baffles
+      segs(((4.4, 7.8, 4.4, 16.4), (15.6, 7.8, 15.6, 16.4)), s_acc_thin),
+      # pH and DO dip probes entering headplate
+      segs(((5.8, 3.8, 5.8, 13.2), (14.2, 3.8, 14.2, 13.2)), sk("#475569", 0.7)),
+      circ(5.8, 13.4, 0.55, fs("#0284c7")), circ(14.2, 13.4, 0.55, fs("#d97706")),
+      # Motor cap + central shaft + 3x 6-blade Rushton turbine impellers
+      rect(7.5, 0.7, 5.0, 2.0, fs("#334155", stroke, 0.7), 0.5),
+      rect(8.2, 1.1, 3.6, 0.45, spec, 0.2),
+      segs(((10, 2.7, 10, 15.4),
+            (6.4, 10.0, 13.6, 10.0), (6.4, 12.3, 13.6, 12.3), (6.6, 14.6, 13.4, 14.6)), s),
+      rect(6.8, 9.45, 1.2, 1.1, flat_acc, 0.2), rect(12.0, 9.45, 1.2, 1.1, flat_acc, 0.2),
+      rect(6.8, 11.75, 1.2, 1.1, flat_acc, 0.2), rect(12.0, 11.75, 1.2, 1.1, flat_acc, 0.2),
+      rect(7.0, 14.05, 1.1, 1.1, flat_acc, 0.2), rect(11.9, 14.05, 1.1, 1.1, flat_acc, 0.2),
+      # Ring sparger & rising O2/air bubbles
+      segs(((7.2, 16.3, 12.8, 16.3), (10.0, 16.3, 10.0, 18.4)), s_thin),
+      circ(7.2, 15.6, 0.55, fs("#ffffff", acc_c, 0.6)), circ(8.6, 16.9, 0.65, fs("#ffffff", acc_c, 0.6)),
+      circ(10.0, 15.9, 0.55, fs("#ffffff", acc_c, 0.6)), circ(11.4, 16.9, 0.65, fs("#ffffff", acc_c, 0.6)),
+      circ(12.8, 15.6, 0.55, fs("#ffffff", acc_c, 0.6)),
+      # Flanged headplate + bolts
+      rect(2.2, 4.3, 15.6, 1.0, fs("#e2e8f0", stroke, 0.72), 0.35),
+      circ(3.4, 4.8, 0.35, dot), circ(16.6, 4.8, 0.35, dot),
+      rect(3.3, 3.6, 13.4, 14.8, s, 3.1),
     ]
   elif kind == "membrane":
     parts = [
@@ -1711,7 +1740,17 @@ _VAR_SUB_RE = re.compile(
   u")_([A-Za-z0-9\u03b1-\u03c9+-]{1,4})(?![_A-Za-z0-9])"
 )
 _GREEK_SUB_RE = re.compile(u"(?<![A-Za-z0-9_])([\u03b1-\u03c9\u0394\u039b\u03a6\u03a8\u03a9])([0-9]{1,2})(?![A-Za-z0-9_])")
-_R0_SUB_RE = re.compile(u"(?<![A-Za-z0-9_\\-])([RI])(0)(?=(?:[/=\\s,);]|$))")
+_GREEK_WORD_SUB_RE = re.compile(
+  u"(?<![A-Za-z0-9_])([\u03bc\u00b5\u03b7\u03c4\u03bb\u03b8\u03c3\u03c9\u03b1\u03b2\u03b3\u03b4\u0394])"
+  u"(set|max|min|eff|opt|tot|avg|app|eq|in|out|ref|rel|crit|Cell|cell|cat|an|mem|ox|red|ex|em)(?![A-Za-z0-9_])"
+)
+_R0_SUB_RE = re.compile(u"(?<![A-Za-z0-9_\\-])([RIV])(0)(?=(?:[/=\\s,);]|$))")
+_SUB_UNIT_SUP_RE = re.compile(
+  u"(?<![A-Za-z0-9])(g|mol|kg|mg|L|mL)"
+  u"(?:_([A-Za-z]{1,4})|(Bio|Sub|CDW|DCW|DW|cat|Pt|prod|enz|cell|prot))"
+  u"(\\^?)(-[123]|\u207b[\u00b9\u00b2\u00b3])(?![A-Za-z0-9])"
+)
+_SUP_TO_ASCII = {ord(u"\u207b"): "-", ord(u"\u00b9"): "1", ord(u"\u00b2"): "2", ord(u"\u00b3"): "3"}
 _DRAW_BINOM = [tuple(x.split(":")) for x in (
   "Pichia:pastoris Komagataella:phaffii Escherichia:coli Saccharomyces:cerevisiae "
   "Bacillus:subtilis Arabidopsis:thaliana Drosophila:melanogaster Caenorhabditis:elegans "
@@ -1720,6 +1759,25 @@ _DRAW_BINOM = [tuple(x.split(":")) for x in (
   "Lactobacillus:plantarum Lactiplantibacillus:plantarum Corynebacterium:glutamicum "
   "Aspergillus:niger Trichoderma:reesei Chlamydomonas:reinhardtii Danio:rerio Rattus:norvegicus"
 ).split()]
+_BINOM_FOLLOW = {}
+for _bg, _bs in _DRAW_BINOM:
+  _BINOM_FOLLOW.setdefault(_bg, set()).add(_bs)
+  _BINOM_FOLLOW.setdefault(_bg[0] + ".", set()).add(_bs)
+
+
+def _crossline_species_leads(lines):
+  """Detect binomial species names split across consecutive wrapped lines (e.g. 'Escherichia' / 'coli') so both lines italicize."""
+  leads = [None] * len(lines)
+  for idx in range(len(lines) - 1):
+    prev_s = str(lines[idx] or "").rstrip()
+    next_s = str(lines[idx + 1] or "").lstrip()
+    if not prev_s or not next_s:
+      continue
+    pm = re.search(r"([A-Z][a-z]+|[A-Z]\.)$", prev_s)
+    nm = re.match(r"^([a-z]{3,})(?![A-Za-z])", next_s)
+    if pm and nm and nm.group(1) in _BINOM_FOLLOW.get(pm.group(1), ()):
+      leads[idx + 1] = nm.group(1)
+  return leads
 _DRAW_IT_LATIN = re.compile(r"(?<![A-Za-z])(in vitro|in vivo|in situ|in silico|ex vivo|ex situ|de novo|operando|et al\.)(?![A-Za-z])", re.I)
 _DRAW_IT_BINOM = re.compile(
   r"(?<![A-Za-z])("
@@ -1827,7 +1885,7 @@ def _format_chem_token(tok):
 
 
 def _format_isotopes_and_units(seg, prev_char=" "):
-  if not seg or not re.search(r"[\d\^_]", seg):
+  if not seg or not re.search(r"[\d\^_\u03b1-\u03c9\u00b5\u0394\u207b]", seg):
     return escape(seg)
   matches = []
   for pat in (_ISO_RE, _ISO_CTX_RE):
@@ -1856,7 +1914,7 @@ def _format_isotopes_and_units(seg, prev_char=" "):
 
 
 def _format_sci_and_units(seg, prev_char=" "):
-  if not seg or not re.search(r"[0-9_]", seg):
+  if not seg or not re.search(r"[0-9_\u03b1-\u03c9\u00b5\u0394\u207b]", seg):
     return escape(seg)
   sci_hits = []
   for m in _SCI_CARET_RE.finditer(seg):
@@ -1893,7 +1951,7 @@ def _format_sci_and_units(seg, prev_char=" "):
 
 
 def _format_chem_and_rest(seg, prev_char=" "):
-  if not seg or not re.search(r"[\d\^_]", seg):
+  if not seg or not re.search(r"[\d\^_\u03b1-\u03c9\u00b5\u0394\u207b]", seg):
     return escape(seg)
   out, pos = [], 0
   for m in _CHEM_RE.finditer(seg):
@@ -1938,31 +1996,37 @@ def _apply_italics_xml(xml_str):
   return "".join(parts)
 
 
-def _rich_text_core(s):
+def _rich_text_core(s, lead_species=None):
   if not s:
     return ""
-  if not re.search(r"[\d+\-\u2212\^_]", s):
-    return _apply_italics_xml(escape(s))
-  s = _norm_ascii_units(s)
-  out, pos = [], 0
-  for m in _ION_RE.finditer(s):
-    if m.start() > pos:
+  if not re.search(r"[\d+\-\u2212\^_\u03b1-\u03c9\u00b5\u0394\u207b]", s):
+    res = _apply_italics_xml(escape(s))
+  else:
+    s = _norm_ascii_units(s)
+    out, pos = [], 0
+    for m in _ION_RE.finditer(s):
+      if m.start() > pos:
+        p_ch = s[pos - 1] if pos > 0 else " "
+        out.append(_format_chem_and_rest(s[pos:m.start()], p_ch))
+      stoich, ion_key = m.group(1) or "", m.group(2)
+      base, charge = _ION_TABLE[ion_key]
+      out.append((escape(stoich) if stoich else "") + _sub_digits(base) + _sup_tspan(charge))
+      pos = m.end()
+    if pos < len(s):
       p_ch = s[pos - 1] if pos > 0 else " "
-      out.append(_format_chem_and_rest(s[pos:m.start()], p_ch))
-    stoich, ion_key = m.group(1) or "", m.group(2)
-    base, charge = _ION_TABLE[ion_key]
-    out.append((escape(stoich) if stoich else "") + _sub_digits(base) + _sup_tspan(charge))
-    pos = m.end()
-  if pos < len(s):
-    p_ch = s[pos - 1] if pos > 0 else " "
-    out.append(_format_chem_and_rest(s[pos:], p_ch))
-  return _apply_italics_xml("".join(out))
+      out.append(_format_chem_and_rest(s[pos:], p_ch))
+    res = _apply_italics_xml("".join(out))
+  if lead_species:
+    lm = re.match(r"^(\s*)(%s)(?![A-Za-z])" % re.escape(lead_species), res)
+    if lm:
+      res = lm.group(1) + '<tspan font-style="italic">%s</tspan>' % lm.group(2) + res[lm.end():]
+  return res
 
 
-def rich_text(text, font_px=None):
+def rich_text(text, font_px=None, lead_species=None):
   """Format chemical formulas, hydrates, ions, curated isotopes, scientific notation (incl. e-notation),
     caret exponents, unit exponents, and binomial species/Latin italics (including stripped *...* / <i>...</i>
-    markup) with real SVG <tspan> while staying K1/K2-invariant under tf_core.squeeze()."""
+    markup and cross-line binomial wraps) with real SVG <tspan> while staying K1/K2-invariant under tf_core.squeeze()."""
   s = str(text or "")
   if not s:
     return ""
@@ -1970,14 +2034,14 @@ def rich_text(text, font_px=None):
     out, pos = [], 0
     for m in _INLINE_IT_RE.finditer(s):
       if m.start() > pos:
-        out.append(_rich_text_core(s[pos:m.start()]))
+        out.append(_rich_text_core(s[pos:m.start()], lead_species=lead_species if pos == 0 else None))
       inner = m.group(1) or m.group(2) or m.group(3)
       out.append('<tspan font-style="italic">%s</tspan>' % escape(inner))
       pos = m.end()
     if pos < len(s):
       out.append(_rich_text_core(s[pos:]))
     return "".join(out)
-  return _rich_text_core(s)
+  return _rich_text_core(s, lead_species=lead_species)
 
 
 def has_sub_sup(text):
@@ -1987,12 +2051,12 @@ def has_sub_sup(text):
 
 
 def _format_var_subscripts(seg):
-  """Format safe scientific variable subscripts (V_in, n_max, mu_set, q_S, d_t, K_SV, OD_600, theta1, R0/R)
+  """Format safe scientific variable subscripts (V_in, n_max, mu_set, µset, ηCell, q_S, d_t, K_SV, OD_600, theta1, R0/V0)
     while strictly staying K1/K2-invariant under tf_core.squeeze() and never touching snake_case identifiers."""
-  if not seg or ("_" not in seg and not re.search(r"[0-9]", seg)):
+  if not seg or ("_" not in seg and not re.search(r"[0-9\u03b1-\u03c9\u00b5\u0394]", seg)):
     return escape(seg)
   hits = []
-  for pat in (_VAR_SUB_RE, _GREEK_SUB_RE, _R0_SUB_RE):
+  for pat in (_VAR_SUB_RE, _GREEK_SUB_RE, _GREEK_WORD_SUB_RE, _R0_SUB_RE):
     for m in pat.finditer(seg):
       hits.append((m.start(), m.end(), m.group(1), m.group(2)))
   if not hits:
@@ -2012,8 +2076,31 @@ def _format_var_subscripts(seg):
 
 
 def _format_units(seg, prev_char=" "):
-  if not seg or not re.search(r"[0-9_]", seg):
+  if not seg or not re.search(r"[0-9_\u03b1-\u03c9\u00b5\u0394\u207b]", seg):
     return escape(seg)
+  # First handle subscripted compound negative-exponent units such as g_Bio-1, gBio-1, gBio⁻¹
+  sub_hits = []
+  for m in _SUB_UNIT_SUP_RE.finditer(seg):
+    before = seg[m.start() - 1] if m.start() > 0 else prev_char
+    if before not in (" ", "/", "(", u"\u00b7", u"\u2022", u"\u00d7", "="):
+      continue
+    unit, sub_u, exp_raw = m.group(1), (m.group(2) or m.group(3)), m.group(5)
+    exp = exp_raw.translate(_SUP_TO_ASCII)
+    sub_hits.append((m.start(), m.end(), unit, sub_u, exp))
+  if sub_hits:
+    out, pos = [], 0
+    for st, en, unit, sub_u, exp in sub_hits:
+      if st < pos:
+        continue
+      if st > pos:
+        p_ch = seg[pos - 1] if pos > 0 else prev_char
+        out.append(_format_units(seg[pos:st], p_ch))
+      out.append(escape(unit) + _sub_tspan(sub_u) + _sup_tspan(exp))
+      pos = en
+    if pos < len(seg):
+      p_ch = seg[pos - 1] if pos > 0 else prev_char
+      out.append(_format_units(seg[pos:], p_ch))
+    return "".join(out)
   out, pos = [], 0
   for m in _UNIT_SUP_RE.finditer(seg):
     unit, caret, exp = m.group(1), m.group(2), m.group(3)
@@ -2445,7 +2532,8 @@ def _prepare_chrome(figure, fig, style, ledger=None):
     record = item["record"]
     text = str(record.get("text", "")).strip()
     owner = ledger.get(record.get("at")) if ledger else None
-    prefix = ("%s: " % owner.get("label")) if owner else ""
+    owner_lbl = str(owner.get("label") or "").strip() if (isinstance(owner, dict) and owner.get("t") != "fig") else ""
+    prefix = ("%s: " % owner_lbl) if owner_lbl else ""
     full_n = prefix + text
     nkey = tf_core.norm(full_n)
     if not nkey or nkey in seen_notes:
@@ -2538,10 +2626,534 @@ def _layout_aesthetic(option, fig, style, ledger=None):
       0 if le_bad == 0 else -le_bad, 0 if soft_bad == 0 else -soft_bad, round(score, 4), round(scale, 4))
 
 
-def best_layout(ledger, fig, style, _bio_auto=True):
+_STACK_SLAB_PALETTES = (
+  (re.compile(r"\b(?:junction|bipolar|catal\w*|interface|interlayer|wd|wf|active|absorber|perovskite)\b|\u754c\u9762|\u50ac\u5316", re.I),
+   {"fill": "#fff5f5", "header": "#ffe4e6", "bar": "#be123c", "border": "#fda4af", "dots": True}),
+  (re.compile(r"\b(?:ael|anion|alkaline|n-?type|etl|electron)\b|\u9634\u79bb\u5b50", re.I),
+   {"fill": "#eff8ff", "header": "#dbeafe", "bar": "#1d4ed8", "border": "#93c5fd", "dots": False}),
+  (re.compile(r"\b(?:cel|cation|acid|pem|proton|p-?type|htl|hole|separator|electrolyte)\b|\u9633\u79bb\u5b50|\u8d28\u5b50", re.I),
+   {"fill": "#fffbeb", "header": "#fef3c7", "bar": "#b45309", "border": "#fcd34d", "dots": False}),
+  (re.compile(r"\b(?:anode|cathode|electrode|gde|gas|chamber|h2|o2|co2|air|flow\s*field|collector)\b|\u9633\u6781|\u9634\u6781|\u7535\u6781", re.I),
+   {"fill": "#f1f5f9", "header": "#e2e8f0", "bar": "#334155", "border": "#94a3b8", "dots": False}),
+)
+_STACK_FALLBACK_PALS = (
+  {"fill": "#f4f8fb", "header": "#e4eef7", "bar": "#1e4b7a", "border": "#b6cbe0", "dots": False},
+  {"fill": "#eff8ff", "header": "#dbeafe", "bar": "#1d4ed8", "border": "#93c5fd", "dots": False},
+  {"fill": "#fff5f5", "header": "#ffe4e6", "bar": "#be123c", "border": "#fda4af", "dots": False},
+  {"fill": "#fffbeb", "header": "#fef3c7", "bar": "#b45309", "border": "#fcd34d", "dots": False},
+  {"fill": "#f3f9f8", "header": "#e0f0ed", "bar": "#0f6b63", "border": "#b2d3cd", "dots": False},
+)
+
+
+def _stack_slab_palette(grec, idx):
+  lbl = str((grec or {}).get("label") or "")
+  for pat, pal in _STACK_SLAB_PALETTES:
+    if pat.search(lbl):
+      return pal
+  return _STACK_FALLBACK_PALS[idx % len(_STACK_FALLBACK_PALS)]
+
+
+def layout_stack(ledger, fig, style, _compact=False):
+  """Parametric flush layered cross-section layout (fig.layout == 'stack'): arranges sequential
+    top-level layer groups as equal-height abutting architectural cross-section slabs inside a
+    unified cell/device housing, with clean seam connectors and an overhead external-circuit bridge
+    for non-adjacent spanning edges. Returns None to fall back to standard layout if < 2 slabs."""
+  fonts = style["font_pt"]
+  label_px = fonts["label"] * PX_PER_PT
+  param_px = fonts["param"] * PX_PER_PT
+  group_px = fonts["group"] * PX_PER_PT
+  edge_px = fonts["edge"] * PX_PER_PT
+  nodes = [n for n in ledger.members(fig["id"], "node") if not n.get("_skip")]
+  groups = dict((g["id"], g) for g in ledger.members(fig["id"], "group") if not g.get("_skip"))
+  all_groups = dict((g["id"], g) for g in ledger.of_type("group") if not g.get("_skip"))
+  for node in nodes:
+    gid, seen_g = node.get("group"), set()
+    while gid and gid in all_groups and gid not in seen_g:
+      seen_g.add(gid)
+      grec = all_groups[gid]
+      if gid not in groups and (not grec.get("fig") or grec.get("fig") == fig["id"]):
+        groups[gid] = grec
+      gid = grec.get("parent")
+  if not nodes:
+    return None
+  node_ids = set(n["id"] for n in nodes)
+  node_map = dict((n["id"], n) for n in nodes)
+  edges = [e for e in ledger.members(fig["id"], "edge") if not e.get("_skip") and e["a"] in node_ids and e["b"] in node_ids]
+  params = {}
+  for param in ledger.of_type("param"):
+    if param.get("_skip") or param.get("of") not in node_ids or param.get("_value_withheld"):
+      continue
+    params.setdefault(param["of"], []).append((param, tf_core.format_param_text(param)))
+
+  def _top_g(node):
+    gid, seen = node.get("group"), set()
+    while gid in groups and gid not in seen:
+      seen.add(gid)
+      par = groups[gid].get("parent")
+      if par in groups:
+        gid = par
+      else:
+        return gid
+    return None
+
+  slab_order, slab_members = [], {}
+  virtual_slabs = set()
+  ungrouped = []
+  top_aux = []
+  if len(groups) >= 2:
+    for node in nodes:
+      tg = _top_g(node)
+      if tg is None:
+        ungrouped.append(node)
+      else:
+        if tg not in slab_members:
+          slab_order.append(tg)
+          slab_members[tg] = []
+        slab_members[tg].append(node)
+    if len(slab_order) < 2 or len(ungrouped) > max(2, len(nodes) // 3):
+      return None
+  elif len(nodes) >= 3:
+    # Auto-derive flush layer spine from physical-edge chain when fig.layout=='stack' has no explicit groups
+    spec_idx = dict((n["id"], i) for i, n in enumerate(nodes))
+    def _longest_spine(allowed_kinds):
+      adj = {}
+      for e in edges:
+        if str(e.get("kind") or "sequence") in allowed_kinds and e["a"] != e["b"]:
+          adj.setdefault(e["a"], set()).add(e["b"])
+          adj.setdefault(e["b"], set()).add(e["a"])
+      if not adj:
+        return []
+      starts = sorted([u for u, ns in adj.items() if len(ns) == 1], key=lambda u: spec_idx[u]) or sorted(adj, key=lambda u: spec_idx[u])
+      best = []
+      def _dfs(path, seen):
+        nonlocal best
+        if len(path) > len(best):
+          best = list(path)
+        if len(path) >= 7:
+          return
+        for nb in sorted(adj.get(path[-1], ()), key=lambda u: spec_idx[u]):
+          if nb not in seen:
+            seen.add(nb)
+            path.append(nb)
+            _dfs(path, seen)
+            path.pop()
+            seen.remove(nb)
+      for st_u in starts[:8]:
+        _dfs([st_u], {st_u})
+      if len(best) >= 2 and spec_idx[best[0]] > spec_idx[best[-1]]:
+        best.reverse()
+      return best
+    spine = _longest_spine(frozenset(("physical",)))
+    if len(spine) < 3:
+      spine = _longest_spine(frozenset(("physical", "material")))
+    if len(spine) < 3:
+      return None
+    spine_set = set(spine)
+    for si, sid in enumerate(spine):
+      vgid = "__stack_s%d" % si
+      slab_order.append(vgid)
+      virtual_slabs.add(vgid)
+      groups[vgid] = {"id": vgid, "label": str(node_map[sid].get("label") or sid), "_virtual": True}
+      slab_members[vgid] = [node_map[sid]]
+    # Attach single-spine-neighbor leaf nodes into that spine node's slab; multi-target / instrument nodes go to top_aux
+    nbrs_all = {}
+    for e in edges:
+      if e["a"] != e["b"]:
+        nbrs_all.setdefault(e["a"], set()).add((e["b"], str(e.get("kind") or "sequence")))
+        nbrs_all.setdefault(e["b"], set()).add((e["a"], str(e.get("kind") or "sequence")))
+    spine_to_vg = dict((sid, "__stack_s%d" % si) for si, sid in enumerate(spine))
+    for nd in nodes:
+      nid = nd["id"]
+      if nid in spine_set:
+        continue
+      sp_hits = set(nb for nb, _ in nbrs_all.get(nid, ()) if nb in spine_set)
+      only_sig_en = bool(nbrs_all.get(nid)) and all(ek in ("signal", "energy") for _, ek in nbrs_all.get(nid, ()))
+      if len(sp_hits) == 1 and not only_sig_en:
+        target_sp = next(iter(sp_hits))
+        slab_members[spine_to_vg[target_sp]].append(nd)
+      else:
+        top_aux.append(nd)
+  else:
+    return None
+  # Order slabs left-to-right preserving spec order
+  col_idx = dict((gid, i) for i, gid in enumerate(slab_order))
+  node_col = {}
+  for gid in slab_order:
+    for nd in slab_members[gid]:
+      node_col[nd["id"]] = col_idx[gid]
+  aux_ids = set(nd["id"] for nd in top_aux)
+  # Classify edges: aux_edges, intra-slab, adjacent-slab, and spanning overhead bridge (|dc| >= 2)
+  aux_edges, bridge_edges, adj_edges, intra_edges = [], [], [], []
+  for e in edges:
+    if e["a"] in aux_ids or e["b"] in aux_ids:
+      aux_edges.append(e)
+      continue
+    ca, cb = node_col.get(e["a"]), node_col.get(e["b"])
+    if ca is None or cb is None:
+      continue
+    if ca == cb:
+      intra_edges.append(e)
+    elif abs(cb - ca) == 1:
+      adj_edges.append(e)
+    else:
+      bridge_edges.append(e)
+  bridge_nodes = set(e["a"] for e in bridge_edges) | set(e["b"] for e in bridge_edges) | set(e["a"] for e in aux_edges) | set(e["b"] for e in aux_edges)
+
+  # Size each node cleanly inside its slab
+  figure = Figure()
+  sizes = {}
+  wrap_max_w = 104.0 if _compact else (116.0 if len(slab_order) >= 5 else 128.0)
+  for node in nodes:
+    label = _norm_ascii_units(str(node.get("label", node["id"])))
+    tag_txt = _norm_ascii_units(str(node.get("tag") or "").strip())
+    if node.get("count") not in (None, "", 1, "1") and not node.get("_invalid_count"):
+      label = u"%s \u00d7%s" % (label, node["count"])
+    lines = wrap(label, label_px, wrap_max_w, max_lines=None, bold=True)
+    tlines = wrap(tag_txt, param_px, wrap_max_w, max_lines=None, bold=False) if tag_txt else []
+    plines = [(p, text) for p, text in params.get(node["id"], [])]
+    head_text = lines[0] if lines else (tlines[0] if tlines else (plines[0][1] if plines else ""))
+    _, has_head_sup = has_sub_sup(head_text)
+    tail_text = plines[-1][1] if plines else (tlines[-1] if tlines else (lines[-1] if lines else ""))
+    has_tail_sub, _ = has_sub_sup(tail_text)
+    width = max([text_width(l, label_px, bold=True) for l in lines]
+          + [text_width(t, param_px) for t in tlines]
+          + [text_width(t, param_px) for p, t in plines]) + 2 * PAD_X
+    height = (len(lines) * label_px * 1.28 + len(tlines) * param_px * 1.26 + (2.0 if tlines else 0.0)
+                  + len(plines) * param_px * 1.32 + 2 * PAD_Y
+                  + (5 if plines else 0) + (3.5 if has_tail_sub else 0.0) + (2.5 if has_head_sup else 0.0))
+    width, height = max(width, 64.0), max(height, 34.0)
+    icon = icon_for(node, True, bio_auto=False)
+    if icon:
+      width, height = width + ICON_W, max(height, 38.0)
+    sizes[node["id"]] = (width, height)
+    figure.nodes[node["id"]] = {
+      "record": node, "lines": lines, "tag_lines": tlines, "params": plines, "icon": icon,
+      "icon_focal": False, "icon_hero": False, "has_tail_sub": has_tail_sub, "has_head_sup": has_head_sup,
+    }
+
+  # Seam label clearance: reserve generous inner padding inside adjacent slabs so pills sit clear of both boxes
+  seam_pad = [16.0 if _compact else 18.0] * max(0, len(slab_order) - 1)
+  adj_wrap = {}
+  seam_w_lim = 50.0 if _compact else 56.0
+  seam_pad_x = 20.0 if _compact else 26.0
+  for e in adj_edges:
+    elbl = _norm_ascii_units(str(e.get("label") or "").strip())
+    if elbl:
+      lines_e = wrap(elbl, edge_px, seam_w_lim, max_lines=2) if text_width(elbl, edge_px) > seam_w_lim else [elbl]
+      lw_e = max(text_width(ln, edge_px) for ln in lines_e)
+      adj_wrap[e["id"]] = (lines_e, lw_e)
+      si = min(node_col[e["a"]], node_col[e["b"]])
+      seam_pad[si] = max(seam_pad[si], min(84.0, lw_e + seam_pad_x))
+
+  # Pre-check intra-slab opposing edge pairs so slabs have ample width for side-by-side pills
+  intra_pairs_pre = {}
+  for e in intra_edges:
+    pk = tuple(sorted((e["a"], e["b"])))
+    intra_pairs_pre.setdefault((node_col[e["a"]], pk), []).append(e)
+  slab_extra_w = {}
+  for (c_i, _pk), elist in intra_pairs_pre.items():
+    if len(elist) >= 2:
+      w_sum = sum(min(68.0, text_width(_norm_ascii_units(str(e.get("label") or "").strip()), edge_px) + 14.0) for e in elist[:2] if str(e.get("label") or "").strip())
+      if w_sum > 0:
+        slab_extra_w[c_i] = max(slab_extra_w.get(c_i, 0.0), w_sum + (10.0 if _compact else 16.0))
+
+  # Order nodes inside each slab: put overhead-bridge endpoints at TOP so bridges rise cleanly without crossing siblings
+  slab_hdr_lines = {}
+  slab_w_list = []
+  slab_body_h_list = []
+  slab_vgap = {}
+  for idx, gid in enumerate(slab_order):
+    members = list(slab_members[gid])
+    spec_pos = dict((nd["id"], i) for i, nd in enumerate(members))
+    members.sort(key=lambda nd: (0 if nd["id"] in bridge_nodes else 1, spec_pos[nd["id"]]))
+    slab_members[gid] = members
+    intra_lbl = any(str(e.get("label") or "").strip() for e in intra_edges if node_col.get(e["a"]) == idx)
+    has_multi_intra = any(c_i == idx and len(el) >= 2 for (c_i, _), el in intra_pairs_pre.items())
+    vg = 48.0 if has_multi_intra else (40.0 if intra_lbl else 18.0)
+    slab_vgap[gid] = vg
+    max_nw = max(sizes[nd["id"]][0] for nd in members)
+    l_pad = (seam_pad[idx - 1] * 0.5) if idx > 0 else 12.0
+    r_pad = (seam_pad[idx] * 0.5) if idx < len(slab_order) - 1 else 12.0
+    base_sw = max(96.0, max_nw + l_pad + r_pad, slab_extra_w.get(idx, 0.0) + l_pad + r_pad)
+    if gid in virtual_slabs:
+      slab_hdr_lines[gid] = []
+      sw = base_sw
+    else:
+      g_lbl = _norm_ascii_units(str(groups[gid].get("label") or gid))
+      hlines = wrap(g_lbl, group_px, max(base_sw - 14.0, 102.0), max_lines=None, bold=True)
+      slab_hdr_lines[gid] = hlines
+      hw = max([text_width(hl, group_px, bold=True) for hl in hlines] or [40.0]) + 18.0
+      sw = max(base_sw, hw)
+    slab_w_list.append(sw)
+    bh = sum(sizes[nd["id"]][1] for nd in members) + vg * max(0, len(members) - 1) + 28.0
+    slab_body_h_list.append(bh)
+
+  if virtual_slabs and len(virtual_slabs) == len(slab_order):
+    hdr_h = 8.0
+  else:
+    hdr_h = max(max(24.0, len(slab_hdr_lines[gid]) * group_px * 1.26 + 10.0) for gid in slab_order)
+  body_h = max(max(slab_body_h_list), 88.0)
+  slab_h = hdr_h + body_h
+  aux_h = (max(sizes[nd["id"]][1] for nd in top_aux) + 18.0) if top_aux else 0.0
+  n_aux_lanes = len(aux_edges) if aux_edges else 0
+  n_bridge_lanes = len(bridge_edges) if bridge_edges else 0
+  bridge_h = aux_h + ((26.0 + 22.0 * max(0, n_aux_lanes - 1)) if n_aux_lanes else 0.0) + ((26.0 + 22.0 * max(0, n_bridge_lanes - 1)) if n_bridge_lanes else 0.0)
+
+  x_cur = 0.0
+  boxes = {}
+  stack_slabs = []
+  for idx, gid in enumerate(slab_order):
+    sw = slab_w_list[idx]
+    gx, gy = x_cur, bridge_h
+    if gid not in virtual_slabs:
+      figure.groups[gid] = {"record": groups[gid], "box": (gx, gy, sw, slab_h)}
+    pal = _stack_slab_palette(groups[gid], idx)
+    stack_slabs.append({
+      "gid": gid, "box": (gx, gy, sw, slab_h), "hdr_h": hdr_h,
+      "hdr_lines": slab_hdr_lines[gid], "pal": pal, "virtual": gid in virtual_slabs,
+    })
+    members = slab_members[gid]
+    vg = slab_vgap[gid]
+    stack_nh = sum(sizes[nd["id"]][1] for nd in members) + vg * max(0, len(members) - 1)
+    y_nd = gy + hdr_h + (body_h - stack_nh) / 2.0
+    l_pad = (seam_pad[idx - 1] * 0.5) if idx > 0 else 14.0
+    r_pad = (seam_pad[idx] * 0.5) if idx < len(slab_order) - 1 else 14.0
+    inner_cx = gx + l_pad + max(0.0, sw - l_pad - r_pad) / 2.0
+    for nd in members:
+      nw, nh = sizes[nd["id"]]
+      nx = max(gx + 6.0, min(gx + sw - nw - 6.0, inner_cx - nw / 2.0))
+      boxes[nd["id"]] = (nx, y_nd, nw, nh)
+      figure.nodes[nd["id"]]["box"] = boxes[nd["id"]]
+      y_nd += nh + vg
+    x_cur += sw
+
+  total_w = x_cur
+  total_h = bridge_h + slab_h
+  # Place top auxiliary instruments (e.g., test station, potentiostat) centered cleanly above the stack
+  if top_aux:
+    aux_gap = 36.0
+    aux_w_tot = sum(sizes[nd["id"]][0] for nd in top_aux) + aux_gap * max(0, len(top_aux) - 1)
+    ax_cur = max(8.0, (total_w - aux_w_tot) / 2.0)
+    max_ah = max(sizes[nd["id"]][1] for nd in top_aux)
+    for nd in top_aux:
+      nw, nh = sizes[nd["id"]]
+      boxes[nd["id"]] = (ax_cur, (max_ah - nh) / 2.0, nw, nh)
+      figure.nodes[nd["id"]]["box"] = boxes[nd["id"]]
+      ax_cur += nw + aux_gap
+    total_w = max(total_w, ax_cur)
+  # Place any rare ungrouped nodes cleanly in a bottom auxiliary strip
+  if ungrouped:
+    ux = 10.0
+    uy = total_h + 18.0
+    max_uh = 0.0
+    for nd in ungrouped:
+      nw, nh = sizes[nd["id"]]
+      boxes[nd["id"]] = (ux, uy, nw, nh)
+      figure.nodes[nd["id"]]["box"] = boxes[nd["id"]]
+      ux += nw + 18.0
+      max_uh = max(max_uh, nh)
+    total_w = max(total_w, ux)
+    total_h = uy + max_uh + 8.0
+
+  # Route all edges deterministically with 0 crossings and clean label placement
+  figure.edges = []
+  figure.rel_edges = []
+  # Group intra-slab edges by unordered node pair so opposing pairs (e.g. WD / WF) spread side-by-side cleanly
+  intra_pairs = {}
+  for e in intra_edges:
+    pk = tuple(sorted((e["a"], e["b"])))
+    intra_pairs.setdefault(pk, []).append(e)
+  for pk, elist in intra_pairs.items():
+    for ei, e in enumerate(elist):
+      a, b = boxes[e["a"]], boxes[e["b"]]
+      elbl = _norm_ascii_units(str(e.get("label") or "").strip())
+      sub_f, sup_f = has_sub_sup(elbl) if elbl else (False, False)
+      ll_i = wrap(elbl, edge_px, 64.0, max_lines=2) if (elbl and len(elist) > 1 and text_width(elbl, edge_px) > 64.0) else ([elbl] if elbl else [])
+      lw = max([text_width(ln, edge_px) for ln in ll_i] or [0.0])
+      if len(elist) >= 2:
+        dx_off = (-16.0 if ei == 0 else 16.0) if len(elist) == 2 else (ei - (len(elist) - 1) / 2.0) * 28.0
+      else:
+        dx_off = 0.0
+      ax_c = max(a[0] + 10.0, min(a[0] + a[2] - 10.0, a[0] + a[2] / 2.0 + dx_off))
+      bx_c = max(b[0] + 10.0, min(b[0] + b[2] - 10.0, b[0] + b[2] / 2.0 + dx_off))
+      if b[1] >= a[1] + a[3] - 1.0:
+        p0, p1 = (ax_c, a[1] + a[3]), (bx_c, b[1])
+      else:
+        p0, p1 = (ax_c, a[1]), (bx_c, b[1] + b[3])
+      pts = [p0, p1] if abs(p0[0] - p1[0]) < 1.0 else [p0, (p0[0], (p0[1] + p1[1]) / 2.0), (p1[0], (p0[1] + p1[1]) / 2.0), p1]
+      if elbl:
+        mid_y_i = (min(p0[1], p1[1]) + max(p0[1], p1[1])) / 2.0 - (len(ll_i) - 1) * edge_px * 0.52 + edge_px * 0.28
+        if len(elist) == 2:
+          # Place left edge pill cleanly to left of left stem, right edge pill cleanly to right of right stem
+          pill_cx = (p0[0] - lw * 0.5 - 10.0) if ei == 0 else (p0[0] + lw * 0.5 + 10.0)
+          lat = (pill_cx, mid_y_i)
+        else:
+          lat = ((p0[0] + p1[0]) / 2.0, p0[1] + (p1[1] - p0[1]) * 0.44 + edge_px * 0.28)
+      else:
+        lat = None
+      figure.edges.append({
+        "record": e, "kind": e.get("kind") or "sequence", "points": pts, "label": elbl,
+        "label_at": lat, "label_w": lw, "label_lines": ll_i,
+        "label_sub": sub_f, "label_sup": sup_f, "label_vertical": False,
+      })
+
+  # Group adjacent edges by seam to spread vertical offsets if >1 edge crosses the same seam
+  by_seam = {}
+  for e in adj_edges:
+    si = min(node_col[e["a"]], node_col[e["b"]])
+    by_seam.setdefault(si, []).append(e)
+  for si, elist in sorted(by_seam.items()):
+    seam_x = sum(slab_w_list[:si + 1])
+    for ei, e in enumerate(elist):
+      a, b = boxes[e["a"]], boxes[e["b"]]
+      elbl = _norm_ascii_units(str(e.get("label") or "").strip())
+      ltr = node_col[e["b"]] > node_col[e["a"]]
+      dy_off = (ei - (len(elist) - 1) / 2.0) * 14.0
+      ay = max(a[1] + 6.0, min(a[1] + a[3] - 6.0, a[1] + a[3] / 2.0 + dy_off))
+      by_ = max(b[1] + 6.0, min(b[1] + b[3] - 6.0, b[1] + b[3] / 2.0 + dy_off))
+      if ltr:
+        p0, p1 = (a[0] + a[2], ay), (b[0], by_)
+      else:
+        p0, p1 = (a[0], ay), (b[0] + b[2], by_)
+      mid_x = (p0[0] + p1[0]) / 2.0
+      if abs(ay - by_) < 1.5:
+        pts = [p0, p1]
+      else:
+        mx = max(min(p0[0], p1[0]) + 6.0, min(max(p0[0], p1[0]) - 6.0, mid_x))
+        pts = [p0, (mx, ay), (mx, by_), p1]
+      sub_f, sup_f = has_sub_sup(elbl) if elbl else (False, False)
+      llines, lw = adj_wrap.get(e["id"], ([elbl] if elbl else [], text_width(elbl, edge_px) if elbl else 0.0))
+      if elbl:
+        # Place pill centered cleanly in the open seam gap between boxes, offset vertically clear of the horizontal stem
+        mid_y = (ay + by_) / 2.0
+        n_l = len(llines)
+        pill_top_y = (min(ay, by_) - 10.0 - (n_l - 1) * edge_px * 1.24) if abs(ay - by_) < 14.0 else (mid_y + edge_px * 0.30)
+        lat = (mid_x, pill_top_y)
+      else:
+        lat = None
+      figure.edges.append({
+        "record": e, "kind": e.get("kind") or "physical", "points": pts, "label": elbl,
+        "label_at": lat, "label_w": lw, "label_lines": llines,
+        "label_sub": sub_f, "label_sup": sup_f, "label_vertical": False,
+      })
+
+  # Overhead architectural bridges for spanning edges (e.g. external circuit e-, eta_Cell):
+  # Route cleanly around the outer left/right housing boundary (never crossing any slab header text!)
+  n_slabs = len(slab_order)
+  for bi, e in enumerate(bridge_edges):
+    a, b = boxes[e["a"]], boxes[e["b"]]
+    ca, cb = node_col[e["a"]], node_col[e["b"]]
+    elbl = _norm_ascii_units(str(e.get("label") or "").strip())
+    lane_y = bridge_h - 14.0 - bi * 22.0
+    if ca == 0 and cb == n_slabs - 1:
+      gx_l = -14.0 - bi * 10.0
+      gx_r = x_cur + 14.0 + bi * 10.0
+      p_start = (a[0], a[1] + a[3] * 0.35)
+      p_end = (b[0] + b[2], b[1] + b[3] * 0.35)
+      pts = [p_start, (gx_l, p_start[1]), (gx_l, lane_y), (gx_r, lane_y), (gx_r, p_end[1]), p_end]
+      lbl_x = (gx_l + gx_r) / 2.0
+    elif cb == 0 and ca == n_slabs - 1:
+      gx_l = -14.0 - bi * 10.0
+      gx_r = x_cur + 14.0 + bi * 10.0
+      p_start = (a[0] + a[2], a[1] + a[3] * 0.35)
+      p_end = (b[0], b[1] + b[3] * 0.35)
+      pts = [p_start, (gx_r, p_start[1]), (gx_r, lane_y), (gx_l, lane_y), (gx_l, p_end[1]), p_end]
+      lbl_x = (gx_l + gx_r) / 2.0
+    else:
+      # Interior slab bridge: step to slab edge seam (clear of centered header text) before rising to lane_y
+      sa_box = figure.groups[slab_order[ca]]["box"]
+      sb_box = figure.groups[slab_order[cb]]["box"]
+      rx_a = (sa_box[0] + 5.0) if ca < cb else (sa_box[0] + sa_box[2] - 5.0)
+      rx_b = (sb_box[0] + sb_box[2] - 5.0) if ca < cb else (sb_box[0] + 5.0)
+      p_start = (a[0] if ca < cb else a[0] + a[2], a[1] + a[3] * 0.35)
+      p_end = (b[0] + b[2] if ca < cb else b[0], b[1] + b[3] * 0.35)
+      pts = [p_start, (rx_a, p_start[1]), (rx_a, lane_y), (rx_b, lane_y), (rx_b, p_end[1]), p_end]
+      lbl_x = (rx_a + rx_b) / 2.0
+    sub_f, sup_f = has_sub_sup(elbl) if elbl else (False, False)
+    lw = text_width(elbl, edge_px) if elbl else 0.0
+    lat = (lbl_x, lane_y + edge_px * 0.34) if elbl else None
+    figure.edges.append({
+      "record": e, "kind": e.get("kind") or "signal", "points": pts, "label": elbl,
+      "label_at": lat, "label_w": lw, "label_lines": [elbl] if elbl else [],
+      "label_sub": sub_f, "label_sup": sup_f, "label_vertical": False,
+    })
+
+  # Route top-auxiliary instrument edges cleanly through dedicated non-overlapping overhead lanes & outer gutters
+  aux_lane_base = aux_h + 10.0
+  for ai, e in enumerate(aux_edges):
+    a, b = boxes[e["a"]], boxes[e["b"]]
+    elbl = _norm_ascii_units(str(e.get("label") or "").strip())
+    a_is_aux = e["a"] in aux_ids
+    aux_b, tgt_id, tgt_b = (a, e["b"], b) if a_is_aux else (b, e["a"], a)
+    tcol = node_col.get(tgt_id)
+    has_above = False
+    if tcol is not None:
+      for sib in slab_members[slab_order[tcol]]:
+        if sib["id"] != tgt_id and boxes[sib["id"]][1] + boxes[sib["id"]][3] <= tgt_b[1] + 2.0:
+          has_above = True
+          break
+    lane_y = aux_lane_base + ai * 22.0
+    aux_x = aux_b[0] + aux_b[2] * (0.28 if (tcol is not None and tcol < n_slabs / 2.0) else 0.72)
+    p_aux = (aux_x, aux_b[1] + aux_b[3])
+    if has_above and tcol in (0, n_slabs - 1):
+      gx_out = (-22.0 - (ai % 2) * 10.0) if tcol == 0 else (x_cur + 22.0 + (ai % 2) * 10.0)
+      p_tgt = (tgt_b[0] if tcol == 0 else tgt_b[0] + tgt_b[2], tgt_b[1] + tgt_b[3] * 0.5)
+      raw_p = [p_aux, (aux_x, lane_y), (gx_out, lane_y), (gx_out, p_tgt[1]), p_tgt]
+      lbl_x = aux_x + (gx_out - aux_x) * (0.48 if ai % 2 == 0 else 0.58)
+    else:
+      tx_in = tgt_b[0] + tgt_b[2] * (0.35 if aux_x < tgt_b[0] + tgt_b[2] / 2.0 else 0.65)
+      p_tgt = (tx_in, tgt_b[1])
+      raw_p = [p_aux, (aux_x, lane_y), (tx_in, lane_y), p_tgt]
+      lbl_x = aux_x + (tx_in - aux_x) * (0.42 if ai % 2 == 0 else 0.58)
+    pts = raw_p if a_is_aux else list(reversed(raw_p))
+    sub_f, sup_f = has_sub_sup(elbl) if elbl else (False, False)
+    lw = text_width(elbl, edge_px) if elbl else 0.0
+    lat = (lbl_x, lane_y + edge_px * 0.34) if elbl else None
+    figure.edges.append({
+      "record": e, "kind": e.get("kind") or "signal", "points": pts, "label": elbl,
+      "label_at": lat, "label_w": lw, "label_lines": [elbl] if elbl else [],
+      "label_sub": sub_f, "label_sup": sup_f, "label_vertical": False,
+    })
+
+  for note in ledger.members(fig["id"], "note"):
+    if note.get("_skip") or not note.get("text"):
+      continue
+    figure.notes.append({"record": note, "target": boxes.get(note.get("at"))})
+
+  all_pts = [p for e in figure.edges for p in e["points"]]
+  lboxes = [label_box(e["label_at"], e["label_w"], edge_px, e.get("label_sub", False), e.get("label_sup", False))
+            for e in figure.edges if e["label"] and e.get("label_at")]
+  low = min([p[1] for p in all_pts] + [lb[1] for lb in lboxes] + [0.0])
+  left = min([p[0] for p in all_pts] + [lb[0] for lb in lboxes] + [0.0])
+  high = max([p[1] for p in all_pts] + [lb[1] + lb[3] for lb in lboxes] + [total_h])
+  wide = max([p[0] for p in all_pts] + [lb[0] + lb[2] for lb in lboxes] + [total_w])
+  figure.shift = (-min(left, 0.0) + 2.0, -min(low, 0.0) + 2.0)
+  figure.width = max(total_w, wide) + figure.shift[0] + 2.0
+  figure.height = max(total_h, high) + figure.shift[1] + 2.0
+  figure.directions = ("LR", "TB")
+  figure.is_stack = True
+  figure.stack_slabs = stack_slabs
+  figure.stack_box = (0.0, bridge_h, x_cur, slab_h)
+  figure.issues = {"overlaps": [], "crossings": [], "title_crossings": [], "labels": [],
+                   "label_edges": [], "frame_hugs": [], "short_stubs": [], "bad_entries": [],
+                   "along": [], "edge_crossings": 0}
+  return figure
+
+
+def best_layout(ledger, fig, style, _bio_auto=True, _focal_mode="hero"):
   """Pick the cleanest, most balanced arrangement of groups (avoiding sparse corner chasms and tiny text)."""
+  if str(fig.get("layout", "")).lower() == "stack":
+    st_fig = layout_stack(ledger, fig, style, _compact=False)
+    if st_fig is not None:
+      fpt = style["font_pt"]
+      sc_st = fit(st_fig, fig, style, ledger)
+      if min(fpt["param"], fpt["edge"], fpt["legend"]) * sc_st < tf_core.MIN_TEXT_PT + 0.05:
+        st_c = layout_stack(ledger, fig, style, _compact=True)
+        if st_c is not None and fit(st_c, fig, style, ledger) > sc_st:
+          st_fig = st_c
+      return st_fig
   geom_cache = {}
-  first = layout_figure(ledger, fig, style, _gc=geom_cache, _bio_auto=_bio_auto)
+  first = layout_figure(ledger, fig, style, _gc=geom_cache, _bio_auto=_bio_auto, _focal_mode=_focal_mode)
   outer, inner = figure_direction(fig)
   flip = {"LR": "TB", "TB": "LR"}
   candidates = [(True, first)]
@@ -2549,7 +3161,7 @@ def best_layout(ledger, fig, style, _bio_auto=True):
   for o, i in ((flip[outer], inner), (outer, flip[inner]), (flip[outer], flip[inner])):
     if (o, i) not in seen:
       seen.add((o, i))
-      candidates.append((False, layout_figure(ledger, fig, style, outer_override=o, inner_override=i, _gc=geom_cache, _bio_auto=_bio_auto)))
+      candidates.append((False, layout_figure(ledger, fig, style, outer_override=o, inner_override=i, _gc=geom_cache, _bio_auto=_bio_auto, _focal_mode=_focal_mode)))
 
   def _rank(pair):
     is_def, opt = pair
@@ -2592,7 +3204,7 @@ def best_layout(ledger, fig, style, _bio_auto=True):
     done = False
     for wmult, gscale in attempts:
       for o, i in dirs:
-        opt = layout_figure(ledger, fig, style, outer_override=o, inner_override=i, wrap_mult=wmult, gap_scale=gscale, _gc=geom_cache, _mps=pre_floor, _sb=skip_top, _bio_auto=_bio_auto)
+        opt = layout_figure(ledger, fig, style, outer_override=o, inner_override=i, wrap_mult=wmult, gap_scale=gscale, _gc=geom_cache, _mps=pre_floor, _sb=skip_top, _bio_auto=_bio_auto, _focal_mode=_focal_mode)
         if opt is None:
           continue
         cand = (False, opt)
@@ -2607,14 +3219,14 @@ def best_layout(ledger, fig, style, _bio_auto=True):
       if done:
         break
     if k3_rescue and best_score[1] == 0 and skip_top and skip_top[0][0] > best_score[6] + 0.02:
-      opt = layout_figure(ledger, fig, style, *skip_top[0][1:], _gc=geom_cache, _bio_auto=_bio_auto)
+      opt = layout_figure(ledger, fig, style, *skip_top[0][1:], _gc=geom_cache, _bio_auto=_bio_auto, _focal_mode=_focal_mode)
       cs = _rank((False, opt))
       if cs > best_score:
         best_pair, best_score = (False, opt), cs
   return best_pair[1]
 
 
-def layout_figure(ledger, fig, style, outer_override=None, inner_override=None, wrap_mult=1.0, gap_scale=1.0, _gc=None, _mps=0.0, _sb=None, _bio_auto=True):
+def layout_figure(ledger, fig, style, outer_override=None, inner_override=None, wrap_mult=1.0, gap_scale=1.0, _gc=None, _mps=0.0, _sb=None, _bio_auto=True, _focal_mode="hero"):
   fonts = style["font_pt"]
   label_px = fonts["label"] * PX_PER_PT
   param_px = fonts["param"] * PX_PER_PT
@@ -2668,16 +3280,23 @@ def layout_figure(ledger, fig, style, outer_override=None, inner_override=None, 
     not_route = not in_route_panel(node, groups)
     icon = icon_for(node, fig_kind == "apparatus" and not_route,
             bio_auto=_bio_auto and fig_kind in ("mechanism", "pathway") and not_route)
-    icon_focal = bool(icon and fig_kind in ("apparatus", "process", "flow") and not_route
-              and icon in _FOCAL_CUTAWAY_ICONS and len(nodes) <= 18)
+    lhint_n = " ".join([str(node.get("label", "")), str(node.get("sym", ""))] + [str(a) for a in tf_core.as_list(node.get("alias"))])
+    icon_focal = bool(icon and _focal_mode != "standard" and fig_kind in ("apparatus", "process", "flow") and not_route
+              and icon in _FOCAL_CUTAWAY_ICONS and len(nodes) <= 24)
+    icon_hero = bool(icon_focal and _focal_mode == "hero" and len(nodes) <= 22 and (
+      icon in _HERO_CUTAWAY_ICONS
+      or (icon == "vessel" and (_CFI_HINT_RE.search(lhint_n) or _OPTODE_HINT_RE.search(lhint_n)))
+      or (icon in ("detector", "sensor") and _OPTODE_HINT_RE.search(lhint_n))))
     if icon:
-      if icon_focal:
+      if icon_hero:
+        width, height = width + ICON_W_HERO, max(height, 60.0)
+      elif icon_focal:
         width, height = width + ICON_W_FOCAL, max(height, 46.0)
       else:
         width, height = width + ICON_W, max(height, 36.0)
     sizes[node["id"]] = (width, height)
     figure.nodes[node["id"]] = {"record": node, "lines": lines, "tag_lines": tlines, "params": plines, "icon": icon,
-                  "icon_focal": icon_focal, "has_tail_sub": has_tail_sub, "has_head_sup": has_head_sup}
+                  "icon_focal": icon_focal, "icon_hero": icon_hero, "has_tail_sub": has_tail_sub, "has_head_sup": has_head_sup}
 
   def top_group(node):
     gid = node.get("group")
@@ -3767,11 +4386,22 @@ _STAGE_PREFIX_RE = re.compile(
 )
 
 
+_STAGE_UNIT_LEAD_RE = re.compile(
+  u"^(?:mL|ml|L|mg|g|kg|mm|cm|nm|\u00b5m|\u03bcm|um|\u00b0C|K|V|mV|A|mA|h|hr|hrs|min|s|%|bar|atm|Pa|kPa|MPa|rpm|M|mM|\u00b5M|\u03bcM|day|days|wk|wks|\u5c0f\u65f6|\u5206\u949f|\u79d2|\u5929)(?![A-Za-z])"
+)
+
+
 def _stage_display_title(title, stage_num):
   if not stage_num:
     return title
-  stripped = _STAGE_PREFIX_RE.sub("", str(title or "")).strip()
-  return stripped or title
+  raw = str(title or "")
+  stripped = _STAGE_PREFIX_RE.sub("", raw).strip()
+  if stripped != raw.strip():
+    return stripped or title
+  bm = re.match(r"^\s*(\d{1,2})\s+(\S.*)$", raw)
+  if bm and int(bm.group(1)) == int(stage_num) and not _STAGE_UNIT_LEAD_RE.match(bm.group(2)):
+    return bm.group(2).strip() or title
+  return title
 
 
 def group_title_box(figure, gid, style, align=None):
@@ -4352,6 +4982,26 @@ def render_figure(ledger, fig, style=None, units=None):
 
   figure = best_layout(ledger, fig, style)
   ch, content_w, content_h, page_w_mm, fixed_h, avail_w, scale, min_scale, max_h, width_scale, smallest_pt, hard_bad = _prepare_metrics(figure)
+  if not getattr(figure, "is_stack", False) and str(fig.get("kind", "")).lower() in ("apparatus", "process", "flow"):
+    has_hero = any(it.get("icon_hero") for it in figure.nodes.values())
+    has_focal = any(it.get("icon_focal") for it in figure.nodes.values())
+    cur_iss = getattr(figure, "issues", {}) or {}
+    cur_ec = int(cur_iss.get("edge_crossings", 0))
+    if has_hero and (hard_bad > 0 or smallest_pt < 6.25 or cur_ec > 12):
+      fb = best_layout(ledger, fig, style, _focal_mode="compact")
+      fb_m = _prepare_metrics(fb)
+      fb_ec = int((getattr(fb, "issues", {}) or {}).get("edge_crossings", 0))
+      if (fb_m[11] < hard_bad
+          or (smallest_pt < 6.25 and fb_m[10] > smallest_pt + 0.05 and fb_m[11] <= hard_bad)
+          or (fb_m[10] >= tf_core.MIN_TEXT_PT and fb_m[11] <= hard_bad and cur_ec - fb_ec >= 4)):
+        figure = fb
+        ch, content_w, content_h, page_w_mm, fixed_h, avail_w, scale, min_scale, max_h, width_scale, smallest_pt, hard_bad = fb_m
+    if has_focal and (hard_bad > 0 or smallest_pt < tf_core.MIN_TEXT_PT):
+      fb2 = best_layout(ledger, fig, style, _focal_mode="standard")
+      fb2_m = _prepare_metrics(fb2)
+      if fb2_m[11] < hard_bad or (smallest_pt < tf_core.MIN_TEXT_PT and fb2_m[10] > smallest_pt + 0.05 and fb2_m[11] <= hard_bad):
+        figure = fb2
+        ch, content_w, content_h, page_w_mm, fixed_h, avail_w, scale, min_scale, max_h, width_scale, smallest_pt, hard_bad = fb2_m
   if str(fig.get("kind", "")).lower() in ("mechanism", "pathway"):
     has_auto_bio = any(it.get("icon") and not str((it.get("record") or {}).get("sym") or "").strip() for it in figure.nodes.values())
     cur_iss = getattr(figure, "issues", {}) or {}
@@ -4470,9 +5120,9 @@ def render_figure(ledger, fig, style=None, units=None):
   def layer(name):
     add('<g id="layer-%s" inkscape:groupmode="layer" inkscape:label="%s">' % (name, name))
 
-  def text_el(x, y, text, size, anchor="middle", weight=None, extra="", fill=None):
+  def text_el(x, y, text, size, anchor="middle", weight=None, extra="", fill=None, lead_species=None):
     add('<text x="%s" y="%s" font-size="%s" text-anchor="%s" fill="%s"%s%s>%s</text>' % (
-      fmt(x), fmt(y), fmt(size), anchor, fill or style["text"], ' font-weight="%s"' % weight if weight else "", extra, rich_text(text)))
+      fmt(x), fmt(y), fmt(size), anchor, fill or style["text"], ' font-weight="%s"' % weight if weight else "", extra, rich_text(text, lead_species=lead_species)))
 
   def desc_str(record):
     if units is None:
@@ -4489,44 +5139,80 @@ def render_figure(ledger, fig, style=None, units=None):
 
   layer("groups")
   group_px = fonts["group"] * PX_PER_PT
-  for gid in sorted(figure.groups, key=lambda g: (group_depth(g), figure.groups[g]["box"][1], figure.groups[g]["box"][0], g)):
-    item = figure.groups[gid]
-    record, box = item["record"], item["box"]
-    is_p = is_panel(record)
-    _, gpal, is_comp = group_pals.get(gid, (None, None, False))
-    mem = (gpal.get("membrane", "") if (is_comp and gpal) else "")
-    if record.get("_tier") == "assumed":
-      dash = ' stroke-dasharray="%s"' % style["assumed"]["dash"]
-    elif mem == "dashed":
-      dash = ' stroke-dasharray="%s %s"' % (fmt(S(5.0)), fmt(S(3.0)))
-    else:
-      dash = ""
-    rx = S(8) if is_p else S(7)
-    if is_p:
-      g_stroke = "#64748b"
-      g_width = style["group"].get("panel_width", 1.0)
-    elif gpal and gpal.get("border"):
-      g_stroke = gpal["border"]
-      g_width = 1.05 if is_comp else style["group"].get("width", 0.95)
-    else:
-      g_stroke = style["group"].get("stroke", "#b8c5d6")
-      g_width = style["group"].get("width", 0.95)
-    gx, gy, gw, gh = X(box[0]), Y(box[1]), S(box[2]), S(box[3])
-    add('<g id=%s data-kind="group" data-src=%s><title>%s</title>%s' % (
-      quoteattr(gid), quoteattr(_data_src(record)), escape(str(record.get("label", ""))), desc_str(record)))
-    add('<rect x="%s" y="%s" width="%s" height="%s" rx="%s" fill="%s" stroke="%s" stroke-width="%s"%s/>' % (
-      fmt(gx), fmt(gy), fmt(gw), fmt(gh), fmt(rx), group_fill(gid),
-      g_stroke, fmt(S(g_width)), dash))
-    if is_comp and mem in ("double", "double_dashed"):
-      ins = S(3.2)
-      if gw > 2.0 * ins + S(8.0) and gh > 2.0 * ins + S(8.0):
-        in_dash = (' stroke-dasharray="%s %s"' % (fmt(S(4.5)), fmt(S(2.5)))) if mem == "double_dashed" else ""
-        add('<rect x="%s" y="%s" width="%s" height="%s" rx="%s" fill="none" stroke="%s" stroke-width="%s" stroke-opacity="0.85"%s/>' % (
-          fmt(gx + ins), fmt(gy + ins), fmt(gw - 2.0 * ins), fmt(gh - 2.0 * ins),
-          fmt(max(S(2.0), rx - ins)), g_stroke, fmt(S(0.85)), in_dash))
-    add("</g>")
-    group_titles.append((gid, box, group_title(figure, record)))
-    labels.append(str(record.get("label", "")))
+  is_stack = bool(getattr(figure, "is_stack", False))
+  if is_stack:
+    sbox = figure.stack_box
+    for s_idx, slab in enumerate(figure.stack_slabs):
+      gid = slab["gid"]
+      is_virt = bool(slab.get("virtual"))
+      record = None if is_virt else figure.groups[gid]["record"]
+      box, pal, hh = slab["box"], slab["pal"], slab["hdr_h"]
+      gx, gy, gw, gh = X(box[0]), Y(box[1]), S(box[2]), S(box[3])
+      if is_virt:
+        add('<g id=%s data-kind="stack-slab">' % quoteattr(gid))
+      else:
+        add('<g id=%s data-kind="group" data-src=%s><title>%s</title>%s' % (
+          quoteattr(gid), quoteattr(_data_src(record)), escape(str(record.get("label", ""))), desc_str(record)))
+      add('<rect x="%s" y="%s" width="%s" height="%s" fill="%s" stroke="%s" stroke-width="%s"/>' % (
+        fmt(gx), fmt(gy), fmt(gw), fmt(gh), pal["fill"], pal["border"], fmt(S(0.9))))
+      if not is_virt:
+        add('<rect x="%s" y="%s" width="%s" height="%s" fill="%s" stroke="%s" stroke-width="%s"/>' % (
+          fmt(gx), fmt(gy), fmt(gw), fmt(S(hh)), pal["header"], pal["border"], fmt(S(0.8))))
+      add('<rect x="%s" y="%s" width="%s" height="%s" fill="%s"/>' % (
+        fmt(gx), fmt(gy), fmt(gw), fmt(S(3.2 if is_virt else 2.8)), pal["bar"]))
+      if pal.get("dots"):
+        n_dots = max(4, int((box[3] - hh - 16.0) // 18.0))
+        step_d = (box[3] - hh - 18.0) / float(max(1, n_dots - 1))
+        for di in range(n_dots):
+          dy_d = Y(box[1] + hh + 9.0 + di * step_d)
+          add('<circle cx="%s" cy="%s" r="%s" fill="%s" fill-opacity="0.45"/>' % (
+            fmt(gx + S(4.5)), fmt(dy_d), fmt(S(2.1)), pal["bar"]))
+          add('<circle cx="%s" cy="%s" r="%s" fill="%s" fill-opacity="0.45"/>' % (
+            fmt(gx + gw - S(4.5)), fmt(dy_d), fmt(S(2.1)), pal["bar"]))
+      add("</g>")
+      if not is_virt:
+        labels.append(str(record.get("label", "")))
+    add('<rect x="%s" y="%s" width="%s" height="%s" rx="%s" fill="none" stroke="#334155" stroke-width="%s"/>' % (
+      fmt(X(sbox[0])), fmt(Y(sbox[1])), fmt(S(sbox[2])), fmt(S(sbox[3])), fmt(S(4.0)), fmt(S(1.35))))
+  else:
+    for gid in sorted(figure.groups, key=lambda g: (group_depth(g), figure.groups[g]["box"][1], figure.groups[g]["box"][0], g)):
+      item = figure.groups[gid]
+      record, box = item["record"], item["box"]
+      is_p = is_panel(record)
+      _, gpal, is_comp = group_pals.get(gid, (None, None, False))
+      mem = (gpal.get("membrane", "") if (is_comp and gpal) else "")
+      if record.get("_tier") == "assumed":
+        dash = ' stroke-dasharray="%s"' % style["assumed"]["dash"]
+      elif mem == "dashed":
+        dash = ' stroke-dasharray="%s %s"' % (fmt(S(5.0)), fmt(S(3.0)))
+      else:
+        dash = ""
+      rx = S(8) if is_p else S(7)
+      if is_p:
+        g_stroke = "#64748b"
+        g_width = style["group"].get("panel_width", 1.0)
+      elif gpal and gpal.get("border"):
+        g_stroke = gpal["border"]
+        g_width = 1.05 if is_comp else style["group"].get("width", 0.95)
+      else:
+        g_stroke = style["group"].get("stroke", "#b8c5d6")
+        g_width = style["group"].get("width", 0.95)
+      gx, gy, gw, gh = X(box[0]), Y(box[1]), S(box[2]), S(box[3])
+      add('<g id=%s data-kind="group" data-src=%s><title>%s</title>%s' % (
+        quoteattr(gid), quoteattr(_data_src(record)), escape(str(record.get("label", ""))), desc_str(record)))
+      add('<rect x="%s" y="%s" width="%s" height="%s" rx="%s" fill="%s" stroke="%s" stroke-width="%s"%s/>' % (
+        fmt(gx), fmt(gy), fmt(gw), fmt(gh), fmt(rx), group_fill(gid),
+        g_stroke, fmt(S(g_width)), dash))
+      if is_comp and mem in ("double", "double_dashed"):
+        ins = S(3.2)
+        if gw > 2.0 * ins + S(8.0) and gh > 2.0 * ins + S(8.0):
+          in_dash = (' stroke-dasharray="%s %s"' % (fmt(S(4.5)), fmt(S(2.5)))) if mem == "double_dashed" else ""
+          add('<rect x="%s" y="%s" width="%s" height="%s" rx="%s" fill="none" stroke="%s" stroke-width="%s" stroke-opacity="0.85"%s/>' % (
+            fmt(gx + ins), fmt(gy + ins), fmt(gw - 2.0 * ins), fmt(gh - 2.0 * ins),
+            fmt(max(S(2.0), rx - ins)), g_stroke, fmt(S(0.85)), in_dash))
+      add("</g>")
+      group_titles.append((gid, box, group_title(figure, record)))
+      labels.append(str(record.get("label", "")))
   add("</g>")
 
   drawn_ports = {}
@@ -4673,20 +5359,23 @@ def render_figure(ledger, fig, style=None, units=None):
           add('<rect x="%s" y="%s" width="%s" height="%s" rx="%s" fill="%s" fill-opacity="0.9"/>' % (
             fmt(stripe_x), fmt(y + S(1.2)), fmt(stripe_w), fmt(S(2.4)), fmt(S(1.2)), n_acc))
     centre = x + w / 2
-    ic_w = (ICON_W_FOCAL if item.get("icon_focal") else ICON_W) if item.get("icon") else 0.0
+    ic_w = (ICON_W_HERO if item.get("icon_hero") else (ICON_W_FOCAL if item.get("icon_focal") else ICON_W)) if item.get("icon") else 0.0
     if item.get("icon"):
       ic_pal = _icon_palette(item["icon"], style)
-      lhint = " ".join([str(record.get("label", ""))] + [str(a) for a in tf_core.as_list(record.get("alias"))])
-      if item.get("icon_focal"):
-        well_sz, draw_sz, well_x = 34.0, 30.0, 4.5
+      lhint = " ".join([str(record.get("label", "")), str(record.get("sym", ""))] + [str(a) for a in tf_core.as_list(record.get("alias"))])
+      if item.get("icon_hero"):
+        well_w, well_h, draw_sz, well_x = 50.0, 52.0, 44.0, 4.5
+      elif item.get("icon_focal"):
+        well_w, well_h, draw_sz, well_x = 34.0, 34.0, 30.0, 4.5
       else:
-        well_sz, draw_sz, well_x = 22.0, 20.0, 5.0
-      inset_pad = (well_sz - draw_sz) * 0.5
-      add('<rect x="%s" y="%s" width="%s" height="%s" rx="%s" fill="%s" stroke="%s" stroke-opacity="0.32" stroke-width="%s"/>' % (
-        fmt(x + S(well_x)), fmt(y + h / 2 - S(well_sz * 0.5)), fmt(S(well_sz)), fmt(S(well_sz)), fmt(S(4.5)),
-        ic_pal[0], ic_pal[2], fmt(S(0.85 if item.get("icon_focal") else 0.75))))
-      add(icon_svg(item["icon"], x + S(well_x + inset_pad), y + h / 2 - S(draw_sz * 0.5),
-             S(draw_sz), style["node"]["stroke"], S(1.05 if item.get("icon_focal") else 1.0),
+        well_w, well_h, draw_sz, well_x = 22.0, 22.0, 20.0, 5.0
+      inset_x = (well_w - draw_sz) * 0.5
+      inset_y = (well_h - draw_sz) * 0.5
+      add('<rect x="%s" y="%s" width="%s" height="%s" rx="%s" fill="%s" stroke="%s" stroke-opacity="0.35" stroke-width="%s"/>' % (
+        fmt(x + S(well_x)), fmt(y + h / 2 - S(well_h * 0.5)), fmt(S(well_w)), fmt(S(well_h)), fmt(S(5.0 if item.get("icon_hero") else 4.5)),
+        ic_pal[0], ic_pal[2], fmt(S(0.95 if item.get("icon_hero") else (0.85 if item.get("icon_focal") else 0.75)))))
+      add(icon_svg(item["icon"], x + S(well_x + inset_x), y + h / 2 - S(well_h * 0.5 - inset_y),
+             S(draw_sz), style["node"]["stroke"], S(1.12 if item.get("icon_hero") else (1.05 if item.get("icon_focal") else 1.0)),
              palette=ic_pal, label_hint=lhint))
       centre = x + S(ic_w) / 2 + w / 2
     lines, tlines, plines = item["lines"], item.get("tag_lines") or [], item["params"]
@@ -4695,14 +5384,16 @@ def render_figure(ledger, fig, style=None, units=None):
     cursor = (box[1] + (box[3] - block_h) / 2.0
                   - (1.2 if item.get("has_tail_sub") else 0.0)
                   + (1.2 if item.get("has_head_sup") else 0.0))
-    for line in lines:
+    l_leads = _crossline_species_leads(lines)
+    for l_idx, line in enumerate(lines):
       cursor += label_px * 1.28
-      text_el(centre, Y(cursor - label_px * 0.32), line, S(label_px), "middle", "600")
+      text_el(centre, Y(cursor - label_px * 0.32), line, S(label_px), "middle", "600", lead_species=l_leads[l_idx])
     if tlines:
       cursor += 2.0
-      for tline in tlines:
+      t_leads = _crossline_species_leads(tlines)
+      for t_idx, tline in enumerate(tlines):
         cursor += param_px * 1.26
-        text_el(centre, Y(cursor - param_px * 0.34), tline, S(param_px), "middle", None, fill=param_fill)
+        text_el(centre, Y(cursor - param_px * 0.34), tline, S(param_px), "middle", None, fill=param_fill, lead_species=t_leads[t_idx])
     labels.append(str(record.get("label", "")))
     if plines:
       div_y = Y(cursor + 1.5)
@@ -4747,6 +5438,21 @@ def render_figure(ledger, fig, style=None, units=None):
   layer("labels")
   aligns = getattr(figure, "title_align", {}) or {}
   used_svg_rects = [(x, y, w, h) for _, x, y, w, h in label_boxes]
+  if is_stack:
+    for slab in figure.stack_slabs:
+      gid, box, hh, hlines = slab["gid"], slab["box"], slab["hdr_h"], slab["hdr_lines"]
+      if not hlines:
+        continue
+      gx, gy, gw = X(box[0]), Y(box[1]), S(box[2])
+      used_svg_rects.append((gx, gy, gw, S(hh)))
+      add('<g id=%s data-kind="group-label">' % quoteattr(gid + "-label"))
+      h_leads = _crossline_species_leads(hlines)
+      th_blk = len(hlines) * group_px * 1.26
+      h_cur = box[1] + (hh - th_blk) / 2.0 + 1.5
+      for hi, hl in enumerate(hlines):
+        h_cur += group_px * 1.26
+        text_el(gx + gw / 2.0, Y(h_cur - group_px * 0.30), hl, S(group_px), "middle", "700", lead_species=h_leads[hi])
+      add("</g>")
   for gid, box, group_label in group_titles:      # prominent accented header badges with adaptive left/right alignment (D39/D40)
     bx, by, bw, bh = group_title_box(figure, gid, style)
     rx_b, ry_b, rw_b, rh_b = X(bx), Y(by), S(bw), S(bh)
@@ -4898,8 +5604,9 @@ def render_figure(ledger, fig, style=None, units=None):
     ny = footer_y + 4.5 + note_px * 1.12
     for record, text, nlines in note_entries:
       add('<g id=%s data-kind="note" data-src=%s>' % (quoteattr(record["id"]), quoteattr(_data_src(record))))
-      for nline in nlines:
-        text_el(ox + S(2.0), oy + ny * scale, nline, S(note_px), "start", fill=param_fill)
+      n_leads = _crossline_species_leads(nlines)
+      for n_idx, nline in enumerate(nlines):
+        text_el(ox + S(2.0), oy + ny * scale, nline, S(note_px), "start", fill=param_fill, lead_species=n_leads[n_idx])
         ny += note_px * 1.38
       add("</g>")
       labels.append(text)
@@ -4974,8 +5681,9 @@ def render_figure(ledger, fig, style=None, units=None):
 
   layer("title")
   if title_lines:
+    tl_leads = _crossline_species_leads(title_lines)
     for t_idx, tline in enumerate(title_lines):
-      text_el(W / 2.0, oy + S(title_px * (1.1 + t_idx * 1.32)), tline, S(title_px), "middle", "bold")
+      text_el(W / 2.0, oy + S(title_px * (1.1 + t_idx * 1.32)), tline, S(title_px), "middle", "bold", lead_species=tl_leads[t_idx])
     labels.append(title)
   add("</g>")
   add("</svg>")

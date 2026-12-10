@@ -5,19 +5,19 @@ description: "Use for every scientific figure task (科研绘图、图稿生成�
 
 # TraceFig: source-bound figure compiler
 
-Version 0.3.0.
+Version 0.3.1.
 Compiles `/input` into checked editable scientific figures (apparatus, process/material flows, technical routes, bio pathways, quantitative charts, SVG edits) plus `/app/output/result.json` and `figure_review.md`.
 Offline only; no subagents, web, or task-list tools. Run `python3 /skills/weekly-skill/scripts/tracefig.py <command>` (follow `NEXT:`).
 
 ## Workflow
 
-1. **Start & read once**: Run `start` (prints mode and `QUICKREF`), then read `/app/work/tracefig/source_digest.txt` in ONE `read_file` call (`<= 48 KB`: contract, task, `[wo:...]`, units, `SVG INDEX`). Call `show` only if truncated or for `--pdf-page FILE N`; use `read_image` on reference figures or `PDF FIGURE PAGES`. Do not open `/input` text files directly.
+1. **Start & read once**: Run `start` (prints mode, `QUICKREF`, `PDF FIGURE PAGES` at 220–260 DPI with figure crops, `CLEAN DATA CSVs` from `.xlsx`, and `DRAFT SVG PREVIEW`), then read `/app/work/tracefig/source_digest.txt` in ONE `read_file` call (`<= 48 KB`). Call `show` only if truncated or for `--pdf-page FILE N`; use `read_image` on reference figures, `PDF FIGURE PAGES`, or `DRAFT SVG PREVIEW`. Do not open `/input` text files or write manual PDF-crop/openpyxl scripts.
 2. **Write spec JSON** (`<= 25 records/file`, one new file/turn: `/app/work/tracefig/spec/01-main.json`, `02-...`; never overwrite—a later record with the same `id` updates the earlier one):
    - **`generate` (default)**: apparatus setups, process/material flows, technical routes, and bio mechanisms/pathways (`activate`/`inhibit`/`catalyze`/`bind` edges & 37 icons).
    - **`edit-svg`**: supplied SVG -> use `SVG INDEX` (`show --svg FILE` if >48 elements), atomic `svgop` (`set_text`, `set_attr`, `set_style`, `reverse_arrow`, `rewire`, `delete`, `insert`; unique `"op_id"`, `idx:N`/`occurrence`/`near_id`) preserving untouched bytes; never redraw.
    - **`chart`**: when numeric `.csv`/`.tsv`/`.xlsx` data exists in `/input` OR extracted to `/app/work/tracefig/data/*.csv` AND a quantitative chart/plot is requested -> `fig` with `kind:"chart"`, `chart_type`, `data`, `x`, `y`, optional `err` (verbatim source values; keep `N/R` as gaps).
    - **`compose`**: for multi-panel figures (e.g., `(a)` apparatus + `(b)` chart), declare sub-figs `F1`/`F2` and stitch them via `{"t":"fig","id":"F3","name":"figure1","kind":"compose","panels":["F1","F2"],"labels":["(a)","(b)"],"layout":"row|col|grid","title":"...","notes":"..."}` (preserves `<use>` markers, prunes temp sub-panels via `hide_sources:true`).
-3. **Build & audit**: Run `build`. It exports PDF + 300 DPI PNG, audits `K1`–`K6`, checks `FIGURE` legibility (`>= 6 pt`), `LAYOUT` geometry, and `DOM_AUDIT` rendered text collisions, and writes multi-line `<= 48 KB` `/app/output/result.json` + `figure_review.md` + `reproduce.py` + `provenance.csv`. Trust them; no pixel or SVG inspection scripts are needed. Never edit `result.json` or pipe `build` output.
+3. **Build & audit**: Run `build`. It exports PDF + 300 DPI PNG, audits `K1`–`K6`, checks `FIGURE` legibility (`>= 6 pt`), `LAYOUT` geometry, and `DOM_AUDIT` rendered text collisions, prints `CONTRACT_SUMMARY`, and writes multi-line `<= 48 KB` `/app/output/result.json` + `figure_review.md` + `reproduce.py` + `provenance.csv`. Trust them; no pixel, SVG, or `result.json` inspection scripts are needed. Never edit `result.json` or pipe `build` output.
 4. **Review, always:**
    - View every `/app/output/*.png` (and `*-before-after.png` on edits) with `read_image`.
    - Check `CONFLICT`, `RELATION REVIEW`, `VALUE REVIEW`, `NOT IN LEDGER`, `FIGURE`/`LAYOUT`, and `figure_review.md`.
@@ -41,7 +41,7 @@ Read `source_digest.txt` in 1 call, write 1–3 spec files (`<= 25 records/file`
 {"t":"ack","ids":["E07"],"why":"sentence lists parts in reverse; flow goes pump to column"}
 ```
 
-- `fig.kind`: `apparatus`, `process`, `flow`, `route`, `mechanism` (`pathway`), `chart`, `compose`. `layout`: `train`, `bands`, `columns`, `loop`, `lanes`, `hub`. `group.kind`: `stage|zone|compartment|container|lane|panel`.
+- `fig.kind`: `apparatus`, `process`, `flow`, `route`, `mechanism` (`pathway`), `chart`, `compose`. `layout`: `train`, `bands`, `columns`, `loop`, `lanes`, `hub`, `stack` (flush layered cell/membrane/device cross-section). `group.kind`: `stage|zone|compartment|container|lane|panel`.
 - `edge.kind`: `material`, `energy`, `signal`, `physical` (undirected), `sequence`, `dependency`, `recycle`, `waste`, bio `activate`, `inhibit`, `catalyze`, `bind`.
 - `node`: `n` (step number), `tag`, `count` (integer only), `sym` (37 icons, `help symbols`). Named ports: `a_port`/`b_port` (SVG ports). Panels: `group` with `kind:"panel"` + own `layout`. Edits on supplied SVG: `svgop` (`help ops`). More (`rel`, `note`, `decision`, `field`, `drop`): `help records`.
 - Evidence: `s` / `s2` are `[UNIT_ID]` values from `source_digest.txt` (never type quotations). `ev`: `stated` (default), `supported` (`why`), `assumed` (not drawn unless `"draw":true` + `issue`), `derived`.

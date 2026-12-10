@@ -1,6 +1,6 @@
 # TraceFig Method Specification
 
-Version 0.3.0. Structured methodology, export parameters, innovation boundaries, and shareable visual design guidelines for source-bound scientific diagrams and quantitative charts.
+Version 0.3.1. Structured methodology, export parameters, innovation boundaries, and shareable visual design guidelines for source-bound scientific diagrams and quantitative charts.
 
 ## 1. 实体抽取与一跳摘要 (Entity Extraction & Digest Intake)
 
@@ -17,7 +17,7 @@ Version 0.3.0. Structured methodology, export parameters, innovation boundaries,
 ## 3. 步骤编号、布局策略与图例映射 (Step Numbering, Layout & Legend Mapping)
 
 - Numbered steps (`n = 1, 2, ...`) render optically centered corner badges; `B11` checks uniqueness per `(fig, panel)`, `B26` blocks backward `sequence` edges (non-ackable), and `B31` catches unlinked step sequences.
-- Runtime-loaded templates (`resources/layouts.json`: `train`, `loop`, `bands`, `columns`, `lanes`, `hub`) and multi-panel figures (`kind: "panel"` -> `(a)`, `(b)`) use deterministic two-level compound layered placement, obstacle-avoiding orthogonal routing (`crossings == 0`, `title_crossings == 0`, `overlaps == 0`), and automatic page scaling while enforcing `>= 6.0 pt` (`K3`).
+- Runtime-loaded templates (`resources/layouts.json`: `train`, `loop`, `bands`, `columns`, `lanes`, `hub`, `stack`) and multi-panel figures (`kind: "panel"` -> `(a)`, `(b)`) use deterministic two-level compound layered placement, obstacle-avoiding orthogonal routing (`crossings == 0`, `title_crossings == 0`, `overlaps == 0`), and automatic page scaling while enforcing `>= 6.0 pt` (`K3`).
 
 ## 4. 定量图表与原位编辑 (Charts & Source-Preserving SVG Edits)
 
@@ -38,7 +38,7 @@ Version 0.3.0. Structured methodology, export parameters, innovation boundaries,
 
 ## 6. Innovation Boundary & Known Limits
 
-| Criterion | Freehand LLM SVG | Graphviz / Mermaid | matplotlib / TikZ | **TraceFig (v0.3.0)** |
+| Criterion | Freehand LLM SVG | Graphviz / Mermaid | matplotlib / TikZ | **TraceFig (v0.3.1)** |
 | --- | --- | --- | --- | --- |
 | Source grounding | Prone to invented values | None | None | **Ledger IR (`s`/`s2`), `B03`/`B04`/`B19`/`B20`, `plotted_equals_source`** |
 | Flow/port/step audit | None | Syntax only | None | **Blocking `CONFLICT` rules (`B09`, `B22`, `B26`, `B29`–`B31`, `K6`)** |
