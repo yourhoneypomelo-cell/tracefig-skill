@@ -1,10 +1,10 @@
 # TraceFig Method Specification
 
-Version 0.3.1. Structured methodology, export parameters, innovation boundaries, and shareable visual design guidelines for source-bound scientific diagrams and quantitative charts.
+Version 0.4.3. Structured methodology, export parameters, innovation boundaries, and shareable visual design guidelines for source-bound scientific diagrams and quantitative charts.
 
 ## 1. 实体抽取与一跳摘要 (Entity Extraction & Digest Intake)
 
-- `tracefig.py start` indexes every `/input` file (JSON paragraphs, Markdown, text, PDF, DOCX/PPTX/XML/HTML, CSV/TSV/XLSX, YAML, supplied SVGs, rasters) into addressable `[UNIT_ID]` items and writes `<= 48 KB` `/app/work/tracefig/source_digest.txt` containing contract fields, `task.md`, workorder leaves (`[wo:...]`), supplied artifact inventories (SVG element counts, tabular sheets/headers/`N/R` hints, rasters), candidate entities/quantities, and indexed leaf units so the Agent reads the case in one `read_file` call.
+- `tracefig.py start` indexes every `/input` file (JSON paragraphs, Markdown, text, PDF with dual-threshold Form-XObject vector-DoS protection and `180 DPI` passive figure-page PNG previews, DOCX/PPTX/XML/HTML, CSV/TSV/XLSX, YAML, supplied SVGs, rasters) into addressable `[UNIT_ID]` items and writes `<= 48 KiB` `/app/work/tracefig/source_digest.txt` (with Methods-scarcity Intro/Body promotion and `<= 4 KiB` inline raw-table cap once exported to `data/*.csv`) so the Agent reads the case in one `read_file` call.
 - Drawn parts, materials, biomolecules, stages, or steps are declared as `node` records (`N01, N02, ...`) with grounded `label`, matching-only `alias`, integer `count` (`B29`), optional `sym` (37 icons loaded from `resources/symbols.json`), and `s`/`s2` citations.
 - Grounding normalizes short codes (`C-1`, `R1`, `N2`), spaced chemical formulas (`CO 2` -> `CO2`), and scientific notation (`10^-3`, `5 × 10^4`, `1.0e-3`). Rules `B03`, `B04` (withholding ungrounded numbers), `B07`, `B19`/`B20`, and `NOT IN LEDGER` prevent omitted parts and fabricated numbers.
 
@@ -17,7 +17,7 @@ Version 0.3.1. Structured methodology, export parameters, innovation boundaries,
 ## 3. 步骤编号、布局策略与图例映射 (Step Numbering, Layout & Legend Mapping)
 
 - Numbered steps (`n = 1, 2, ...`) render optically centered corner badges; `B11` checks uniqueness per `(fig, panel)`, `B26` blocks backward `sequence` edges (non-ackable), and `B31` catches unlinked step sequences.
-- Runtime-loaded templates (`resources/layouts.json`: `train`, `loop`, `bands`, `columns`, `lanes`, `hub`, `stack`) and multi-panel figures (`kind: "panel"` -> `(a)`, `(b)`) use deterministic two-level compound layered placement, obstacle-avoiding orthogonal routing (`crossings == 0`, `title_crossings == 0`, `overlaps == 0`), and automatic page scaling while enforcing `>= 6.0 pt` (`K3`).
+- Runtime-loaded templates (`resources/layouts.json`: `train`, `loop`, `bands`, `columns`, `lanes`, `hub`) and multi-panel figures (`kind: "panel"` -> `(a)`, `(b)`) use deterministic two-level compound layered placement, obstacle-avoiding orthogonal routing (`crossings == 0`, `title_crossings == 0`, `overlaps == 0`), and automatic page scaling while enforcing `>= 6.0 pt` (`K3`).
 
 ## 4. 定量图表与原位编辑 (Charts & Source-Preserving SVG Edits)
 
@@ -27,8 +27,8 @@ Version 0.3.1. Structured methodology, export parameters, innovation boundaries,
 ## 5. 导出校验与参数表 (Export, Audit & Parameters)
 
 - Primary chain: Playwright/Chromium -> 1-page vector PDF -> 300 DPI PNG (`fitz`/`pdftoppm`/`mutool`), with deadline-guarded fallbacks (`chrome`, `fitz_svg`, `rsvg`, `inkscape`) and standalone CLI `python3 scripts/tf_out.py export IN.svg --out-dir DIR [--dpi 300]`.
-- Atomic publication writes `<name>.svg/.pdf/.png`, `versions/`, scoped `*-before-after.png`, standalone `figure_review.md`, full `content_map.json` when spilled, and judge-first `<= 48 KB` `result.json` **last**.
-- Gating checks `K1`–`K6` inspect files on disk; informational checks `I1`–`I12` report text sizing, embedded fonts (`I2`), per-fig legend parity (`I3`), WCAG/CVD contrast (`I4`), determinism (`I5`), editability (`I6`), evidence tiers (`I7`), six elements (`I8`), workorder coverage (`I9`), timing (`I10`), live 9-defect check (`I11`), and full geometry (`I12`).
+- Atomic publication writes `<name>.svg/.pdf/.png`, `<name>.spec.json`, `versions/`, scoped `*-before-after.png`, standalone `figure_review.md`, `provenance.csv`, `reproduce.py`, full `content_map.json` when spilled, and lossless multi-line `<= 48 KB` `result.json` (single objective `reviewer_summary` front-loaded in bytes `0..4,000`) **last**.
+- Gating checks `K1`–`K6` inspect files on disk; informational checks `I1`–`I13` report text sizing, embedded fonts (`I2`), per-fig legend parity (`I3`), WCAG/CVD contrast (`I4`), determinism (`I5`), editability (`I6`), evidence tiers (`I7`), six elements (`I8`), workorder coverage (`I9`), timing (`I10`), live 9-defect check (`I11`), full geometry (`I12`), and rendered `DOM_AUDIT` (`I13`).
 
 | Parameter | Spec / Tolerance | Enforcement |
 | --- | --- | --- |
@@ -38,11 +38,11 @@ Version 0.3.1. Structured methodology, export parameters, innovation boundaries,
 
 ## 6. Innovation Boundary & Known Limits
 
-| Criterion | Freehand LLM SVG | Graphviz / Mermaid | matplotlib / TikZ | **TraceFig (v0.3.1)** |
+| Criterion | Freehand LLM SVG | Graphviz / Mermaid | matplotlib / TikZ | **TraceFig (v0.4.3)** |
 | --- | --- | --- | --- | --- |
 | Source grounding | Prone to invented values | None | None | **Ledger IR (`s`/`s2`), `B03`/`B04`/`B19`/`B20`, `plotted_equals_source`** |
 | Flow/port/step audit | None | Syntax only | None | **Blocking `CONFLICT` rules (`B09`, `B22`, `B26`, `B29`–`B31`, `K6`)** |
-| Apparatus, bio & charts | Overlaps/clipping | Poor port/icon control | Manual coordinates | **32 `<path>` icons, SBGN bio edges, `tf_chart` (`N/R` gaps), `I12` audit** |
+| Apparatus, bio, charts & compose | Overlaps/clipping | Poor port/icon control | Manual coordinates | **37 `<path>` icons, opt-in cutaways, SBGN bio, `tf_chart` (`N/R` gaps), `compose`, `I12`/`DOM_AUDIT`** |
 | Supplied SVG edits | Often redraws | Unsupported | Unsupported | **Atomic `svgop` with CSS `style` patch & `K1` byte-identity proof** |
 | Reproducible A/B proof | None | None | None | **`selftest --ab` (`19/19` hard defects intercepted vs `0/19` render-only baseline, 1 known limit; `public-synthetic-example-only`)** |
 
@@ -59,10 +59,11 @@ Version 0.3.1. Structured methodology, export parameters, innovation boundaries,
 | `dependency` | dependency / 依赖 | `#86198f` | `5 2 1 2` | 1.00 | stealth arrow |
 | `recycle` | recycle / 循环 | `#0f766e` | `8 3` | 1.20 | stealth arrow |
 | `waste` | waste / 废料/排出 | `#7c2d12` | `1.5 3` | 1.15 | stealth arrow |
+| `physical` | physical connection / 物理连接 | `#334155` | solid | 1.35 | none (undirected) |
 | `activate` | activation / 激活 | `#166534` | solid | 1.35 | stealth arrow |
 | `inhibit` | inhibition / 抑制 | `#b91c1c` | solid | 1.35 | T-bar |
 | `catalyze` | catalysis / 催化 | `#6d28d9` | `4 2.5` | 1.20 | open circle |
 | `bind` | binding / 结合 | `#0369a1` | `3 2` | 1.15 | diamond |
 | `rel` | spatial / 空间关系 | `#64748b` | `2.2 2.2` | 0.95 | endpoint dots |
 
-**3-Mode Selection**: `generate` (default for apparatus, flows, routes, bio mechanisms, and raster redraws); `edit-svg` (supplied SVG patched via `svgop`); `chart` (numeric CSV/TSV/XLSX + explicit chart request). Prefer 3–6 flat groups on `double`, side-place unnumbered inputs, and keep concise grounded labels without dropping equipment nouns or model codes so text stays `>= 6.0 pt`.
+**4-Modality Selection**: `generate` (default for apparatus, flows, routes, bio mechanisms, and raster redraws); `edit-svg` (supplied SVG patched via `svgop`); `chart` (numeric CSV/TSV/XLSX + explicit chart request); `compose` (landscape-first multi-panel `(a)+(b)` assembly). Prefer 3–6 flat groups on `double`/`slide`, side-place unnumbered inputs, use source-grounded `sym` without inventing unstated internals, and keep concise grounded labels so text stays `>= 6.0 pt`.

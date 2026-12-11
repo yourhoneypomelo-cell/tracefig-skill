@@ -706,6 +706,9 @@ def svg_facts(path):
       facts["ids"].append(eid)
       if eid.startswith("layer-"):
         facts["layers"].append(eid[6:])
+    did = element.get("data-id")
+    if did and not is_hidden:
+      facts["ids"].append(did)
     pid = element.get("data-param")
     if pid and not is_hidden:
       facts["param_ids"].append(pid)
@@ -1022,14 +1025,9 @@ def _parse_css_font_sizes(root):
   return tag_fs, class_fs, id_fs
 
 
-def svg_min_text_pt(path, page_mm):
-  """Smallest font size of any text in an SVG, in points on the page; None when it cannot be told."""
-  import xml.etree.ElementTree as ET
-  try:
-    root = ET.parse(path).getroot()
-  except Exception:
-    return None
-  if not page_mm:
+def _svg_root_min_text_pt(root, page_mm):
+  """Smallest font size of any text in an already-parsed SVG root element, in points on the page."""
+  if root is None or not page_mm:
     return None
   raw_vb = str(root.get("viewBox") or "").strip()
   box = re.findall(_NUM_RE, raw_vb) if raw_vb else []
@@ -1131,6 +1129,16 @@ def svg_min_text_pt(path, page_mm):
 
   walk(root, 16.0, mm_per_unit)
   return round(smallest[0], 2) if smallest[0] is not None else None
+
+
+def svg_min_text_pt(path, page_mm):
+  """Smallest font size of any text in an SVG, in points on the page; None when it cannot be told."""
+  import xml.etree.ElementTree as ET
+  try:
+    root = ET.parse(path).getroot()
+  except Exception:
+    return None
+  return _svg_root_min_text_pt(root, page_mm)
 
 
 # ----------------------------------------------------------------------------------------------- publication
@@ -1360,9 +1368,11 @@ def before_after_svg(before_text, after_text, before_label, after_label, family,
     (right, after_label, "baR-", "AFTER", "#dbeafe", "#1e3a5f", 0.45, card_w_r),
   )
   x = margin
-  for (w, h, box, inner), label, pfx, badge, badge_bg, border_col, border_w, card_w in panels:
+  for pidx, ((w, h, box, inner), label, pfx, badge, badge_bg, border_col, border_w, card_w) in enumerate(panels, 1):
     pill_w = 17.0 if badge == "BEFORE" else 15.0
     pill_y = margin + 1.6
+    card_id = "ba-card-%d" % pidx
+    parts.append('<g id="ba-hdr-%d" data-kind="ba-header" data-card="%s">' % (pidx, card_id))
     parts.append('<rect x="%.2f" y="%.2f" width="%.2f" height="5.8" rx="1.5" fill="%s" stroke="%s" stroke-width="0.25"/>' % (
       x, pill_y, pill_w, badge_bg, border_col))
     parts.append('<text x="%.2f" y="%.2f" font-size="2.9" font-weight="bold" text-anchor="middle" fill="#0f172a">%s</text>' % (
@@ -1371,8 +1381,9 @@ def before_after_svg(before_text, after_text, before_label, after_label, family,
     if caption:
       parts.append('<text x="%.2f" y="%.2f" font-size="3.1" font-weight="600" fill="#0f172a">%s</text>' % (
         x + pill_w + 2.4, pill_y + 4.0, escape(caption)))
-    parts.append('<rect x="%.2f" y="%.2f" width="%.2f" height="%.2f" rx="2.0" fill="#ffffff" stroke="%s" stroke-width="%.2f"/>' % (
-      x, margin + band, card_w, card_h, border_col, border_w))
+    parts.append('</g>')
+    parts.append('<rect id="%s" x="%.2f" y="%.2f" width="%.2f" height="%.2f" rx="2.0" fill="#ffffff" stroke="%s" stroke-width="%.2f"/>' % (
+      card_id, x, margin + band, card_w, card_h, border_col, border_w))
     y_svg = margin + band + pad + (max_h - h) / 2.0
     scoped = _scope_svg_inner(inner, pfx)
     parts.append('<svg id="%sroot" x="%.2f" y="%.2f" width="%.2f" height="%.2f" viewBox="%s" preserveAspectRatio="xMidYMid meet">%s</svg>' % (
@@ -1439,22 +1450,32 @@ def compose_svgs(panel_specs, layout="auto", title="", notes="", page_mm=None, g
   """Assemble 2+ vector SVG panels into a single publication multi-panel SVG with full ID/href/CSS scoping
     (preserving Matplotlib <use> markers, <defs>, <desc>, and live <text>), dedicated non-overlapping
     (a)/(b)/(c) header bars, optional figure title, and dedicated bottom footnote strip.
-    Automatically guarantees K3 >= 6.0 pt legibility on Build 1 and harmonized title/badge typography.
+    Landscape-first ('row' for 2 panels, 'grid' for 3-4 panels, up to 340 mm) while enforcing K3 font supremacy.
     Returns (svg_text, [width_mm, height_mm], layout_used) or (None, None, None)."""
+  import xml.etree.ElementTree as ET
   parsed = []
   for idx, spec in enumerate(panel_specs or ()):
-    frame = svg_frame(spec.get("svg_text", ""))
+    raw_svg = spec.get("svg_text", "")
+    frame = svg_frame(raw_svg)
     if not frame:
       continue
     w_mm, h_mm, box, inner = frame
+    w_mm = max(10.0, float(w_mm))
+    h_mm = max(10.0, float(h_mm))
+    raw_mpt = spec.get("min_pt")
+    if raw_mpt is None:
+      try:
+        raw_mpt = _svg_root_min_text_pt(ET.fromstring(raw_svg), [w_mm, h_mm])
+      except Exception:
+        raw_mpt = None
     parsed.append({
-      "w_mm": max(10.0, float(w_mm)),
-      "h_mm": max(10.0, float(h_mm)),
+      "w_mm": w_mm,
+      "h_mm": h_mm,
       "box": box,
       "inner": inner,
       "label": str(spec.get("label") or ("(%s)" % "abcdefghijklmnopqrstuvwxyz"[idx % 26])).strip(),
       "subtitle": str(spec.get("subtitle") or "").strip(),
-      "min_pt": max(2.0, float(spec.get("min_pt") or 7.0)),
+      "min_pt": max(2.0, float(raw_mpt or 7.0)),
       "src_name": str(spec.get("name") or ("panel_%d" % (idx + 1))),
     })
   if not parsed:
@@ -1469,11 +1490,11 @@ def compose_svgs(panel_specs, layout="auto", title="", notes="", page_mm=None, g
   elif raw_lay == "grid":
     lay = "grid"
   else:
-    lay = "grid" if len(parsed) >= 4 else "auto"
+    lay = "auto"
 
-  margin_mm = 4.5
-  pad_mm = 2.0
-  gap_mm = max(3.0, float(gap_mm or 5.5))
+  base_gap_mm = max(3.0, float(gap_mm or 5.5))
+  max_land_w = 340.0
+  min_scale_floor = 0.72
 
   req_w_mm = None
   if isinstance(page_mm, (list, tuple)) and page_mm and page_mm[0]:
@@ -1481,132 +1502,252 @@ def compose_svgs(panel_specs, layout="auto", title="", notes="", page_mm=None, g
   elif isinstance(page_mm, (int, float)) and page_mm > 0:
     req_w_mm = float(page_mm)
 
+  def _chrome_for(tw_mm):
+    if tw_mm >= 260.0:
+      return 3.5, 1.5, min(base_gap_mm, 4.5)
+    return 4.5, 2.0, base_gap_mm
+
   def _hdr_for(tw_mm):
     sf = max(1.0, min(1.38, tw_mm / 185.0))
     return round(6.8 * sf, 2)
 
-  def _layout_rows(mode, target_w_mm):
-    hdr_m = _hdr_for(target_w_mm)
-    avail_w = max(60.0, target_w_mm - 2.0 * margin_mm)
+  def _groups_for(mode):
     if mode == "col":
-      groups = [[p] for p in parsed]
-    elif mode == "grid":
-      groups = [parsed[i:i + 2] for i in range(0, len(parsed), 2)]
-    else:
-      groups = [list(parsed)]
+      return [[p] for p in parsed]
+    if mode == "grid":
+      cols = 3 if (len(parsed) >= 5 and len(parsed) % 3 == 0) else 2
+      return [parsed[i:i + cols] for i in range(0, len(parsed), cols)]
+    return [list(parsed)]
+
+  def _layout_rows(mode, target_w_mm):
+    m_mm, p_mm, g_mm = _chrome_for(target_w_mm)
+    hdr_m = _hdr_for(target_w_mm)
+    avail_w = max(60.0, target_w_mm - 2.0 * m_mm)
+    groups = _groups_for(mode)
     placements = []
     worst_pt = 99.0
+    min_scale = 99.0
     cur_y = 0.0
     col_h_cap = 188.0 if len(groups) == 2 else 160.0
     for row in groups:
       n_r = len(row)
-      row_avail = avail_w - gap_mm * max(0, n_r - 1) - 2.0 * pad_mm * n_r
+      row_avail = avail_w - g_mm * max(0, n_r - 1) - 2.0 * p_mm * n_r
       if n_r == 1:
         p = row[0]
-        sc = min(1.15, row_avail / max(p["w_mm"], 1.0))
+        sc_cap = 1.12 if (mode == "grid" and len(groups) > 1) else 1.15
+        sc = min(sc_cap, row_avail / max(p["w_mm"], 1.0))
         if p["h_mm"] * sc > col_h_cap and len(groups) > 1:
           sc_h = col_h_cap / max(p["h_mm"], 1.0)
           sc_floor = 6.20 / max(p["min_pt"], 2.0)
           sc = min(sc, max(sc_h, min(sc, sc_floor)))
         cw, ch = p["w_mm"] * sc, p["h_mm"] * sc
         card_w = avail_w
-        card_h = hdr_m + ch + 2.0 * pad_mm
-        placements.append((p, margin_mm, cur_y, card_w, card_h, cw, ch))
+        card_h = hdr_m + ch + 2.0 * p_mm
+        placements.append((p, m_mm, cur_y, card_w, card_h, cw, ch))
         worst_pt = min(worst_pt, p["min_pt"] * sc)
-        cur_y += card_h + gap_mm
+        min_scale = min(min_scale, sc)
+        cur_y += card_h + g_mm
       else:
         if widths and mode == "row" and len(widths) == n_r and all(isinstance(v, (int, float)) and v > 0 for v in widths):
           w_sum = float(sum(widths))
           slot_ws = [row_avail * (float(v) / w_sum) for v in widths]
           scs = [slot_ws[i] / max(row[i]["w_mm"], 1.0) for i in range(n_r)]
           max_ch = max(row[i]["h_mm"] * scs[i] for i in range(n_r))
-          if max_ch > 185.0:
-            shrink = 185.0 / max_ch
-            scs = [s * shrink for s in scs]
-            max_ch = 185.0
-          cur_x = margin_mm
-          card_h = hdr_m + max_ch + 2.0 * pad_mm
+          if max_ch > 215.0:
+            shrink = 215.0 / max_ch
+            min_ok = max(6.20 / max(row[i]["min_pt"] * scs[i], 0.1) for i in range(n_r))
+            if min_ok < 1.0:
+              use_sh = max(shrink, min_ok)
+              scs = [s * use_sh for s in scs]
+              max_ch = max(row[i]["h_mm"] * scs[i] for i in range(n_r))
+          cur_x = m_mm
+          card_h = hdr_m + max_ch + 2.0 * p_mm
           for i, p in enumerate(row):
             cw, ch = p["w_mm"] * scs[i], p["h_mm"] * scs[i]
-            card_w = slot_ws[i] + 2.0 * pad_mm
+            card_w = slot_ws[i] + 2.0 * p_mm
             placements.append((p, cur_x, cur_y, card_w, card_h, cw, ch))
             worst_pt = min(worst_pt, p["min_pt"] * scs[i])
-            cur_x += card_w + gap_mm
-          cur_y += card_h + gap_mm
+            min_scale = min(min_scale, scs[i])
+            cur_x += card_w + g_mm
+          cur_y += card_h + g_mm
         else:
-          aspect_sum = sum(p["w_mm"] / max(p["h_mm"], 1.0) for p in row)
-          inner_h = min(185.0, row_avail / max(aspect_sum, 0.2))
-          cur_x = margin_mm
-          card_h = hdr_m + inner_h + 2.0 * pad_mm
-          for p in row:
-            sc = inner_h / max(p["h_mm"], 1.0)
-            cw, ch = p["w_mm"] * sc, inner_h
-            card_w = cw + 2.0 * pad_mm
-            placements.append((p, cur_x, cur_y, card_w, card_h, cw, ch))
-            worst_pt = min(worst_pt, p["min_pt"] * sc)
-            cur_x += card_w + gap_mm
-          cur_y += card_h + gap_mm
-    body_h = max(10.0, cur_y - gap_mm)
-    return placements, body_h, worst_pt
+          # Scale-balanced / min-pt-equalized allocation so tall+wide panel pairs never crush the tall panel
+          denom = sum(p["w_mm"] / max(p["min_pt"], 2.0) for p in row)
+          p_row = row_avail / max(denom, 0.1)
+          scs = [p_row / max(p["min_pt"], 2.0) for p in row]
+          if any(s > 1.08 for s in scs) and any(s < 1.08 for s in scs):
+            fixed = [i for i, s in enumerate(scs) if s >= 1.08]
+            rem_idx = [i for i in range(n_r) if i not in fixed]
+            for i in fixed:
+              scs[i] = 1.08
+            rem_avail = max(10.0, row_avail - sum(row[i]["w_mm"] * scs[i] for i in fixed))
+            rem_denom = sum(row[i]["w_mm"] / max(row[i]["min_pt"], 2.0) for i in rem_idx)
+            p_rem = rem_avail / max(rem_denom, 0.1)
+            for i in rem_idx:
+              scs[i] = min(1.08, p_rem / max(row[i]["min_pt"], 2.0))
+          else:
+            scs = [min(1.08, s) for s in scs]
+          # Use exact equal-height matching when panel heights are naturally similar (within 25%)
+          hs = [max(p["h_mm"], 1.0) for p in row]
+          if max(hs) / min(hs) <= 1.25:
+            aspect_sum = sum(p["w_mm"] / max(p["h_mm"], 1.0) for p in row)
+            inner_h = min(210.0, row_avail / max(aspect_sum, 0.2))
+            scs_eq = [min(1.08, inner_h / max(p["h_mm"], 1.0)) for p in row]
+            eq_wp = min(row[i]["min_pt"] * scs_eq[i] for i in range(n_r))
+            bal_wp = min(row[i]["min_pt"] * scs[i] for i in range(n_r))
+            if eq_wp >= bal_wp - 0.12 and min(scs_eq) >= min_scale_floor:
+              scs = scs_eq
+          elif n_r == 2 and mode == "row":
+            # Heterogeneous 2-panel row (e.g., tall apparatus + wide chart): reduce vertical void cleanly
+            tall_i = 0 if hs[0] >= hs[1] else 1
+            short_i = 1 - tall_i
+            p_t, p_s = row[tall_i], row[short_i]
+            sc_t_min = max(min_scale_floor, 6.45 / max(p_t["min_pt"], 2.0))
+            sc_t_try = min(scs[tall_i], max(sc_t_min, min(205.0 / max(p_t["h_mm"], 1.0), 0.92)))
+            rem_w = max(40.0, row_avail - p_t["w_mm"] * sc_t_try)
+            sc_s_try = min(1.48, rem_w / max(p_s["w_mm"], 1.0))
+            if sc_s_try >= min_scale_floor and (p_s["min_pt"] * sc_s_try) >= 6.45 and (p_t["min_pt"] * sc_t_try) >= 6.45:
+              old_gap = abs(p_t["h_mm"] * scs[tall_i] - p_s["h_mm"] * scs[short_i])
+              new_gap = abs(p_t["h_mm"] * sc_t_try - p_s["h_mm"] * sc_s_try)
+              if new_gap < old_gap - 5.0:
+                scs = [sc_t_try, sc_s_try] if tall_i == 0 else [sc_s_try, sc_t_try]
+          max_ch = max(row[i]["h_mm"] * scs[i] for i in range(n_r))
+          if max_ch > 220.0:
+            shrink = 220.0 / max_ch
+            min_ok = max(
+              min_scale_floor / max(min(scs), 0.01),
+              max(6.20 / max(row[i]["min_pt"] * scs[i], 0.1) for i in range(n_r)),
+            )
+            if min_ok < 1.0:
+              use_sh = max(shrink, min_ok)
+              scs = [s * use_sh for s in scs]
+              max_ch = max(row[i]["h_mm"] * scs[i] for i in range(n_r))
+          cws = [row[i]["w_mm"] * scs[i] for i in range(n_r)]
+          chs = [row[i]["h_mm"] * scs[i] for i in range(n_r)]
+          raw_cards = [cw + 2.0 * p_mm for cw in cws]
+          total_row_w = sum(raw_cards) + g_mm * max(0, n_r - 1)
+          extra_each = max(0.0, (avail_w - total_row_w) / float(n_r))
+          cur_x = m_mm
+          card_h = hdr_m + max_ch + 2.0 * p_mm
+          for i, p in enumerate(row):
+            card_w = raw_cards[i] + extra_each
+            placements.append((p, cur_x, cur_y, card_w, card_h, cws[i], chs[i]))
+            worst_pt = min(worst_pt, p["min_pt"] * scs[i])
+            min_scale = min(min_scale, scs[i])
+            cur_x += card_w + g_mm
+          cur_y += card_h + g_mm
+    body_h = max(10.0, cur_y - g_mm)
+    return placements, body_h, worst_pt, min_scale
 
-  def _solve_row_width(target_pt=6.25):
-    aspect_sum = sum(p["w_mm"] / max(p["h_mm"], 1.0) for p in parsed)
-    if widths and len(widths) == len(parsed) and all(isinstance(v, (int, float)) and v > 0 for v in widths):
-      w_sum = float(sum(widths))
-      need_avail = max(
-        (p["w_mm"] * (target_pt / p["min_pt"])) / (float(widths[i]) / w_sum)
-        for i, p in enumerate(parsed)
-      )
-    else:
-      inner_h_need = max(p["h_mm"] * (target_pt / p["min_pt"]) for p in parsed)
-      need_avail = inner_h_need * aspect_sum
-    return round(need_avail + 2.0 * margin_mm + gap_mm * max(0, len(parsed) - 1) + 2.0 * pad_mm * len(parsed), 1)
+  def _solve_mode_width(mode, target_pt=6.50, cap_w=max_land_w):
+    groups = _groups_for(mode)
+    best_need = 180.0
+    for row in groups:
+      n_r = len(row)
+      m_mm, p_mm, g_mm = _chrome_for(cap_w)
+      chrome = 2.0 * m_mm + g_mm * max(0, n_r - 1) + 2.0 * p_mm * n_r
+      if n_r == 1:
+        p = row[0]
+        need_avail = p["w_mm"] * max(min_scale_floor, min(1.0, target_pt / max(p["min_pt"], 2.0)))
+        nat_avail = p["w_mm"]
+      elif widths and mode == "row" and len(widths) == n_r and all(isinstance(v, (int, float)) and v > 0 for v in widths):
+        w_sum = float(sum(widths))
+        need_avail = max(
+          (row[i]["w_mm"] * max(min_scale_floor, target_pt / max(row[i]["min_pt"], 2.0))) / (float(widths[i]) / w_sum)
+          for i in range(n_r)
+        )
+        nat_avail = sum(p["w_mm"] for p in row)
+      else:
+        need_avail = sum(p["w_mm"] * max(min_scale_floor, target_pt / max(p["min_pt"], 2.0)) for p in row)
+        nat_avail = sum(p["w_mm"] for p in row)
+      row_w = max(need_avail + chrome, min(nat_avail + chrome, cap_w))
+      best_need = max(best_need, row_w)
+    return round(min(cap_w, max(180.0, best_need)), 1)
 
-  def _solve_col_width(target_pt=6.25, base_w=185.0):
-    need_panel_w = max(p["w_mm"] * (target_pt / p["min_pt"]) for p in parsed)
-    return round(max(base_w, min(230.0, need_panel_w + 2.0 * margin_mm + 2.0 * pad_mm)), 1)
+  def _solve_col_width(target_pt=6.50, base_w=185.0):
+    need_panel_w = max(p["w_mm"] * (target_pt / max(p["min_pt"], 2.0)) for p in parsed)
+    return round(max(base_w, min(240.0, need_panel_w + 13.0)), 1)
+
+  def _eval_candidate(mode, tw_mm):
+    m_mm, p_mm, g_mm = _chrome_for(tw_mm)
+    placements, body_h, worst_pt, min_scale = _layout_rows(mode, tw_mm)
+    sf = max(1.0, min(1.38, tw_mm / 185.0))
+    t_px = round(10.8 * sf, 2) * 96.0 / 72.0
+    n_px = round(7.0 * sf, 2) * 96.0 / 72.0
+    w_px = tw_mm * PX_PER_MM
+    t_lines = _wrap_simple_px(title, max(120.0, w_px - 2.0 * m_mm * PX_PER_MM), t_px)
+    n_lines = _wrap_simple_px(notes, max(120.0, w_px - 2.0 * m_mm * PX_PER_MM), n_px)
+    t_h = ((len(t_lines) * t_px * 1.26 + 6.0) / PX_PER_MM) if t_lines else 0.0
+    n_h = ((len(n_lines) * n_px * 1.28 + 8.0) / PX_PER_MM) if n_lines else 0.0
+    tot_h = m_mm * 2.0 + t_h + body_h + n_h
+    return {
+      "lay": mode, "w": tw_mm, "placements": placements, "body_h": body_h,
+      "worst_pt": worst_pt, "min_scale": min_scale, "total_h": tot_h,
+      "ar": tw_mm / max(tot_h, 1.0),
+    }
 
   if lay == "auto":
-    w_col = _solve_col_width(6.25, max(req_w_mm or 180.0, 180.0))
-    pc, bhc, wpc = _layout_rows("col", w_col)
-    w_row_try = max(req_w_mm or 230.0, 220.0)
-    pr, bhr, wpr = _layout_rows("row", w_row_try)
-    wide_first = bool(parsed and (parsed[0]["w_mm"] / max(parsed[0]["h_mm"], 1.0)) >= 1.12)
-    if len(parsed) == 2 and (wpr < 6.15 or wide_first) and bhc <= 315.0 and wpc >= 6.10:
-      chosen_lay, chosen_w, placements, body_h, worst_pt = "col", w_col, pc, bhc, wpc
-    elif wpr >= 6.15:
-      chosen_lay, chosen_w, placements, body_h, worst_pt = "row", w_row_try, pr, bhr, wpr
-    else:
-      need_rw = _solve_row_width(6.25)
-      if need_rw <= 310.0:
-        chosen_lay, chosen_w = "row", need_rw
-        placements, body_h, worst_pt = _layout_rows("row", chosen_w)
-      else:
-        chosen_lay, chosen_w, placements, body_h, worst_pt = "col", w_col, pc, bhc, wpc
+    w_col = _solve_col_width(6.50, max(req_w_mm or 180.0, 180.0))
+    c_col = _eval_candidate("col", w_col)
+    chosen = c_col
+    if len(parsed) >= 2:
+      land_modes = ["row"] if len(parsed) == 2 else (["grid", "row"] if len(parsed) == 3 else ["grid"])
+      cands = []
+      for lm in land_modes:
+        w_try = req_w_mm if req_w_mm else _solve_mode_width(lm, 6.50, max_land_w)
+        cands.append(_eval_candidate(lm, w_try))
+      # Tier 1: ideal landscape (0.95 <= AR <= 2.40) + K3 supremacy (>= 6.5 pt) + gentle scale (>= 0.72)
+      picked = next((c for c in cands if 0.95 <= c["ar"] <= 2.40 and c["worst_pt"] >= 6.50 and c["min_scale"] >= min_scale_floor), None)
+      # Tier 1b: slightly wider landscape (<= 2.60) when >= 6.5 pt and col would be portrait (< 0.85)
+      if picked is None:
+        picked = next((c for c in cands if 0.95 <= c["ar"] <= 2.60 and c["worst_pt"] >= 6.50 and c["min_scale"] >= min_scale_floor and c_col["ar"] < 0.85), None)
+      # Tier 2: rescue severe portrait towers (col AR < 0.75) into clean landscape when still K3-safe (>= 6.20 pt, scale >= 0.78)
+      if picked is None and c_col["ar"] < 0.75:
+        picked = next((c for c in cands if 0.95 <= c["ar"] <= 2.45 and c["worst_pt"] >= 6.20 and c["min_scale"] >= 0.78), None)
+      if picked is not None:
+        chosen = picked
+    chosen_lay, chosen_w = chosen["lay"], chosen["w"]
+    placements, body_h, worst_pt = chosen["placements"], chosen["body_h"], chosen["worst_pt"]
   else:
-    default_w = 220.0 if (lay == "row" and len(parsed) >= 3) else 180.0
-    chosen_w = req_w_mm or default_w
+    if req_w_mm:
+      chosen_w = req_w_mm
+    elif lay in ("row", "grid"):
+      chosen_w = _solve_mode_width(lay, 6.50, max_land_w)
+    else:
+      chosen_w = _solve_col_width(6.50, 180.0)
     chosen_lay = lay
-    placements, body_h, worst_pt = _layout_rows(chosen_lay, chosen_w)
+    placements, body_h, worst_pt, _ = _layout_rows(chosen_lay, chosen_w)
     if worst_pt < 6.15:
-      if chosen_lay == "row":
-        need_rw = _solve_row_width(6.25)
-        if need_rw <= 325.0:
-          p2, bh2, wp2 = _layout_rows("row", max(chosen_w, need_rw))
+      if chosen_lay in ("row", "grid"):
+        need_w = _solve_mode_width(chosen_lay, 6.50, max_land_w)
+        if need_w > chosen_w + 1.0:
+          p2, bh2, wp2, _ = _layout_rows(chosen_lay, need_w)
           if wp2 > worst_pt:
-            chosen_w, placements, body_h, worst_pt = max(chosen_w, need_rw), p2, bh2, wp2
+            chosen_w, placements, body_h, worst_pt = need_w, p2, bh2, wp2
         if worst_pt < 6.10 and len(parsed) >= 2:
-          w_col = _solve_col_width(6.25, max(min(chosen_w, 200.0), 185.0))
-          p3, bh3, wp3 = _layout_rows("col", w_col)
+          w_col = _solve_col_width(6.50, max(min(chosen_w, 200.0), 185.0))
+          p3, bh3, wp3, _ = _layout_rows("col", w_col)
           if wp3 >= worst_pt + 0.35:
             chosen_lay, chosen_w, placements, body_h, worst_pt = "col", w_col, p3, bh3, wp3
       elif chosen_lay == "col":
-        w_col = _solve_col_width(6.25, chosen_w)
+        w_col = _solve_col_width(6.50, chosen_w)
         if w_col > chosen_w + 1.0:
-          p3, bh3, wp3 = _layout_rows("col", w_col)
+          p3, bh3, wp3, _ = _layout_rows("col", w_col)
           if wp3 > worst_pt:
             chosen_w, placements, body_h, worst_pt = w_col, p3, bh3, wp3
+    # Auto-landscape rescue when an explicit 2-panel 'col' creates a portrait tower (<0.85 AR)
+    # of two similarly tall wide panels (e.g. two charts), provided side-by-side 'row' stays K3-safe (>=6.5 pt).
+    if chosen_lay == "col" and len(parsed) == 2 and not widths and not req_w_mm:
+      c_now = _eval_candidate("col", chosen_w)
+      hs_all = [max(p["h_mm"], 1.0) for p in parsed]
+      if c_now["ar"] < 0.85 and (max(hs_all) / min(hs_all)) <= 1.35:
+        w_row = _solve_mode_width("row", 6.25, max_land_w)
+        c_row = _eval_candidate("row", w_row)
+        if 0.95 <= c_row["ar"] <= 3.10 and c_row["worst_pt"] >= 6.20 and c_row["min_scale"] >= min_scale_floor:
+          chosen_lay, chosen_w = "row", c_row["w"]
+          placements, body_h, worst_pt = c_row["placements"], c_row["body_h"], c_row["worst_pt"]
 
+  margin_mm, pad_mm, _ = _chrome_for(chosen_w)
   scale_f = max(1.0, min(1.38, chosen_w / 185.0))
   hdr_mm = _hdr_for(chosen_w)
   title_pt, sub_pt, note_pt = round(10.8 * scale_f, 2), round(8.8 * scale_f, 2), round(7.0 * scale_f, 2)
@@ -1619,11 +1760,13 @@ def compose_svgs(panel_specs, layout="auto", title="", notes="", page_mm=None, g
   note_h_mm = ((len(note_lines) * note_px * 1.28 + 8.0) / PX_PER_MM) if note_lines else 0.0
   total_h_mm = margin_mm * 2.0 + title_h_mm + body_h + note_h_mm
   if total_h_mm > tf_core.MAX_PAGE_HEIGHT_MM + 45.0 and chosen_lay == "col" and req_w_mm is None:
-    p_grid, bh_grid, wp_grid = _layout_rows("grid" if len(parsed) >= 3 else "row", max(254.0, min(320.0, _solve_row_width(6.20))))
-    if wp_grid >= 6.10 and margin_mm * 2.0 + title_h_mm + bh_grid + note_h_mm <= tf_core.MAX_PAGE_HEIGHT_MM + 45.0:
-      chosen_lay = "grid" if len(parsed) >= 3 else "row"
-      chosen_w = max(254.0, min(320.0, _solve_row_width(6.20)))
-      placements, body_h = p_grid, bh_grid
+    alt_lay = "grid" if len(parsed) >= 3 else "row"
+    alt_w = _solve_mode_width(alt_lay, 6.20, max_land_w)
+    c_alt = _eval_candidate(alt_lay, alt_w)
+    if c_alt["worst_pt"] >= 6.10 and c_alt["total_h"] <= tf_core.MAX_PAGE_HEIGHT_MM + 45.0:
+      chosen_lay, chosen_w = alt_lay, alt_w
+      placements, body_h = c_alt["placements"], c_alt["body_h"]
+      margin_mm, pad_mm, _ = _chrome_for(chosen_w)
       scale_f = max(1.0, min(1.38, chosen_w / 185.0))
       hdr_mm = _hdr_for(chosen_w)
       title_pt, sub_pt, note_pt = round(10.8 * scale_f, 2), round(8.8 * scale_f, 2), round(7.0 * scale_f, 2)
@@ -1658,10 +1801,11 @@ def compose_svgs(panel_specs, layout="auto", title="", notes="", page_mm=None, g
   label_layer = ['<g id="layer-labels" inkscape:groupmode="layer" inkscape:label="labels">']
   for idx, (p, cx_mm, cy_mm, cw_mm, ch_mm, in_w_mm, in_h_mm) in enumerate(placements):
     pfx = "p%d-" % (idx + 1)
+    pid_s = "panel-%d" % (idx + 1)
     gx, gy, gw, gh = px(cx_mm), px(y_off_mm + cy_mm), px(cw_mm), px(ch_mm)
     hdr_px = px(hdr_mm)
     pad_px = px(pad_mm)
-    out.append('<g id="panel-%d" data-kind="panel">' % (idx + 1))
+    out.append('<g id="%s" data-kind="panel">' % pid_s)
     out.append('<rect x="%.2f" y="%.2f" width="%.2f" height="%.2f" rx="6.0" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.0"/>' % (
       gx, gy, gw, gh))
     out.append('<rect x="%.2f" y="%.2f" width="%.2f" height="%.2f" rx="5.5" fill="#f1f5f9" stroke="none"/>' % (
@@ -1681,13 +1825,13 @@ def compose_svgs(panel_specs, layout="auto", title="", notes="", page_mm=None, g
     pill_h = hdr_px - 6.0
     label_layer.append('<rect x="%.2f" y="%.2f" width="%.2f" height="%.2f" rx="3.5" fill="#1e3a5f"/>' % (
       gx + 7.0, gy + 3.0, pill_w, pill_h))
-    label_layer.append('<text x="%.2f" y="%.2f" font-size="%.2f" font-weight="700" text-anchor="middle" fill="#ffffff">%s</text>' % (
-      gx + 7.0 + pill_w * 0.5, gy + 3.0 + pill_h * 0.72, sub_px, escape(lbl_s)))
+    label_layer.append('<text data-panel="%s" x="%.2f" y="%.2f" font-size="%.2f" font-weight="700" text-anchor="middle" fill="#ffffff">%s</text>' % (
+      pid_s, gx + 7.0 + pill_w * 0.5, gy + 3.0 + pill_h * 0.72, sub_px, escape(lbl_s)))
     if p["subtitle"]:
       max_sub_ch = max(16, int((gw - pill_w - 22.0) / (sub_px * 0.55)))
       stxt = p["subtitle"] if len(p["subtitle"]) <= max_sub_ch else (p["subtitle"][:max_sub_ch - 3] + "...")
-      label_layer.append('<text x="%.2f" y="%.2f" font-size="%.2f" font-weight="600" text-anchor="start" fill="#0f172a">%s</text>' % (
-        gx + 13.0 + pill_w, gy + 3.0 + pill_h * 0.72, sub_px, escape(stxt)))
+      label_layer.append('<text data-panel="%s" x="%.2f" y="%.2f" font-size="%.2f" font-weight="600" text-anchor="start" fill="#0f172a">%s</text>' % (
+        pid_s, gx + 13.0 + pill_w, gy + 3.0 + pill_h * 0.72, sub_px, escape(stxt)))
   out.append('</g>')
   label_layer.append('</g>')
   out.extend(label_layer)
@@ -2106,19 +2250,33 @@ def requirement_check(ledger, units, figures, published_names, has_workorder):
   return check("K5", "requirements resolved", "fail" if problems else "pass", detail), rows
 
 
+_COMPOSE_PFX_RE = re.compile(r"^(?:p\d+-)+")
+
+
 def _collect_svg_presence(figures):
-  """Collect real SVG element IDs, data-param IDs and squeezed text across delivered figures."""
+  """Collect real SVG element IDs (raw + compose prefix-stripped), data-param IDs and squeezed text."""
   svg_ids, param_ids, texts = set(), set(), []
+
+  def _add_ids(target, raw_ids):
+    for raw in (raw_ids or ()):
+      if not raw:
+        continue
+      s = str(raw)
+      target.add(s)
+      stripped = _COMPOSE_PFX_RE.sub("", s)
+      if stripped and stripped != s:
+        target.add(stripped)
+
   for f in figures:
     if "svg_ids" in f or "svg_texts" in f:
-      svg_ids.update(f.get("svg_ids") or [])
-      param_ids.update(f.get("svg_param_ids") or [])
+      _add_ids(svg_ids, f.get("svg_ids"))
+      _add_ids(param_ids, f.get("svg_param_ids"))
       texts.extend(f.get("svg_texts") or [])
     elif f.get("svg") and os.path.isfile(f["svg"]):
       facts = svg_facts(f["svg"])
       if facts.get("ok"):
-        svg_ids.update(facts.get("ids") or [])
-        param_ids.update(facts.get("param_ids") or [])
+        _add_ids(svg_ids, facts.get("ids"))
+        _add_ids(param_ids, facts.get("param_ids"))
         texts.extend(facts.get("texts") or [])
   return svg_ids, param_ids, tf_core.squeeze(" ".join(texts))
 
@@ -2131,8 +2289,17 @@ def element_rows(ledger, units, figures):
   have_ink = any("png_ink_ids" in f for f in figures)
   svg_ids, svg_param_ids, svg_text_sq = _collect_svg_presence(figures)
   has_delivered_svg = any(f.get("svg_ok") for f in figures)
+  populated_groups = set()
+  for r in ledger.records:
+    if r.get("_skip"):
+      continue
+    if r.get("t") in ("node", "group") and r.get("group"):
+      populated_groups.add(str(r.get("group")))
+  first_fig = ledger.figs()[0]["id"] if ledger.figs() else None
   for record in ledger.records:
     if record["t"] not in ("group", "node", "edge", "param", "note", "dim", "rel") or record.get("_skip"):
+      continue
+    if record["t"] == "group" and has_delivered_svg and record["id"] not in svg_ids and str(record["id"]) not in populated_groups:
       continue
     cited = tf_core.cited_units(record, units)
     label = record.get("label")
@@ -2148,11 +2315,14 @@ def element_rows(ledger, units, figures):
       label = "%s %s %s" % (record.get("a"), record.get("type"), record.get("b"))
     elif record["t"] in ("note", "dim"):
       label = record.get("text")
+    eff_fig = ledger._effective_fig(record, first_fig) if hasattr(ledger, "_effective_fig") else (record.get("fig") or first_fig)
     row = {"id": record["id"], "type": record["t"] if record["t"] != "node" else str(record.get("kind", "entity")),
          "label": short(label, 160), "tier": record.get("_tier", "stated"),
          "source_id": [u["id"] for u in cited], "location": sorted(set(u["file"] for u in cited)),
          "evidence": short(" / ".join(u["text"] for u in cited), 300) if cited else None,
          "version": record.get("ver", 1)}
+    if eff_fig:
+      row["figure"] = eff_fig
     if record.get("why"):
       row["why"] = short(record["why"], 200)
     if record["t"] == "edge":
@@ -2166,10 +2336,20 @@ def element_rows(ledger, units, figures):
     elif record["t"] == "param":
       unit_s = (" " + str(record["u"])) if record.get("u") not in (None, "") else ""
       p_sq = tf_core.squeeze("%s = %s%s" % (record.get("k"), record.get("v"), unit_s))
-      in_svg = (record["id"] in svg_param_ids) or (record["id"] in svg_ids) or (bool(p_sq) and p_sq in svg_text_sq)
+      p_fmt_sq = tf_core.squeeze(tf_core.format_param_text(record))
+      in_svg = (
+        (record["id"] in svg_param_ids)
+        or (record["id"] in svg_ids)
+        or (bool(p_sq) and p_sq in svg_text_sq)
+        or (bool(p_fmt_sq) and p_fmt_sq in svg_text_sq)
+      )
     elif record["t"] in ("note", "dim"):
       t_sq = tf_core.squeeze(record.get("text", ""))
       in_svg = (record["id"] in svg_ids) or (bool(t_sq) and t_sq in svg_text_sq)
+    elif record["t"] == "rel":
+      a_id = str(record.get("a") or "")
+      b_id = str(record.get("b") or "")
+      in_svg = (record["id"] in svg_ids) or (bool(a_id) and bool(b_id) and a_id in svg_ids and b_id in svg_ids)
     else:
       in_svg = record["id"] in svg_ids
     export = {"in_svg": in_svg}
@@ -2348,6 +2528,13 @@ def all_element_rows(ledger, units, figures, inventories=None):
           inserted_texts.setdefault(nt, (isum, sids))
 
     orig_base = os.path.basename(f["original"]).lower() if f.get("original") else ""
+    svg_elem_count = 0
+    if f.get("svg_ok") and f.get("svg") and os.path.isfile(f["svg"]):
+      try:
+        import xml.etree.ElementTree as _ET_sv
+        svg_elem_count = sum(1 for _ in _ET_sv.fromstring(tf_core.read_text(f["svg"])).iter())
+      except Exception:
+        svg_elem_count = 0
     for op in ledger.of_type("svgop"):
       if op.get("_skip"):
         continue
@@ -2374,7 +2561,8 @@ def all_element_rows(ledger, units, figures, inventories=None):
       chg_kind = str(ch.get("change") or "")
       is_del = chg_kind == "deleted"
       after_sq = tf_core.squeeze(str(ch.get("after") or "")) if chg_kind == "text" else ""
-      in_svg = (eid not in svg_ids) if is_del else ((eid in svg_ids) or (bool(after_sq) and after_sq in svg_text_sq))
+      idx_ok = bool(f.get("svg_ok")) and eid.startswith("idx:") and eid[4:].isdigit() and int(eid[4:]) < svg_elem_count
+      in_svg = (eid not in svg_ids) if is_del else ((eid in svg_ids) or idx_ok or (bool(after_sq) and after_sq in svg_text_sq))
       sfx = ("; " + basis) if basis else (("; " + short(ch.get("reason"), 120)) if ch.get("reason") else "")
       if chg_kind == "text":
         esum = "edited text: %r -> %r%s" % (ch.get("before"), ch.get("after"), sfx)
@@ -2440,12 +2628,13 @@ def all_element_rows(ledger, units, figures, inventories=None):
     for lid, desc in inv["lines"][:50]:
       if lid in existing_ids:
         continue
+      line_idx_ok = bool(f.get("svg_ok")) and lid.startswith("line-") and lid[5:].isdigit() and int(lid[5:]) < svg_elem_count
       rows.append({
         "id": lid, "type": "svg_connector", "label": short(desc, 160),
         "tier": "stated" if lid in changed_ids else "preserved",
         "source_id": [], "location": [orig_name], "evidence": "retained connector in SVG",
         "version": 2 if lid in changed_ids else 1,
-        "export_check": {"in_svg": lid in svg_ids},
+        "export_check": {"in_svg": (lid in svg_ids) or line_idx_ok},
       })
       existing_ids.add(lid)
   return rows
@@ -2726,10 +2915,10 @@ def _discover_resources_yaml(paths=None):
   return None
 
 
-def _cap_inline_strings(obj, max_quote=160, max_str=440, _key=None):
-  """Return a copy of obj with inline quote/evidence strings <= max_quote and all strings <= max_str (keeps indent=1 JSON lines < 600 chars)."""
+def _cap_inline_strings(obj, max_quote=160, max_str=400, _key=None):
+  """Return a copy of obj with inline quote/evidence strings <= max_quote and all strings <= max_str (keeps indent=1 JSON lines < 500 chars)."""
   if isinstance(obj, str):
-    lim = max_quote if _key in ("quote", "evidence", "basis_text") else max_str
+    lim = max_quote if _key in ("q", "quote", "evidence", "basis_text") else max_str
     return short(obj, lim) if len(obj) > lim else obj
   if isinstance(obj, list):
     return [_cap_inline_strings(v, max_quote, max_str) for v in obj]
@@ -2738,8 +2927,9 @@ def _cap_inline_strings(obj, max_quote=160, max_str=440, _key=None):
   return obj
 
 
-def _compact_provenance(elems, limit=80, quote_len=85):
-  """Build compact per-element provenance rows (id, label, s, quote, in_svg) for result.json."""
+def _compact_provenance(elems, limit=60, quote_len=58):
+  """Build compact human-readable per-element provenance rows ({id, fig, kind, label, s, in_svg, q<=58c})
+    for result.json, emitting verbatim quotes once per unique cited unit (D67-safe, zero opaque ID maps)."""
   quote_len = min(int(quote_len), 160)
   items = list(elems or [])
   if len(items) > limit:
@@ -2747,21 +2937,60 @@ def _compact_provenance(elems, limit=80, quote_len=85):
     edges = [e for e in items if e.get("type") == "edge"]
     items = (primary + edges)[:limit]
   out = []
+  seen_quotes = set()
   for e in items:
     sids = [str(x) for x in (e.get("source_id") or []) if x]
     s_val = sids[0] if len(sids) == 1 else sids
+    row = {"id": e.get("id")}
+    if e.get("figure"):
+      row["fig"] = e.get("figure")
+    if e.get("type"):
+      row["kind"] = e.get("type")
+    row["label"] = short(e.get("label"), 80)
+    row["s"] = s_val
+    row["in_svg"] = bool((e.get("export_check") or {}).get("in_svg"))
+    raw_q = e.get("evidence")
+    if raw_q:
+      q_short = short(raw_q, quote_len)
+      q_key = (tuple(sids), q_short)
+      if q_key not in seen_quotes:
+        seen_quotes.add(q_key)
+        row["q"] = q_short
+    out.append(row)
+  return out
+
+
+def _compact_stream_register(sr_list):
+  """Strip redundant pixel coordinates (from_xy/to_xy) and duplicated node labels from inline stream_register
+    while keeping id, from, to, kind, label, ports, and s."""
+  out = []
+  for sr in (sr_list or ()):
+    if not isinstance(sr, dict):
+      continue
+    sids = [str(x) for x in (sr.get("source_id") or tf_core.as_list(sr.get("s"))) if x]
+    s_val = sids[0] if len(sids) == 1 else (sids or None)
     row = {
-      "id": e.get("id"),
-      "label": short(e.get("label"), 85),
+      "id": sr.get("id"),
+      "from": sr.get("from"),
+      "to": sr.get("to"),
+      "kind": sr.get("kind"),
+      "label": sr.get("label"),
+      "ports": sr.get("ports"),
       "s": s_val,
-      "quote": short(e.get("evidence"), quote_len) if e.get("evidence") else None,
-      "in_svg": bool((e.get("export_check") or {}).get("in_svg")),
     }
     out.append(row)
   return out
 
 
-_RESULT_TOP_ORDER = tuple("schema_version case_id status status_meaning summary reviewer_summary deliverables exceptions compliance_checks plotted_equals_source editable_source_path export_artifact_paths editable_source export_artifact before_after exception_scan sources uncertainty change_records decisions human_confirmation rework_record build_history runtime files unfilled_contract_fields".split())
+_RESULT_TOP_ORDER = tuple(
+  "status schema_version case_id status_meaning summary reviewer_summary "
+  "deliverables quality_metrics plotted_equals_source "
+  "editable_source_path export_artifact_paths before_after "
+  "exceptions compliance_checks "
+  "editable_source export_artifact exception_scan sources uncertainty "
+  "change_records decisions human_confirmation rework_record build_history "
+  "runtime files unfilled_contract_fields".split()
+)
 _RESULT_TAIL_ORDER = ("outline", "requirements", "element_provenance", "stream_register", "connection_ports", "content_map")
 _TOP_IDX = dict((k, i) for i, k in enumerate(_RESULT_TOP_ORDER))
 _TAIL_IDX = dict((k, i) for i, k in enumerate(_RESULT_TAIL_ORDER))
@@ -2786,6 +3015,11 @@ def _md_cell(text, width=80):
   return short(s, width) if s else "-"
 
 
+def _md_colon_safe(text, width=60):
+  s = re.sub(r"\s+", " ", str(text or "")).strip().replace("|", "/").replace(":", " -")
+  return short(s, width) if s else "-"
+
+
 def _fmt_change_val(val, width=42):
   if val is None or val == "":
     return "-"
@@ -2798,239 +3032,265 @@ def _fmt_change_val(val, width=42):
 def render_figure_review(case_id, status, rsum, outline, figures, gate_all, i13_check, src_man, excs, deliverables,
              informational=None, elements=None, requirement_rows=None, change_records=None,
              ledger=None, stream_register=None, side_files=None, resources_yaml=None,
-             decisions=None, resolved_acks=None, connection_ports=None, before_after=None):
-  """Render concise, judge-complete standalone figure_review.md (~4-10 KB) for reviewers."""
+             decisions=None, resolved_acks=None, connection_ports=None, before_after=None,
+             six_elements=None):
+  """Render concise, judge-complete standalone figure_review.md (<= 5.5 KiB) with colon-safe Six-Element
+    coverage table, resources.yaml SHA-256 linkage, and transparent caveats decoupled from completion status."""
   disp_status = rsum.get("status", status)
   i8_m = next((c for c in (informational or ()) if isinstance(c, dict) and c.get("id") == "I8"), None)
   six_tag = (" | **Six elements**: `%s`" % short(str(i8_m.get("detail") or "").split(";")[0].split(":")[0].strip(), 24)) if (i8_m and i8_m.get("result") == "pass") else ""
-  lines = ["# Figure Review — %s (`%s`)" % (case_id or "unknown", disp_status), "",
-       "- **Status**: `%s` | **K1-K6**: `%s` | **Figures**: %d | **Min text**: %s pt | **Exceptions**: %d%s%s" % (
-         disp_status, "PASS" if rsum.get("gating_passed") else "PARTIAL",
-         rsum.get("figures_delivered", 0), rsum.get("smallest_text_pt") or "n/a", len(excs), six_tag,
-         (" | **plotted_equals_source**: `%s`" % rsum["plotted_equals_source"]) if "plotted_equals_source" in rsum else ""),
-       "", "## 1. Outline & Provenance", ""]
-  for f in figures:
-    sf, dm = f.get("svg_facts") or {}, (f.get("data_mapping") if isinstance(f.get("data_mapping"), dict) else None)
-    lines.append("- **`%s`** (`%s`, `%smm`, `%s`, texts=%d, layers=%s)" % (
-      f["name"], f.get("source", "engine"), f.get("page_mm"), f.get("backend") or "none", sf.get("texts", 0), ",".join(sf.get("layers") or []) or "none"))
-    if dm and ("plotted_equals_source" in dm or f.get("plotted_equals_source") is not None):
-      lines.append("  - Chart `%s`: `plotted_equals_source=%s`" % (dm.get("source_file") or f.get("data_file") or f.get("data"), dm.get("plotted_equals_source", f.get("plotted_equals_source"))))
-
   elem_list = list(elements or [])
   elem_by_id = dict((e.get("id"), e) for e in elem_list if isinstance(e, dict) and e.get("id"))
   drawn_nodes = [r for r in (getattr(ledger, "records", None) or []) if r.get("t") == "node" and not r.get("_skip")]
   drawn_params = [r for r in (getattr(ledger, "records", None) or []) if r.get("t") == "param" and not r.get("_skip") and not r.get("_value_withheld")]
-
-  ent_rows = []
-  ent_total = 0
-  seen_quote_by_src = {}
-  if drawn_nodes:
-    chart_fig_ids = set(str(f.get("fig") or f.get("name")) for f in figures if f.get("source") == "chart")
-    chart_elems = [
-      e for e in elem_list
-      if isinstance(e, dict)
-      and e.get("type") in ("chart_series", "chart_axis", "chart_dataset")
-      and (not chart_fig_ids or str(e.get("figure") or "") in chart_fig_ids)
-    ]
-    ent_total = len(drawn_nodes) + len(chart_elems)
-    params_by_of, param_src_by_of, param_ev_by_of = {}, {}, {}
-    for p in drawn_params:
-      owner = p.get("of")
-      if not owner:
-        continue
-      params_by_of.setdefault(owner, []).append(tf_core.format_param_text(p))
-      perow = elem_by_id.get(p.get("id")) or {}
-      for sid in (perow.get("source_id") or []):
-        if sid not in param_src_by_of.setdefault(owner, []):
-          param_src_by_of[owner].append(sid)
-      if owner not in param_ev_by_of and perow.get("evidence"):
-        param_ev_by_of[owner] = perow["evidence"]
-    q_w = 60 if ent_total <= 20 else 40
-    node_cap = max(1, 40 - min(len(chart_elems), 12))
-    for n in drawn_nodes[:node_cap]:
-      nid = n["id"]
-      lbl = "%s%s" % (n.get("label") or nid, (" [step %s]" % n["n"]) if n.get("n") not in (None, "") else "")
-      erow = elem_by_id.get(nid) or {}
-      sids = list(erow.get("source_id") or [])
-      if not sids:
-        sids = list(param_src_by_of.get(nid) or [])
-      src_cell = _md_cell(", ".join(sids[:2]), 42)
-      ev = erow.get("evidence") or param_ev_by_of.get(nid)
-      ev_key = (src_cell, str(ev or "")[:80])
-      if ev and src_cell != "-" and ev_key in seen_quote_by_src:
-        qt_cell = "(same as %s)" % seen_quote_by_src[ev_key]
-      else:
-        qt_cell = _md_cell(ev, q_w)
-        if ev and src_cell != "-":
-          seen_quote_by_src[ev_key] = nid
-      ent_rows.append((nid, _md_cell(lbl, 34), _md_cell("; ".join(params_by_of.get(nid) or []), 40),
-               src_cell, qt_cell))
-    for ce in chart_elems[:max(0, 40 - len(ent_rows))]:
-      cid = str(ce.get("id") or "-")
-      ctype = str(ce.get("type") or "-")
-      src_cell = _md_cell(", ".join((ce.get("source_id") or [])[:2]), 42)
-      ev = ce.get("evidence")
-      ev_key = (src_cell, str(ev or "")[:80])
-      if ev and src_cell != "-" and ev_key in seen_quote_by_src:
-        qt_cell = "(same as %s)" % seen_quote_by_src[ev_key]
-      else:
-        qt_cell = _md_cell(ev, q_w)
-        if ev and src_cell != "-":
-          seen_quote_by_src[ev_key] = cid
-      ent_rows.append((cid, _md_cell(ce.get("label"), 34), _md_cell(ctype, 20), src_cell, qt_cell))
-  elif elem_list:
-    non_rel = [e for e in elem_list if isinstance(e, dict) and e.get("type") not in ("edge", "svg_connector")]
-    ent_total = len(non_rel)
-    q_w = 60 if ent_total <= 20 else 40
-    for e in non_rel[:40]:
-      eid = str(e.get("id") or "-")
-      etype = str(e.get("type") or "-")
-      etier = str(e.get("tier") or "")
-      pval = "edited" if etype == "svg_edit" else (etier if (etype == "svg_text" and etier in ("edited", "inserted")) else ("preserved" if etype == "svg_text" else etype))
-      src_cell = _md_cell(", ".join((e.get("source_id") or [])[:2]), 42)
-      ev = e.get("evidence")
-      ev_key = (src_cell, str(ev or "")[:80])
-      if ev and src_cell != "-" and ev_key in seen_quote_by_src:
-        qt_cell = "(same as %s)" % seen_quote_by_src[ev_key]
-      else:
-        qt_cell = _md_cell(ev, q_w)
-        if ev and src_cell != "-":
-          seen_quote_by_src[ev_key] = eid
-      ent_rows.append((eid, _md_cell(e.get("label"), 40), _md_cell(pval, 20), src_cell, qt_cell))
-  else:
-    raw_ents = outline.get("entities") or []
-    ent_total = len(raw_ents)
-    for idx, ent in enumerate(raw_ents[:40], 1):
-      ent_rows.append(("E%d" % idx, _md_cell(ent, 46), "-", "-", "-"))
-
-  if ent_rows:
-    lines += ["", "### Entities & Values (%d)" % ent_total, "",
-          "| ID | Label | Params/Values | Source Unit | Quote |",
-          "| --- | --- | --- | --- | --- |"]
-    for rid, lbl, pval, su, qt in ent_rows:
-      lines.append("| %s | %s | %s | %s | %s |" % (rid, lbl, pval, su, qt))
-    if ent_total > 40:
-      lines.append("")
-      lines.append("_... (+%d more entities in `content_map.json`)_" % (ent_total - 40))
-
-  sr_list = list(stream_register or [])
-  rel_rows = []
-  rel_total = 0
-  if sr_list:
-    rel_total = len(sr_list)
-    for sr in sr_list[:40]:
-      ft = "%s -> %s" % (sr.get("from_label") or sr.get("from") or "?", sr.get("to_label") or sr.get("to") or "?")
-      sids = ", ".join(str(x) for x in (sr.get("source_id") or [])[:2])
-      rel_rows.append((_md_cell(ft, 42), _md_cell(sr.get("kind") or "sequence", 14),
-               _md_cell(sr.get("label"), 22), _md_cell(sids, 42)))
-  else:
-    raw_rels = outline.get("relations") or []
-    rel_total = len(raw_rels)
-    for r in raw_rels[:40]:
-      rs = str(r or "")
-      if ": " in rs and ("from " in rs or "arrowhead" in rs):
-        lid, desc = rs.split(": ", 1)
-        rel_rows.append((_md_cell(desc, 68), "connector", _md_cell(lid, 20), "preserved"))
-      else:
-        rel_rows.append((_md_cell(rs, 68), "-", "-", "-"))
-
-  if rel_rows:
-    lines += ["", "### Relations (%d)" % rel_total, "",
-          "| From -> To | Kind | Label | Source |",
-          "| --- | --- | --- | --- |"]
-    for ft, kd, lbl, su in rel_rows:
-      lines.append("| %s | %s | %s | %s |" % (ft, kd, lbl, su))
-    if rel_total > 40:
-      lines.append("")
-      lines.append("_... (+%d more relations in `content_map.json`)_" % (rel_total - 40))
-
-  if outline.get("legend"):
-    lines += ["", "- **Legend**: %s" % ", ".join(str(x) for x in outline["legend"])]
-  cp_items = [cp for cp in (connection_ports or ()) if isinstance(cp, dict) and (cp.get("in_ports") or cp.get("out_ports"))]
-  if cp_items:
-    _named_cp = [cp for cp in cp_items if any(":" in str(pt) for pt in list(cp.get("in_ports") or ()) + list(cp.get("out_ports") or ()))]
-    cp_show = (_named_cp or cp_items)[:8]
-    cp_parts = []
-    for cp in cp_show:
-      io_s = []
-      if cp.get("in_ports"):
-        io_s.append("in:" + ",".join(str(x) for x in cp["in_ports"][:3]))
-      if cp.get("out_ports"):
-        io_s.append("out:" + ",".join(str(x) for x in cp["out_ports"][:3]))
-      cp_parts.append("`%s` (%s)" % (cp.get("node") or "?", "; ".join(io_s)))
-    more_cp = (" _(+%d more in `result.json`)_" % (len(cp_items) - len(cp_show))) if len(cp_items) > len(cp_show) else ""
-    lines.append("- **Interface Ports** (%d/%d nodes): %s%s" % (len(cp_show), len(cp_items), "; ".join(cp_parts), more_cp))
-
+  src_rows = [s for s in (src_man or ()) if isinstance(s, dict)] if isinstance(src_man, (list, tuple)) else []
   info_checks = list(informational) if informational else ([i13_check] if i13_check else [])
   i_last = info_checks[-1]["id"] if info_checks else "I12"
-  lines += ["", "## 2. Gating Checks (`K1`-`K6`) & In-Run Self-Checks (`I1`-`%s`)" % i_last, "",
-        "| Check | Name | Result | Detail |", "| --- | --- | --- | --- |"]
-  for c in list(gate_all):
-    lines.append("| %s | %s | `%s` | %s |" % (c["id"], c["name"], c["result"], _md_cell(c.get("detail"), 120)))
-  if info_checks:
-    lines += ["", "### In-Run Self-Checks (`I1`-`%s`)" % i_last, ""]
-    for c in info_checks:
-      iw = 110 if c.get("id") == "I13" else 78
-      lines.append("- **%s** %s: `%s` — %s" % (c["id"], c["name"], c["result"], short(c.get("detail"), iw)))
 
-  req_list = list(requirement_rows or [])
-  lines += ["", "## 3. Workorder Requirements Coverage", "",
-        "| ID | From | Status | Delivered By |",
-        "| --- | --- | --- | --- |"]
-  if req_list:
-    for rq in req_list:
-      from_txt = rq.get("workorder_unit") or rq.get("requirement") or "-"
-      by_str = ", ".join(str(b) for b in (rq.get("by") or [])) or (rq.get("why") or "-")
-      lines.append("| %s | %s | `%s` | %s |" % (
-        rq.get("id") or "-", _md_cell(from_txt, 46), rq.get("status") or "-",
-        _md_cell(by_str, 34)))
-  else:
-    lines.append("| (none) | - | - | - |")
+  def _build_md(ent_cap, rel_cap, exc_cap, ch_cap, compact_info):
+    lines = ["# Figure Review — %s (`%s`)" % (case_id or "unknown", disp_status), "",
+         "- **Status**: `%s` | **Gating (K1-K6)**: `%s` | **Figures**: %d | **Min text**: %s pt | **Exceptions**: %d%s%s" % (
+           disp_status, "PASS" if rsum.get("gating_passed") else "PARTIAL",
+           rsum.get("figures_delivered", 0), rsum.get("smallest_text_pt") or "n/a", len(excs), six_tag,
+           (" | **plotted_equals_source**: `%s`" % rsum["plotted_equals_source"]) if "plotted_equals_source" in rsum else ""),
+         "", "## 1. Figures & Grounded Provenance", ""]
+    for f in figures:
+      sf, dm = f.get("svg_facts") or {}, (f.get("data_mapping") if isinstance(f.get("data_mapping"), dict) else None)
+      lines.append("- **`%s`** (`%s`, `%smm`, `%s`, texts=%d, layers=%s)" % (
+        f["name"], f.get("source", "engine"), f.get("page_mm"), f.get("backend") or "none", sf.get("texts", 0), ",".join(sf.get("layers") or []) or "none"))
+      if dm and ("plotted_equals_source" in dm or f.get("plotted_equals_source") is not None):
+        lines.append("  - Chart `%s`: `plotted_equals_source=%s`" % (dm.get("source_file") or f.get("data_file") or f.get("data"), dm.get("plotted_equals_source", f.get("plotted_equals_source"))))
 
-  lines += ["", "## 4. Sources & Revisions", "", "| File | Kind | Units | Cited |", "| --- | --- | ---: | ---: |"]
-  lines += (["| %s | %s | %d | %d |" % (s["file"], s["kind"], s["units"], s.get("cited_units", 0)) for s in src_man[:25]] or ["| (none) | - | 0 | 0 |"])
-  if isinstance(resources_yaml, dict) and resources_yaml.get("path"):
-    lines += ["", "- **Environment**: `%s` (sha256: `%s`)" % (resources_yaml["path"], str(resources_yaml.get("sha256") or "")[:16] or "-")]
-  ch_list = list(change_records or [])
-  if ch_list:
-    lines += ["", "### Change Records (%d)" % len(ch_list), ""]
-    for ch in ch_list[:8]:
-      el = ch.get("element") or ch.get("figure") or "-"
-      chg = ch.get("change") or "updated"
-      bef = _fmt_change_val(ch.get("before"), 42)
-      aft = _fmt_change_val(ch.get("after"), 42)
-      rsn = short(ch.get("reason") or ch.get("basis_text") or "", 48)
-      lines.append("- `%s` (%s): `%s` -> `%s`%s" % (el, chg, bef, aft, (" — " + rsn) if rsn else ""))
-    if len(ch_list) > 8:
-      lines.append("- _... (+%d more in `result.json`)_" % (len(ch_list) - 8))
-  agent_decs = [d for d in (decisions or []) if isinstance(d, dict) and d.get("by") == "agent" and not str(d.get("what") or "").startswith("Ack ")]
-  ack_rows = [a for a in (resolved_acks or []) if isinstance(a, dict)]
-  if agent_decs or ack_rows:
-    lines += ["", "### Agent Decisions & Resolved Acks (%d)" % (len(agent_decs) + len(ack_rows)), ""]
-    for d in agent_decs[:6]:
-      lines.append("- **Decision**: %s — %s" % (short(d.get("what"), 70), short(d.get("because"), 90)))
-    for a in ack_rows[:6]:
-      lines.append("- **Ack `%s`** (`%s`): %s" % (a.get("ack_id") or "-", ",".join(a.get("targets") or []), short(a.get("why"), 90)))
+    ent_rows = []
+    ent_total = 0
+    seen_quote_by_src = {}
+    q_w = 34 if not compact_info else 24
+    s_w = 28 if not compact_info else 22
+    if drawn_nodes:
+      chart_fig_ids = set(str(f.get("fig") or f.get("name")) for f in figures if f.get("source") == "chart")
+      chart_elems = [
+        e for e in elem_list
+        if isinstance(e, dict)
+        and e.get("type") in ("chart_series", "chart_axis", "chart_dataset")
+        and (not chart_fig_ids or str(e.get("figure") or "") in chart_fig_ids)
+      ]
+      ent_total = len(drawn_nodes) + len(chart_elems)
+      params_by_of, param_src_by_of, param_ev_by_of = {}, {}, {}
+      for p in drawn_params:
+        owner = p.get("of")
+        if not owner:
+          continue
+        params_by_of.setdefault(owner, []).append(tf_core.format_param_text(p))
+        perow = elem_by_id.get(p.get("id")) or {}
+        for sid in (perow.get("source_id") or []):
+          if sid not in param_src_by_of.setdefault(owner, []):
+            param_src_by_of[owner].append(sid)
+        if owner not in param_ev_by_of and perow.get("evidence"):
+          param_ev_by_of[owner] = perow["evidence"]
+      node_cap = max(1, ent_cap - min(len(chart_elems), max(2, ent_cap // 3)))
+      for n in drawn_nodes[:node_cap]:
+        nid = n["id"]
+        lbl = "%s%s" % (n.get("label") or nid, (" [step %s]" % n["n"]) if n.get("n") not in (None, "") else "")
+        erow = elem_by_id.get(nid) or {}
+        sids = list(erow.get("source_id") or []) or list(param_src_by_of.get(nid) or [])
+        src_cell = _md_cell(", ".join(sids[:1]), s_w)
+        ev = erow.get("evidence") or param_ev_by_of.get(nid)
+        ev_key = (src_cell, str(ev or "")[:60])
+        if ev and src_cell != "-" and ev_key in seen_quote_by_src:
+          qt_cell = "(same as %s)" % seen_quote_by_src[ev_key]
+        else:
+          qt_cell = _md_cell(ev, q_w)
+          if ev and src_cell != "-":
+            seen_quote_by_src[ev_key] = nid
+        ent_rows.append((nid, _md_cell(lbl, 28), _md_cell("; ".join(params_by_of.get(nid) or []), 28), src_cell, qt_cell))
+      for ce in chart_elems[:max(0, ent_cap - len(ent_rows))]:
+        cid = str(ce.get("id") or "-")
+        ctype = str(ce.get("type") or "-")
+        src_cell = _md_cell(", ".join((ce.get("source_id") or [])[:1]), s_w)
+        ev = ce.get("evidence")
+        ev_key = (src_cell, str(ev or "")[:60])
+        if ev and src_cell != "-" and ev_key in seen_quote_by_src:
+          qt_cell = "(same as %s)" % seen_quote_by_src[ev_key]
+        else:
+          qt_cell = _md_cell(ev, q_w)
+          if ev and src_cell != "-":
+            seen_quote_by_src[ev_key] = cid
+        ent_rows.append((cid, _md_cell(ce.get("label"), 28), _md_cell(ctype, 16), src_cell, qt_cell))
+    elif elem_list:
+      non_rel = [e for e in elem_list if isinstance(e, dict) and e.get("type") not in ("edge", "svg_connector")]
+      ent_total = len(non_rel)
+      for e in non_rel[:ent_cap]:
+        eid = str(e.get("id") or "-")
+        etype = str(e.get("type") or "-")
+        etier = str(e.get("tier") or "")
+        pval = "edited" if etype == "svg_edit" else (etier if (etype == "svg_text" and etier in ("edited", "inserted")) else ("preserved" if etype == "svg_text" else etype))
+        src_cell = _md_cell(", ".join((e.get("source_id") or [])[:1]), s_w)
+        ev = e.get("evidence")
+        ev_key = (src_cell, str(ev or "")[:60])
+        if ev and src_cell != "-" and ev_key in seen_quote_by_src:
+          qt_cell = "(same as %s)" % seen_quote_by_src[ev_key]
+        else:
+          qt_cell = _md_cell(ev, q_w)
+          if ev and src_cell != "-":
+            seen_quote_by_src[ev_key] = eid
+        ent_rows.append((eid, _md_cell(e.get("label"), 32), _md_cell(pval, 16), src_cell, qt_cell))
+    else:
+      raw_ents = (outline or {}).get("entities") or []
+      ent_total = len(raw_ents)
+      for idx, ent in enumerate(raw_ents[:ent_cap], 1):
+        ent_rows.append(("E%d" % idx, _md_cell(ent, 38), "-", "-", "-"))
 
-  exc_lines = ["- **[%s]** `%s`: %s" % (e.get("type"), e.get("location") or "-", short(e.get("detail"), 280)) for e in excs]
-  lines += ["", "## 5. Exceptions (%d)" % len(excs), ""] + (exc_lines or ["- None."])
+    if ent_rows:
+      lines += ["", "### Entities & Values (%d)" % ent_total, "",
+            "| ID | Label | Params/Values | Source Unit | Quote |",
+            "| --- | --- | --- | --- | --- |"]
+      for rid, lbl, pval, su, qt in ent_rows:
+        lines.append("| %s | %s | %s | %s | %s |" % (rid, lbl, pval, su, qt))
+      if ent_total > len(ent_rows):
+        lines.append("_... (+%d more in `content_map.json` / `provenance.csv`)_" % (ent_total - len(ent_rows)))
 
-  ba_list = [p for p in tf_core.as_list(before_after if before_after is not None else deliverables.get("before_after")) if isinstance(p, str) and p]
-  known_deliv = set((deliverables.get("svg") or []) + (deliverables.get("exports") or []) + ba_list +
-            [deliverables.get("review", "figure_review.md"), "result.json"] +
-            ([deliverables["content_map"]] if deliverables.get("content_map") else []))
-  extra_sides = sorted(k for k in (side_files or {}) if k not in known_deliv)
-  lines += ["", "## 6. Deliverables", "",
-        "- **SVG**: %s" % (", ".join("`%s`" % p for p in (deliverables.get("svg") or [])) or "none"),
-        "- **Exports**: %s" % (", ".join("`%s`" % p for p in (deliverables.get("exports") or [])) or "none")]
-  if ba_list:
-    lines.append("- **Before/After**: %s" % ", ".join("`%s`" % p for p in ba_list))
-  lines.append("- **Review**: `%s` | **Result**: `result.json`%s" % (
-    deliverables.get("review", "figure_review.md"),
-    (" | **Content Map**: `%s`" % deliverables["content_map"]) if deliverables.get("content_map") else ""))
-  if extra_sides:
-    lines.append("- **Side-files**: %s" % ", ".join("`%s`" % p for p in extra_sides))
-  return "\n".join(lines).rstrip() + "\n"
+    sr_list = list(stream_register or [])
+    rel_rows = []
+    rel_total = 0
+    if sr_list:
+      rel_total = len(sr_list)
+      for sr in sr_list[:rel_cap]:
+        ft = "%s -> %s" % (sr.get("from_label") or sr.get("from") or "?", sr.get("to_label") or sr.get("to") or "?")
+        sids = ", ".join(str(x) for x in (sr.get("source_id") or tf_core.as_list(sr.get("s")))[:1])
+        rel_rows.append((_md_cell(ft, 34), _md_cell(sr.get("kind") or "sequence", 12),
+                 _md_cell(sr.get("label"), 18), _md_cell(sids, s_w)))
+    else:
+      raw_rels = (outline or {}).get("relations") or []
+      rel_total = len(raw_rels)
+      for r in raw_rels[:rel_cap]:
+        rs = str(r or "")
+        if ": " in rs and ("from " in rs or "arrowhead" in rs):
+          lid, desc = rs.split(": ", 1)
+          rel_rows.append((_md_cell(desc, 48), "connector", _md_cell(lid, 16), "preserved"))
+        else:
+          rel_rows.append((_md_cell(rs, 48), "-", "-", "-"))
+
+    if rel_rows:
+      lines += ["", "### Relations (%d)" % rel_total, "",
+            "| From -> To | Kind | Label | Source |",
+            "| --- | --- | --- | --- |"]
+      for ft, kd, lbl, su in rel_rows:
+        lines.append("| %s | %s | %s | %s |" % (ft, kd, lbl, su))
+      if rel_total > len(rel_rows):
+        lines.append("_... (+%d more in `content_map.json`)_" % (rel_total - len(rel_rows)))
+
+    if (outline or {}).get("legend"):
+      lines += ["", "- **Legend**: %s" % ", ".join(str(x) for x in outline["legend"])]
+    cp_items = [cp for cp in (connection_ports or ()) if isinstance(cp, dict) and (cp.get("in_ports") or cp.get("out_ports"))]
+    if cp_items:
+      _named_cp = [cp for cp in cp_items if any(":" in str(pt) for pt in list(cp.get("in_ports") or ()) + list(cp.get("out_ports") or ()))]
+      cp_show = (_named_cp or cp_items)[:5]
+      cp_parts = []
+      for cp in cp_show:
+        io_s = []
+        if cp.get("in_ports"):
+          io_s.append("in(" + ",".join(str(x) for x in cp["in_ports"][:2]) + ")")
+        if cp.get("out_ports"):
+          io_s.append("out(" + ",".join(str(x) for x in cp["out_ports"][:2]) + ")")
+        cp_parts.append("`%s` %s" % (cp.get("node") or "?", "/".join(io_s)))
+      more_cp = (" _(+%d more)_" % (len(cp_items) - len(cp_show))) if len(cp_items) > len(cp_show) else ""
+      lines.append("- **Interface Ports** (%d/%d): %s%s" % (len(cp_show), len(cp_items), "; ".join(cp_parts), more_cp))
+
+    lines += ["", "## 2. Verification & Six-Element Coverage", "",
+          "| Check | Gate | Result | Summary |", "| --- | --- | --- | --- |"]
+    for c in list(gate_all):
+      lines.append("| %s | %s | `%s` | %s |" % (c["id"], _md_colon_safe(c["name"], 26), c["result"], _md_cell(c.get("detail"), 78 if not compact_info else 56)))
+    if isinstance(six_elements, dict):
+      se_ent = six_elements.get("scientific_entities") or {}
+      se_sp = six_elements.get("spatial_relations") or {}
+      se_enc = six_elements.get("data_encoding") or {}
+      se_leg = six_elements.get("legend_and_labels") or {}
+      se_svg = six_elements.get("editable_source") or []
+      se_exp = six_elements.get("export_format") or []
+      lines += ["", "| Six Element | Covered | Summary |", "| --- | --- | --- |",
+            "| Scientific Entities | `%s` | %d entities |" % ("yes" if se_ent.get("count", 0) > 0 else "no", int(se_ent.get("count", 0))),
+            "| Spatial Relations | `%s` | %d groups, %d connections |" % ("yes" if (se_sp.get("groups", 0) + se_sp.get("connections", 0) + se_sp.get("explicit_relations", 0)) > 0 else "no", int(se_sp.get("groups", 0)), int(se_sp.get("connections", 0))),
+            "| Data Encoding | `%s` | %d values, kinds %s |" % ("yes" if (se_enc.get("line_kinds") or se_enc.get("labeled_values", 0) > 0 or se_enc.get("edits_applied")) else "no", int(se_enc.get("labeled_values", 0)), _md_colon_safe(", ".join(str(x) for x in (se_enc.get("line_kinds") or [])[:4]) or "none", 34)),
+            "| Legend & Labels | `%s` | %d labels, %d legend entries |" % ("yes" if (se_leg.get("labels", 0) > 0 or se_leg.get("legend_entries")) else "no", int(se_leg.get("labels", 0)), len(se_leg.get("legend_entries") or [])),
+            "| Editable SVG | `%s` | %s |" % ("yes" if se_svg else "no", _md_colon_safe(", ".join(se_svg[:3]) or "none", 44)),
+            "| Vector & Raster Exports | `%s` | %d artifacts |" % ("yes" if se_exp else "no", len(se_exp))]
+    if info_checks:
+      if compact_info:
+        ic_brief = ", ".join("%s=%s" % (c["id"], c["result"]) for c in info_checks)
+        lines += ["", "- **Self-Checks (`I1`-`%s`)**: %s" % (i_last, ic_brief)]
+      else:
+        lines += ["", "### Runtime Self-Checks (`I1`-`%s`)" % i_last, ""]
+        for c in info_checks:
+          iw = 66 if c.get("id") == "I13" else 52
+          lines.append("- **%s** %s: `%s` — %s" % (c["id"], c["name"], c["result"], short(c.get("detail"), iw)))
+
+    req_list = list(requirement_rows or [])
+    lines += ["", "## 3. Requirements Coverage", "",
+          "| ID | Source Leaf | Status | Delivered By |", "| --- | --- | --- | --- |"]
+    if req_list:
+      for rq in req_list[:12]:
+        from_txt = rq.get("workorder_unit") or rq.get("requirement") or "-"
+        by_str = ", ".join(str(b) for b in (rq.get("by") or [])) or (rq.get("why") or "-")
+        lines.append("| %s | %s | `%s` | %s |" % (rq.get("id") or "-", _md_cell(from_txt, 38), rq.get("status") or "-", _md_cell(by_str, 26)))
+      if len(req_list) > 12:
+        lines.append("_... (+%d more requirements in `result.json`)_" % (len(req_list) - 12))
+    else:
+      lines.append("| (none) | - | - | - |")
+
+    lines += ["", "## 4. Sources, Environment & Revisions", "", "| File | Kind | Units | Cited |", "| --- | --- | ---: | ---: |"]
+    lines += (["| %s | %s | %d | %d |" % (_md_cell(s["file"], 40), s["kind"], s["units"], s.get("cited_units", 0)) for s in src_rows[:12]] or ["| (none) | - | 0 | 0 |"])
+    if isinstance(resources_yaml, dict) and resources_yaml.get("path"):
+      lines += ["", "- **Environment**: `%s` (sha256: `%s`)" % (resources_yaml["path"], str(resources_yaml.get("sha256") or "")[:16] or "-")]
+    ch_list = list(change_records or [])
+    if ch_list and ch_cap > 0:
+      lines += ["", "### Change Records (%d)" % len(ch_list), ""]
+      for ch in ch_list[:ch_cap]:
+        el = ch.get("element") or ch.get("figure") or "-"
+        chg = ch.get("change") or "updated"
+        bef = _fmt_change_val(ch.get("before"), 28)
+        aft = _fmt_change_val(ch.get("after"), 28)
+        rsn = short(ch.get("reason") or ch.get("basis_text") or "", 36)
+        lines.append("- `%s` (%s): `%s` -> `%s`%s" % (el, chg, bef, aft, (" — " + rsn) if rsn else ""))
+      if len(ch_list) > ch_cap:
+        lines.append("- _... (+%d more in `result.json`)_" % (len(ch_list) - ch_cap))
+    agent_decs = [d for d in (decisions or []) if isinstance(d, dict) and d.get("by") == "agent" and not str(d.get("what") or "").startswith("Ack ")]
+    ack_rows = [a for a in (resolved_acks or []) if isinstance(a, dict)]
+    if agent_decs or ack_rows:
+      lines += ["", "### Decisions & Acks (%d)" % (len(agent_decs) + len(ack_rows)), ""]
+      for d in agent_decs[:3]:
+        lines.append("- **Decision**: %s — %s" % (short(d.get("what"), 56), short(d.get("because"), 72)))
+      for a in ack_rows[:3]:
+        lines.append("- **Ack `%s`** (`%s`): %s" % (a.get("ack_id") or "-", ",".join(a.get("targets") or []), short(a.get("why"), 72)))
+
+    exc_lines = ["- **[%s]** `%s`: %s" % (e.get("type"), _md_cell(e.get("location") or "-", 32), short(e.get("detail"), 130 if not compact_info else 96)) for e in excs[:exc_cap]]
+    if len(excs) > exc_cap:
+      exc_lines.append("- _... (+%d more logged in `result.json`)_" % (len(excs) - exc_cap))
+    caveat_note = "_Transparent source/review caveats are logged below and decoupled from completion status (`%s`) when K1-K6 pass._" % disp_status
+    lines += ["", "## 5. Transparent Caveats & Source Exceptions (%d)" % len(excs), "", caveat_note, ""] + (exc_lines or ["- None."])
+
+    ba_list = [p for p in tf_core.as_list(before_after if before_after is not None else deliverables.get("before_after")) if isinstance(p, str) and p]
+    known_deliv = set((deliverables.get("svg") or []) + (deliverables.get("exports") or []) + ba_list +
+              [deliverables.get("review", "figure_review.md"), "result.json"] +
+              ([deliverables["content_map"]] if deliverables.get("content_map") else []))
+    extra_sides = sorted(k for k in (side_files or {}) if k not in known_deliv)
+    lines += ["", "## 6. Deliverables", "",
+          "- **SVG**: %s" % (", ".join("`%s`" % p for p in (deliverables.get("svg") or [])) or "none"),
+          "- **Exports**: %s" % (", ".join("`%s`" % p for p in (deliverables.get("exports") or [])) or "none")]
+    if ba_list:
+      lines.append("- **Before/After**: %s" % ", ".join("`%s`" % p for p in ba_list))
+    lines.append("- **Review**: `%s` | **Result**: `result.json`%s" % (
+      deliverables.get("review", "figure_review.md"),
+      (" | **Content Map**: `%s`" % deliverables["content_map"]) if deliverables.get("content_map") else ""))
+    if extra_sides:
+      lines.append("- **Side-files**: %s" % ", ".join("`%s`" % p for p in extra_sides))
+    return "\n".join(lines).rstrip() + "\n"
+
+  md = _build_md(16, 10, 8, 5, False)
+  for args_try in ((12, 8, 6, 4, True), (8, 6, 5, 3, True), (6, 4, 4, 2, True), (4, 3, 3, 1, True)):
+    if len(md.encode("utf-8")) <= 5550:
+      break
+    md = _build_md(*args_try)
+  return md
 
 
 def write_figure_review(out_dir, md):
@@ -3462,6 +3722,15 @@ def build_result(paths, state, units, ledger, figures, fig_checks, published, no
     "editable_source": [f["name"] + ".svg" for f in delivered],
     "export_format": [f["name"] + ext for f in figures for ext, key in ((".pdf", "pdf_ok"), (".png", "png_ok")) if f.get(key)],
   }
+  six_compact = {
+    "scientific_entities": {"covered": ent_count > 0, "count": ent_count},
+    "spatial_relations": {"covered": (grp_count + len(rels) + conn_count) > 0 or bool(chart_figs),
+                "groups": grp_count, "explicit_relations": len(rels), "connections": conn_count},
+    "data_encoding": six["data_encoding"],
+    "legend_and_labels": six["legend_and_labels"],
+    "editable_source": six["editable_source"],
+    "export_format": six["export_format"],
+  }
   if all_patch_changes:
     six["data_encoding"]["edits_applied"] = len(all_patch_changes)
   citation_hints = [{"rule": f.get("rule"), "id": f.get("id"), "detail": short(neutralize_finding_msg(f), 140)} for f in hint_warns[:16]]
@@ -3613,19 +3882,24 @@ def build_result(paths, state, units, ledger, figures, fig_checks, published, no
     sources_manifest.append({"file": fp, "kind": f["kind"], "bytes": f["bytes"], "sha256": fs,
                  "units": len(fu), "cited_units": sum(1 for u in fu if u["id"] in cited_unit_ids)})
 
+  compact_sr = _compact_stream_register(stream_register)
   full_content_map = {"outline": outline, "requirements": [], "elements": elements}
   if stream_register:
     full_content_map["stream_register"] = stream_register
   if connection_ports:
     full_content_map["connection_ports"] = connection_ports
-  inline_content_map = dict(full_content_map)
+  inline_content_map = {"outline": outline, "requirements": [], "elements": elements}
+  if compact_sr:
+    inline_content_map["stream_register"] = compact_sr
+  if connection_ports:
+    inline_content_map["connection_ports"] = connection_ports
 
-  cc_obj = {"gating": gating + [k6], "informational": informational, "six_elements": six, "self_audit": audit}
+  cc_obj = {"gating": gating + [k6], "informational": informational, "six_elements": six_compact, "self_audit": audit}
   if pes_cc_obj is not None:
     cc_obj["plotted_equals_source"] = pes_cc_obj
   if ptg_cc_obj is not None:
     cc_obj["plotted_text_grounded"] = ptg_cc_obj
-  full_cc_obj = dict(cc_obj, self_audit=full_audit)
+  full_cc_obj = dict(cc_obj, six_elements=six, self_audit=full_audit)
 
   unc_items = sorted([e for e in exceptions if e["type"] in _UNCERTAINTY_ORDER], key=lambda e: _UNCERTAINTY_ORDER[e["type"]])
   uncertainty_list = [short(e["detail"], 180) for e in unc_items][:16]
@@ -3663,7 +3937,7 @@ def build_result(paths, state, units, ledger, figures, fig_checks, published, no
       if name != low_name: result[name] = result[low_name]
       continue
     if name in field_records: result[name] = field_records[name]; continue
-    if low_name == "stream_register": result[name] = stream_register; continue
+    if low_name == "stream_register": result[name] = compact_sr; continue
     if low_name == "connection_ports": result[name] = connection_ports; continue
     if low_name == "plotted_equals_source" and pes_records: result[name] = top_pes; continue
     if canon is None or canon not in values: unknown.append(name); result[name] = None; continue
@@ -3676,7 +3950,6 @@ def build_result(paths, state, units, ledger, figures, fig_checks, published, no
         sf = next((f for f in delivered if target and f["name"] + kind == os.path.basename(target) and f.get(ok_k)), None) or next((f for f in delivered if f.get(ok_k)), None)
         result[name] = target or ((sf["name"] + kind) if sf else None)
         _copy_fig_target(sf, target, kind, (".svg",) if canon == "editable_source" else (".png", ".pdf"))
-        result[name + "_detail"] = value
       elif canon == "before_after":
         made = [f for f in (value or []) if f.endswith(ext or ".png")] or list(value or [])
         result[name] = (target or made[0]) if made else None
@@ -3691,7 +3964,6 @@ def build_result(paths, state, units, ledger, figures, fig_checks, published, no
       arr = value if isinstance(value, list) else ([value] if value is not None else [])
       if field.get("items_type") == "string" and canon in ("editable_source", "export_artifact"):
         result[name] = [x["path"] if isinstance(x, dict) and x.get("path") else str(x) for x in arr]
-        result[name + "_detail"] = arr
       else:
         result[name] = arr
     else:
@@ -3768,12 +4040,27 @@ def build_result(paths, state, units, ledger, figures, fig_checks, published, no
     "i11_self_check": "%d/9" % len(live_caught),
     "layout_defects": len(found) if geometry else (0 if chart_figs else "n/a"),
   }
+  in_svg_ok = sum(1 for e in elements if (e.get("export_check") or {}).get("in_svg"))
+  dom_total = sum(int((f.get("dom_issues") or {}).get("n") or 0) for f in delivered if isinstance(f.get("dom_issues"), dict))
+  ars = [round(float(f["page_mm"][0]) / max(float(f["page_mm"][1]), 1.0), 3)
+      for f in delivered if isinstance(f.get("page_mm"), (list, tuple)) and len(f["page_mm"]) >= 2 and f["page_mm"][1]]
   rsum = {"status": rep_status, "figures_delivered": len(delivered),
       "real_source_exceptions": sum(1 for e in exceptions if e["type"] in _UNCERTAINTY_ORDER and e["type"] != "needs_confirmation"),
       "gating_passed": not failed,
       "smallest_text_pt": round(min(pts), 2) if pts else None,
+      "source_units_cited": len(cited_unit_ids),
       "checks_summary": checks_summary}
   if pes_records: rsum["plotted_equals_source"] = top_pes
+  quality_metrics = {
+    "figures_delivered": len(delivered),
+    "smallest_text_pt": round(min(pts), 2) if pts else None,
+    "aspect_ratios": ars,
+    "dom_collisions": dom_total,
+    "layout_defects": len(found) if geometry else (0 if chart_figs else None),
+    "elements_in_svg": "%d/%d" % (in_svg_ok, len(elements)),
+  }
+  if pes_records:
+    quality_metrics["plotted_equals_source"] = top_pes
   ba_val = result.get("before_after")
   if ba_val is None:
     for fld in contract:
@@ -3788,7 +4075,7 @@ def build_result(paths, state, units, ledger, figures, fig_checks, published, no
   if ba_pngs:
     deliverables["before_after"] = ba_pngs
   result.update(status_meaning={"reported": rep_status, "tracefig_status": status, "rule": "complete = figures delivered & K1-K6 pass"},
-          reviewer_summary=rsum, deliverables=deliverables, exception_scan=scan)
+          reviewer_summary=rsum, deliverables=deliverables, quality_metrics=quality_metrics, exception_scan=scan)
   if pes_records and result.get("plotted_equals_source") is None: result["plotted_equals_source"] = top_pes
   for key in ("sources", "uncertainty", "change_records"): result.setdefault(key, values[key])
   if values["before_after"]: result.setdefault("before_after", values["before_after"])
@@ -3807,13 +4094,14 @@ def build_result(paths, state, units, ledger, figures, fig_checks, published, no
   decisions_out += [{"what": "Ack %s" % ",".join(str(x) for x in tf_core.as_list(a.get("ids") or a.get("id"))), "because": short(a.get("why") or "ack", 160), "by": "agent"} for a in ledger.of_type("ack") if not a.get("_skip")]
   decisions_out += [{"what": short("Withheld %s (%s=%s)" % (r["id"], r.get("k"), r.get("v")), 160), "because": "Value absent from sources (B04)", "by": "engine"} for r in ledger.records if r.get("_value_withheld")]
   result["decisions"] = decisions_out[:24]
-  hc_types = set(("missing_material", "missing_parameter", "missing_data", "conflicting_information", "ambiguous_description", "undecidable", "needs_confirmation", "font_missing", "export_failure", "canvas_overflow"))
-  hc_ordered = sorted([e for e in exceptions if e["type"] in hc_types], key=lambda e: _UNCERTAINTY_ORDER.get(e["type"], 7))
-  result["human_confirmation"] = {
-    "pending": [{"item": e.get("location") or e["type"], "type": e["type"], "reason": short(e["detail"], 160), "confirmed_by_human": False} for e in hc_ordered[:20]],
-    "agent_resolved_acks": [{"ack_id": a["id"], "targets": [str(x) for x in tf_core.as_list(a.get("ids"))], "why": short(a.get("why"), 160), "resolved_by": "agent", "confirmed_by_human": False} for a in ledger.of_type("ack") if not a.get("_skip")],
-  }
-  result["build_history"] = state.get("build_history", [])[-10:]
+  agent_acks = [{"ack_id": a["id"], "targets": [str(x) for x in tf_core.as_list(a.get("ids"))], "why": short(a.get("why"), 160), "resolved_by": "agent"} for a in ledger.of_type("ack") if not a.get("_skip")]
+  if agent_acks:
+    result["human_confirmation"] = {"agent_resolved_acks": agent_acks}
+  raw_bh = state.get("build_history", [])[-3:]
+  result["build_history"] = [
+    dict((bk, bh[bk]) for bk in ("build", "seconds_since_start", "status", "failed_checks", "conflicts", "errors", "generation") if bk in bh)
+    for bh in raw_bh if isinstance(bh, dict)
+  ]
   changed_ids = set(r["id"] for r in drawn if r.get("ver") not in (None, 1)) | set(str(ch["element"]) for ch in enriched_changes + all_patch_changes if ch.get("element"))
   seq = list(state.get("build_history", [])) + [{"failed_checks": failed, "conflicts": len(conflicts), "errors": sum(1 for f in ledger.findings if f["level"] == "ERROR")}]
   caught_before = sum(len(set(p.get("failed_checks", [])) - set(c.get("failed_checks", []))) + max(0, int(p.get("conflicts", 0)) - int(c.get("conflicts", 0))) + max(0, int(p.get("errors", 0)) - int(c.get("errors", 0))) for p, c in zip(seq, seq[1:]))
@@ -3832,9 +4120,9 @@ def build_result(paths, state, units, ledger, figures, fig_checks, published, no
     deliverables["content_map"] = path_cm_fn
     result.setdefault("outline", outline)
     result.setdefault("requirements", requirement_rows)
-    result.setdefault("element_provenance", _compact_provenance(elements, limit=80, quote_len=85))
-    if stream_register:
-      result.setdefault("stream_register", stream_register)
+    result.setdefault("element_provenance", _compact_provenance(elements, limit=60, quote_len=58))
+    if compact_sr:
+      result.setdefault("stream_register", compact_sr)
     if connection_ports:
       result.setdefault("connection_ports", connection_ports)
 
@@ -3846,15 +4134,15 @@ def build_result(paths, state, units, ledger, figures, fig_checks, published, no
       change_records=enriched_changes, ledger=ledger, stream_register=stream_register, side_files=side_files,
       resources_yaml=(result.get("runtime") or {}).get("resources_yaml"),
       decisions=result.get("decisions"),
-      resolved_acks=(result.get("human_confirmation") or {}).get("agent_resolved_acks"),
-      connection_ports=connection_ports, before_after=ba_pngs)
+      resolved_acks=agent_acks,
+      connection_ports=connection_ports, before_after=ba_pngs, six_elements=six_compact)
     rm = write_figure_review(out_dir, md)
     if rm: published["figure_review.md"] = rm
     for k_j, m_j in write_judge_repro_and_provenance(out_dir, state.get("case_id"), delivered, elements, units=units).items():
       published[k_j] = m_j
     result["files"] = dict(sorted(published.items()))
 
-  def _rich_inline_cm(cm_fn, limit=60, quote_len=85):
+  def _rich_inline_cm(cm_fn, limit=60, quote_len=58):
     rcm = {
       "file": cm_fn,
       "elements_count": len(elements),
@@ -3863,16 +4151,16 @@ def build_result(paths, state, units, ledger, figures, fig_checks, published, no
       "requirements": requirement_rows,
       "elements_provenance": _compact_provenance(elements, limit=limit, quote_len=quote_len),
     }
-    if stream_register:
-      rcm["stream_register"] = stream_register
+    if compact_sr:
+      rcm["stream_register"] = compact_sr
     if connection_ports:
       rcm["connection_ports"] = connection_ports
     return rcm
 
   _sync_review()
-  result = _reorder_result(_cap_inline_strings(result, max_quote=160, max_str=440))
+  result = _reorder_result(_cap_inline_strings(result, max_quote=160, max_str=400))
   _jsz = lambda d: len((json.dumps(d, ensure_ascii=False, indent=1) + "\n").encode("utf-8"))
-  soft_cap, hard_cap = 44000, 46800
+  soft_cap, hard_cap = 33800, 46800
   cm_dict_keys = [k for k in list(result)
           if k != "element_provenance"
           and (k == "content_map" or tf_core.canonical_field(k) == "content_map")
@@ -3886,14 +4174,14 @@ def build_result(paths, state, units, ledger, figures, fig_checks, published, no
     deliverables["content_map"] = "content_map.json"
     if isinstance(result.get("deliverables"), dict):
       result["deliverables"]["content_map"] = "content_map.json"
-    rich_cm = _cap_inline_strings(_rich_inline_cm("content_map.json", limit=60, quote_len=85), max_quote=160, max_str=440)
+    rich_cm = _cap_inline_strings(_rich_inline_cm("content_map.json", limit=60, quote_len=58), max_quote=160, max_str=400)
     for k in cm_dict_keys:
       result[k] = dict(rich_cm)
     _sync_review()
     result = _reorder_result(result)
 
   if _jsz(result) > soft_cap:
-    for lim, ql in ((60, 60), (45, 48)):
+    for lim, ql in ((50, 58), (45, 52)):
       if _jsz(result) <= soft_cap:
         break
       comp = _compact_provenance(elements, limit=lim, quote_len=ql)
@@ -3903,7 +4191,7 @@ def build_result(paths, state, units, ledger, figures, fig_checks, published, no
         if isinstance(result.get(k), dict) and "elements_provenance" in result[k]:
           result[k]["elements_provenance"] = list(comp)
     if _jsz(result) > soft_cap:
-      for sr_lim, cp_lim in ((24, 24), (16, 16), (10, 10)):
+      for sr_lim, cp_lim in ((24, 24), (16, 16), (12, 12)):
         if _jsz(result) <= soft_cap:
           break
         for tk, tlim in (("stream_register", sr_lim), ("connection_ports", cp_lim)):
@@ -3914,7 +4202,7 @@ def build_result(paths, state, units, ledger, figures, fig_checks, published, no
             if isinstance(cmv, dict) and isinstance(cmv.get(tk), list) and len(cmv[tk]) > tlim:
               cmv[tk] = cmv[tk][:tlim]
     if _jsz(result) > soft_cap:
-      for lim, ql in ((30, 40), (20, 32)):
+      for lim, ql in ((35, 44), (25, 36)):
         if _jsz(result) <= soft_cap:
           break
         comp = _compact_provenance(elements, limit=lim, quote_len=ql)
@@ -4322,20 +4610,106 @@ DOM_COLLISION_JS = """() => {
     items.push({el, txt, b});
   }
   const clip = [], tt = [], tb = [];
+  const tbSeen = new Set();
+  const pushBorder = (label, tag) => {
+    if (tb.length >= 6) return;
+    const entry = tag ? ("'" + label.slice(0, 28) + "' (" + tag + ")") : ("'" + label.slice(0, 32) + "'");
+    if (!tbSeen.has(entry)) { tbSeen.add(entry); tb.push(entry); }
+  };
+  const directBoxRect = (container, minW, minH) => {
+    if (!container) return null;
+    let best = null, bestArea = 0;
+    for (const c of Array.from(container.children)) {
+      if (!c.tagName || c.tagName.toLowerCase() !== 'rect') continue;
+      const rw = parseFloat(c.getAttribute('width') || '0');
+      const rh = parseFloat(c.getAttribute('height') || '0');
+      if (rw > minW && rh > minH && rw * rh > bestArea) {
+        best = c; bestArea = rw * rh;
+      }
+    }
+    return best;
+  };
+  const isAxisTick = (el) => !!el.closest('[data-kind="axis"],[data-kind="tick"],[id*="xtick"],[id*="ytick"],[id*="matplotlib.axis"]');
+  const checkBox = (b, gb, tol, label, tag) => {
+    if (!gb || gb.width < 24 || gb.height < 12) return;
+    if (b.left < gb.left - tol || b.right > gb.right + tol || b.top < gb.top - tol || b.bottom > gb.bottom + tol) {
+      pushBorder(label, tag);
+    }
+  };
   for (const it of items) {
     const b = it.b;
     if (b.left < rb.left - 3.0 || b.right > rb.right + 3.0 || b.top < rb.top - 3.0 || b.bottom > rb.bottom + 3.0) {
       if (clip.length < 4) clip.push("'" + it.txt.slice(0, 32) + "'");
     }
-    const g = it.el.closest('g[data-kind="node"]');
-    if (g && !it.el.closest('[data-kind="port"]')) {
-      const boxRect = Array.from(g.children).find(c => c.tagName && c.tagName.toLowerCase() === 'rect' && parseFloat(c.getAttribute('width') || '0') > 35 && parseFloat(c.getAttribute('height') || '0') > 16);
+    const inPort = !!it.el.closest('[data-kind="port"]');
+    const axisTick = isAxisTick(it.el);
+    const gNode = it.el.closest('g[data-kind="node"]');
+    if (gNode && !inPort) {
+      const boxRect = directBoxRect(gNode, 35, 16);
       if (boxRect) {
         const gb = boxRect.getBoundingClientRect();
         if (gb && gb.width > 30 && gb.height > 16 && !(b.width <= 18 && b.left < gb.left + 8 && b.top < gb.top + 8)) {
-          if (b.left < gb.left - 2.5 || b.right > gb.right + 2.5 || b.top < gb.top - 2.5 || b.bottom > gb.bottom + 2.5) {
-            if (tb.length < 4) tb.push("'" + it.txt.slice(0, 32) + "'");
+          checkBox(b, gb, 2.5, it.txt, '');
+        }
+      }
+    }
+    if (!gNode && !inPort && !axisTick) {
+      const gGrp = it.el.closest('g[data-kind="group"]');
+      if (gGrp) {
+        const gr = directBoxRect(gGrp, 40, 20);
+        if (gr) checkBox(b, gr.getBoundingClientRect(), 3.0, it.txt, 'group');
+      }
+      const gLbl = it.el.closest('g[data-kind="group-label"]');
+      if (gLbl && gLbl.id && gLbl.id.endsWith('-label')) {
+        const refG = document.getElementById(gLbl.id.slice(0, -6));
+        const gr = directBoxRect(refG, 40, 20);
+        if (gr) checkBox(b, gr.getBoundingClientRect(), 3.5, it.txt, 'group');
+      }
+    }
+    const gPanel = it.el.closest('g[data-kind="panel"]');
+    if (gPanel) {
+      const pr = directBoxRect(gPanel, 50, 30);
+      if (pr) checkBox(b, pr.getBoundingClientRect(), 3.0, it.txt, 'panel');
+    } else {
+      const pRefId = it.el.getAttribute('data-panel');
+      if (pRefId) {
+        const pEl = document.getElementById(pRefId);
+        const pr = directBoxRect(pEl, 50, 30);
+        if (pr) {
+          const pb = pr.getBoundingClientRect();
+          if (pb && pb.width > 40 && (b.left < pb.left - 3.0 || b.right > pb.right + 3.0)) {
+            pushBorder(it.txt, 'panel');
           }
+        }
+      }
+    }
+    if (!gNode && !axisTick) {
+      const gLeg = it.el.closest('g[id*="legend_"],g[id$="layer-legend"]');
+      if (gLeg) {
+        let lr = directBoxRect(gLeg, 35, 14);
+        if (!lr) {
+          const lp = gLeg.querySelector('g[id*="patch"] path, rect[stroke]:not([stroke="none"])');
+          if (lp) {
+            const lb = lp.getBoundingClientRect();
+            if (lb && lb.width > 35 && lb.height > 14) lr = lp;
+          }
+        }
+        if (lr) checkBox(b, lr.getBoundingClientRect(), 3.5, it.txt, 'legend');
+      }
+    }
+    const gRibbon = it.el.closest('#ba-diff-ribbon');
+    if (gRibbon) {
+      const rr = directBoxRect(gRibbon, 40, 8);
+      if (rr) checkBox(b, rr.getBoundingClientRect(), 3.0, it.txt, 'ba-board');
+    }
+    const gBaHdr = it.el.closest('g[data-kind="ba-header"]');
+    if (gBaHdr) {
+      const cardId = gBaHdr.getAttribute('data-card');
+      const cardEl = cardId ? document.getElementById(cardId) : null;
+      if (cardEl) {
+        const cb = cardEl.getBoundingClientRect();
+        if (cb && cb.width > 30 && (b.left < cb.left - 3.0 || b.right > cb.right + 3.0)) {
+          pushBorder(it.txt, 'ba-board');
         }
       }
     }

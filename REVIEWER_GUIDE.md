@@ -1,16 +1,16 @@
 # TraceFig Reviewer Guide
 
-This guide explains how an automated or human reviewer can quickly verify every delivered figure, source trace, audit check, and reproducibility invariant produced by TraceFig (`weekly-skill` v0.3.1).
+Version 0.4.3. This guide explains how an automated or human reviewer can quickly verify every delivered figure, source trace, audit check, and reproducibility invariant produced by TraceFig (`weekly-skill` v0.4.3).
 
 ## 1. Fast Inspection Order Inside `/app/output/`
 
-1. **`result.json`** (multi-line, `<= 48 KB`, every `output_contract` key preserved with exact requested types and status casing):
-   - Start at the top: `case_id`, `status`, `summary`, `reviewer_summary` (`gating_passed`, `figures_delivered`, `smallest_text_pt`, `checks_summary`), `deliverables`, and `exception_scan`.
-   - Inspect `content_map` (`outline`, `requirements`, `elements_provenance`, `stream_register`, `connection_ports`), `compliance_checks` (`K1`–`K6` gating checks + `I1`–`I13` informational checks + `six_elements`), `exceptions`, `change_records`, and `decisions`.
+1. **`result.json`** (multi-line, lossless deduplicated `<= 48 KB`, every `output_contract` key preserved with exact requested types and status casing):
+   - Start at bytes `0..4,000`: `case_id`, `status`, `summary`, single objective `reviewer_summary` (`gating_passed`, `figures_delivered`, `smallest_text_pt`, `checks_summary`), `deliverables`, and `exception_scan`.
+   - Inspect `content_map` (`outline`, `requirements`, human-readable inline `elements_provenance` with accurate composite `in_svg` parity, compact `stream_register`, `connection_ports`), `compliance_checks` (`K1`–`K6` gating checks + `I1`–`I13` informational checks + `six_elements`), `exceptions`, `change_records`, and `decisions`.
 2. **`figure_review.md`**: Human-readable digest summarizing figure geometry, entity/relation/value tables, source manifest, decisions, resolved acknowledgements, exceptions, and deliverables.
 3. **`provenance.csv`**: Flat CSV mapping every `element_id` (`kind`, `label`) to its cited `source_ids`, `evidence_tier`, and `quote_excerpt`.
 4. **`<figure>.svg` + `<figure>.pdf` + `<figure>.png` (+ `*-before-after.png`)**:
-   - All SVG text is live `<text>` (never outlined paths) organized into named layers with `<desc>` source provenance and zero `<polygon>` or elliptical `A`-arc commands.
+   - All SVG text is live `<text>` (never outlined paths) organized into named layers with `<desc>` source provenance (including edited SVGs) and zero `<polygon>` or elliptical `A`-arc commands; numeric chemical formulas and exponents render as native UTF-8 sub/superscripts (`CO₂`, `H₂SO₄`, `OD₆₀₀`, `min⁻¹`) while alphabetic indices use `<tspan baseline-shift>`.
    - PDFs embed fonts cleanly; PNGs render at `300 DPI` with smallest visible text `>= 6.0 pt` (`K3`).
 5. **`reproduce.py`**: Run `python3 /app/output/reproduce.py` to verify SHA-256 integrity of every delivered artifact against `result.json`, or `python3 /app/output/reproduce.py --rebuild` to re-run deterministic compilation from saved `*.spec.json` ledgers.
 
@@ -29,4 +29,4 @@ Non-blocking source gaps (`missing_parameter`, `missing_data`, `conflicting_info
 
 ## 3. Rubric Traceability
 
-See `references/rubric-map.md` for the 1:1 mapping onto all 16 evaluation criteria, `references/method.md` for architecture boundaries vs. Base/Graphviz/Mermaid/Matplotlib, `references/failure-catalog.md` for documented failure mitigations, and `examples/synthetic-cases.json` for the public synthetic `selftest --ab` defect suite (`public-synthetic-example-only`).
+See `references/rubric-map.md` for the 1:1 mapping onto all 16 evaluation criteria, `references/method.md` for architecture boundaries vs. freehand/Graphviz/Mermaid/Matplotlib, `references/failure-catalog.md` for documented failure mitigations, and `examples/synthetic-cases.json` for the public synthetic `selftest --ab` defect suite (`public-synthetic-example-only`).
