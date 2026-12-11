@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.4.8 (2026-12-11)
+- Fixed `tf_out.py` `compose_svgs()` to always compute `min(caller_min_pt, actual_svg_dom_min_pt)` so panels with smaller tick/subscript text never drop below the `6.0 pt` `K3` floor.
+- Resolved the `16,384`-token dense-graph thinking spike (`T2`/`B2`) by removing the contradictory all-nodes-in-`01-nodes.json` + rigid `help`-ban wording in `SKILL.md` / `cmd_start`, restoring immediate incremental 10-15 record writes, explicit `pdf_pages/*.png` PIL crop permission, and duplicate-label allowance.
+
+## 0.4.7 (2026-12-11)
+- Fixed `tf_draw.py` `_clean_step_badge()` guard so icon/hardware identifiers accidentally placed in `node.n` (e.g., `peristaltic_pump`, `compressor`, `vent`) redirect cleanly to `sym` and never render overflowing top-left pill badges or clip the page left border (`K3`/`DOM_AUDIT`).
+- Clarified `QUICKREF (sym=<icon>, 37; n=step#):` in `tracefig.py` and `n(step#)` in `SKILL.md` so the icon field vs step number field is unambiguous.
+
+## 0.4.6 (2026-12-11)
+- Fixed `count_call()` 2.5 s debounce on `show`/`help` (while `build`/`undo`/`adopt` always increment), preventing bash `for`-loop `show` sweeps from falsely inflating `est` and tripping `PARACHUTE` on `partial` builds.
+- Documented bidirectional edge encoding (`physical` or 2 opposite edges) and `>12`-node `01-nodes.json` -> `02-edges.json` turn split in `SKILL.md` + `cmd_start` to prevent dense-graph 16k single-turn planning crashes.
+- Added `tf_draw.py` `SYMBOL_NAMES` guard redirecting icon identifiers accidentally placed in `node.tag` to `sym` instead of rendering overflowing text badges.
+- Added explicit anti-redundant-`help` guidance in `SKILL.md` + `cmd_start`.
+
+## 0.4.5 (2026-12-11)
+- Restored explicit STRICTLY ONE spec file per turn (`<= 25 records`) anti-16k guard in `SKILL.md` and `cmd_start` while preserving all-figures+`req`-before-Build-1 discipline across turns.
+- Added concise edge-kind color key to `QUICKREF (edges/params)` to prevent unnecessary color-guessing thinking loops.
+- Fixed `compose_svgs` `_solve_col_width` 240 mm cap and `_render_compose_item` true `svg_min_text_pt` floor so wide/nested `row`-in-`col` composites never shrink below `6.0 pt` (`K3`).
+
+## 0.4.4 (2026-12-11)
+- Native `fig.legend` / `fig.legend_labels` dict override in `tf_draw._prepare_chrome()` with canonical `I3` legend keys preserved.
+- Self-generated SVG guard (`_is_self_generated_svg`) in `show --svg` and `patch_items` preventing `svgop` self-edits on `/app/output/*.svg`.
+- Multi-step backward `undo` stack via `state['undo_cursor']` (eliminates 2-build toggle loop) with explicit earlier-build reporting.
+- Compact `build` stdout (eliminates piped-build urge), all-figures+`req`-before-Build-1 guidance in `start`, tightened `complete_builds >= 2` / `>= 330s` stop rules, and explicit K2/K3/K4 no-python3/pdftoppm post-build check guard.
+
 ## 0.4.3
 
 - **Chart Path Resolver, `series` Alias & Disjoint-X Line Continuity, Real `1.5col`/`poster` Presets, Y-Label Auto-Wrap & `NOT_PUBLISHED` Anti-Rerun Guard (`tf_chart.py`, `tf_draw.py`, `tracefig.py`, `resources/styles.json`, `SKILL.md`, `tf_check.py`)**:

@@ -5,24 +5,24 @@ description: "Use for every scientific figure task (科研绘图、图稿生成�
 
 # TraceFig: source-bound figure compiler
 
-Version 0.4.3. Offline only; no subagents, web, or task-list tools.
+Version 0.4.8. Offline only; no subagents, web, or task-list tools.
 Compiles `/input` into checked editable scientific figures (apparatus, flow, route, bio pathway, chart, SVG edit) + `/app/output/result.json` + `figure_review.md`.
 Run `python3 /skills/weekly-skill/scripts/tracefig.py <start|build|undo>` (follow `NEXT:`).
 
 ## Workflow (3-Verb Spine: `start` -> `build` -> `undo`)
 
-1. **Start & read once**: Run `start` (mode, `PDF FIGURE PAGES`, 37-icon `QUICKREF`), then read `/app/work/tracefig/source_digest.txt` in ONE `read_file` call (`<= 48 KiB`). Call `show` only if truncated or `--pdf-page FILE N`; `read_image` on reference/PDF figure pages. Never read `/input` PDFs, tables, SVGs, or `case.json` directly (`task.md` Turn 1 ok).
-2. **Write spec JSON** (`<= 25 records/file`, `<= 4,500 B`, ONE new file/turn: `/app/work/tracefig/spec/01-main.json`, `02-...`; same `id` updates):
-   - **`generate` (default)**: apparatus, flow, route, bio pathway (`sym` only if source-grounded; never invent internals).
-   - **`edit-svg`**: `SVG INDEX` in digest (`show --svg FILE [48|arrows|ID]`), atomic `svgop` (`op_id,file,do,target,to/new/dx/dy/styles/after/svg,why`); preserve untouched bytes.
-   - **`chart`**: `.csv/.tsv/.xlsx` in `/input` or `/app/work/tracefig/data/*.csv` -> `kind:"chart"` (verbatim numbers; `N/R` gaps).
+1. **Start & read once**: Run `start` (mode, `PDF FIGURE PAGES`, 37-icon `QUICKREF`), then read `/app/work/tracefig/source_digest.txt` in ONE `read_file` call (`<= 48 KiB`). Call `show` only if truncated or `--pdf-page FILE N`; `read_image` (or PIL crop) on `pdf_pages/*.png`. Never read `/input` PDFs/tables/SVGs/`case.json` directly (`task.md` ok).
+2. **Write spec JSON** (incremental, **ONE file/turn**, `<= 25 records/file`, `<= 4,000 B` [16k cap]: `01-a.json`, `02-b.json`...; write first 10–15 records immediately—no pre-planning later files; dup labels/aliases ok):
+   - **`generate`**: apparatus, flow, route, pathway (`sym` only if grounded; `fig.legend:{kind:label}` customizes legend).
+   - **`edit-svg` (supplied `/input` SVGs ONLY)**: `SVG INDEX` (`show --svg FILE [48|arrows|ID]`), atomic `svgop` (`op_id,file,do,target,to/new/dx/dy/styles/after/svg,why`); NEVER run `show --svg`/`svgop` on generated `/app/output/*.svg`.
+   - **`chart`**: `/input` or `data/*.csv` -> `kind:"chart"` (verbatim numbers; `N/R` gaps).
    - **`compose`**: `{"t":"fig","id":"F3","name":"figure1","kind":"compose","panels":["F1","F2"],"labels":["(a)","(b)"],"layout":"row|col|grid","title":"...","hide_sources":true}`.
-3. **Build & audit**: Run `build` unpiped (NEVER pipe `head`/`tail`/`grep` — hides `NOT PUBLISHED`/`CONFLICT` — and avoid ad-hoc `python3 -c`). Exports SVG/PDF/300 DPI PNG, audits `K1`–`K6`, `FIGURE` (`>= 6 pt`), `LAYOUT`, `DOM_AUDIT`, prints `TAIL SUMMARY:`, writes `/app/output/{result.json,figure_review.md,reproduce.py,provenance.csv}`. Never edit `result.json`.
-4. **Review, always:** View every `/app/output/*.png` (and `*-before-after.png`) with `read_image`. Check `TAIL SUMMARY:`, `CONFLICT`, `RELATION/VALUE REVIEW`, `NOT IN LEDGER`, `FIGURE`/`LAYOUT`, `figure_review.md`. Fix real gaps/visual defects in one new spec file (`why_change`) and `build`; `undo` if a revision degrades a complete build or drops text `< 6 pt`.
+3. **Build & audit**: Run `build` unpiped (stdout compact; NEVER pipe `head`/`tail`/`grep`). Exports SVG/PDF/300 DPI PNG, audits `K1`–`K6`, `FIGURE` (`>= 6 pt`), `LAYOUT`, `DOM_AUDIT`, prints `TAIL SUMMARY:`, writes `/app/output/{result.json,figure_review.md,reproduce.py,provenance.csv}`. Never open/edit `result.json` or run `python3`/`pdftoppm` after `K2`–`K4` pass.
+4. **Review, always:** View every `/app/output/*.png` (and `*-before-after.png`) with `read_image`. Check `TAIL SUMMARY:`, `CONFLICT`, `NOT IN LEDGER`, `FIGURE`/`LAYOUT`. Fix real gaps/visual defects in one new spec file (`why_change`) and `build`; `undo` steps back one complete build (never loop `undo`).
 
 ## Budget & Stop Rule (64 requests)
 
-Complete visual verification without early rushing. Follow `PARACHUTE:` / `NEXT: answer now` when elapsed `>= 600 s` or est requests `>= 42`. Once `status=complete` & `K1`–`K6` pass, `exceptions`/`WARN` are non-blocking—NEVER `sed`-edit old specs or rebuild to zero `exceptions`. Never read `/skills/weekly-skill/scripts/`, `references/`, or `resources/` (use `help` only for unlisted fields).
+Complete visual verification without rushing. Follow `PARACHUTE:` / `NEXT: answer now` at `>= 600 s` or `>= 42` req. Once `status=complete` & `K1`–`K6` pass, `exceptions`/`WARN` are non-blocking—never `sed`-edit specs or rebuild for `exceptions`. Never read `scripts/`/`references/`/`resources/`. Common keys are in `QUICKREF` (call `help` only for unlisted topics).
 
 ## Records & Quickref (one JSON object per line)
 
@@ -39,9 +39,9 @@ Complete visual verification without early rushing. Follow `PARACHUTE:` / `NEXT:
 ```
 
 - `fig.kind`: `apparatus|process|flow|route|mechanism|chart|compose`. `layout`: `train|bands|columns|loop|lanes|hub`. `group.kind`: `stage|zone|compartment|container|lane|panel`.
-- `page`: `single`(85mm), `1.5col`(140mm), `double`(180mm), `slide`(254mm), `poster`(320mm) — use `slide`/`poster` for `>= 18` nodes or wide `row` composites (`>= 6 pt`, `K3`).
-- `chart`: `chart_type`(`line|scatter|bar|barh|grouped_bar|stacked_bar|box|violin|heatmap`), `data`(accepts `/input` or `data/*.csv`), `x`, `y`(str/list), `group_by`/`series`(group col), `err`, `xlabel`, `ylabel`, `log_x`/`log_y`, `note`.
-- `edge.kind`: `material|energy|signal|physical|sequence|dependency|recycle|waste|activate|inhibit|catalyze|bind` (`physical`=undirected; `a_port`/`b_port`). `node`: `n`, `tag`, `count`(int), `sym`(37 icons).
+- `page`: `single`(85), `1.5col`(140), `double`(180), `slide`(254), `poster`(320 mm); use `slide`/`poster` for `>= 18` nodes or wide `row` composites (`>= 6 pt`, `K3`).
+- `chart`: `line|scatter|bar|barh|grouped_bar|stacked_bar|box|violin|heatmap`, `data`(`/input` or `data/*.csv`), `x`, `y`(str/list), `group_by`/`series`, `err`, `xlabel`, `ylabel`, `log_x`/`log_y`, `note`.
+- `edge.kind`: `material|energy|signal|physical|sequence|dependency|recycle|waste|activate|inhibit|catalyze|bind` (`physical`=undirected; bidir=`physical` or 2 opposite edges; `a_port`/`b_port`). `node`: `n`(step#), `tag`, `count`(int), `sym`(37 icons).
 - `ack`/`drop`/`svgop`: `ack` uses exact ID WITHOUT rule code (`"ids":["A03.T"]`, NEVER `"B19 A03.T"`); `{"t":"drop","id":"F1","cascade":true}` removes fig/group+children; `svgop`: `set_text|set_attr|set_style|reverse_arrow|rewire|move|delete|insert` (unique `"op_id"`, `"target":"id"` or `"idx":N`/`occurrence`/`near_id`).
 - Codes: `B01` malformed, `B02` missing ref, `B03` label absent (`alias`), `B04` number absent, `B19` binding conflict (`ack` exact ID), `B29` int `count`, `B30` disconnected, `B31` unlinked step. More: `help records`.
 - Evidence: `s`/`s2` are `[UNIT_ID]` from `source_digest.txt` (no copied quotes). `ev`: `stated`(default), `supported`(`why`), `assumed`(`"draw":true`+`issue`), `derived`.

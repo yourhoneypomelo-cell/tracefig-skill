@@ -44,7 +44,7 @@ _COMPARTMENT_PALETTES = {
 }
 
 DEFAULT_STYLE = {
-  "version": "0.4.3",
+  "version": "0.4.8",
   "pages": {"single": 85, "1.5col": 140, "double": 180, "slide": 254, "poster": 320},
   "max_height_mm": 240,
   "margin_mm": 4,
@@ -131,6 +131,23 @@ _CANONICAL_ICONS = (
   "electrode", "chip", "optics_lens",
 )
 ICON_NAMES = set(tf_core.SYMBOL_NAMES) | set(_CANONICAL_ICONS)
+_NON_STEP_N_WORDS = frozenset(ICON_NAMES) | frozenset((
+  "vent", "motor", "heater", "cooler", "oven", "laser", "probe", "pipe", "tube", "flask", "plate",
+  "beaker", "chamber", "reactor", "switch", "mirror", "lens", "splitter", "fiber", "computer", "pc",
+  "laptop", "host", "node", "source", "sink", "inlet", "outlet", "drain", "exhaust", "gas", "liquid",
+  "buffer", "sample", "feed", "waste", "product",
+))
+
+
+def _clean_step_badge(record):
+  """Return step badge text for node.n, suppressing icon/hardware names accidentally placed in n."""
+  raw = str(record.get("n")).strip() if record.get("n") not in (None, "") else ""
+  if not raw:
+    return ""
+  low = raw.lower()
+  if low in _NON_STEP_N_WORDS or ("_" in low and not any(ch.isdigit() for ch in low)):
+    return ""
+  return raw
 
 
 _ICON_PATTERNS = None
@@ -2819,11 +2836,20 @@ def _prepare_chrome(figure, fig, style, ledger=None):
       kinds.append(kind)
   any_assumed = any(r.get("_tier") == "assumed" for r in ledger.records if not r.get("_skip")) if ledger else False
   legend_zh = style.get("legend_zh") or {}
-  legend_items = [(k, legend_zh.get(k, style["edges"][k]["label"]) if lang_zh else style["edges"][k]["label"]) for k in kinds] if kinds else []
+  custom_leg = fig.get("legend") if isinstance(fig.get("legend"), dict) else (
+    fig.get("legend_labels") if isinstance(fig.get("legend_labels"), dict) else {}
+  )
+  def _leg_txt(k, default_txt):
+    v = custom_leg.get(k)
+    return str(v).strip() if isinstance(v, str) and v.strip() else default_txt
+  legend_items = [
+    (k, _leg_txt(k, legend_zh.get(k, style["edges"][k]["label"]) if lang_zh else style["edges"][k]["label"]))
+    for k in kinds
+  ] if kinds else []
   if figure.rel_edges:
-    legend_items.append(("rel", u"\u7a7a\u95f4\u5173\u7cfb" if lang_zh else "spatial relation"))
+    legend_items.append(("rel", _leg_txt("rel", u"\u7a7a\u95f4\u5173\u7cfb" if lang_zh else "spatial relation")))
   if any_assumed:
-    legend_items.append(("assumed", legend_zh.get("assumed", style["assumed"]["label"]) if lang_zh else style["assumed"]["label"]))
+    legend_items.append(("assumed", _leg_txt("assumed", legend_zh.get("assumed", style["assumed"]["label"]) if lang_zh else style["assumed"]["label"])))
   leg_max_w = max(figure.width, 320.0)
   legend_rows, legend_row_widths, legend_w, legend_h = _legend_layout(legend_items, legend_px, leg_max_w)
   title_max_w = max(figure.width, legend_w, 360.0)
@@ -3256,7 +3282,11 @@ def layout_figure(ledger, fig, style, outer_override=None, inner_override=None, 
   for node in nodes:
     nid = node["id"]
     not_route = not in_route_panel(node, groups)
-    icon = icon_for(node, fig_kind == "apparatus" and not_route,
+    _n_sym = str(node.get("n") or "").strip().lower()
+    _tag_sym = str(node.get("tag") or "").strip().lower()
+    _fb_sym = _n_sym if _n_sym in ICON_NAMES else (_tag_sym if _tag_sym in ICON_NAMES else "")
+    _node_for_icon = dict(node, sym=_fb_sym) if (not node.get("sym") and _fb_sym) else node
+    icon = icon_for(_node_for_icon, fig_kind == "apparatus" and not_route,
             bio_auto=_bio_auto and fig_kind in ("mechanism", "pathway") and not_route)
     node_icons[nid] = icon
     p_str = " ".join(text for _, text in params.get(nid, []))
@@ -3285,7 +3315,8 @@ def layout_figure(ledger, fig, style, outer_override=None, inner_override=None, 
   for node in nodes:
     nid = node["id"]
     label = _norm_ascii_units(str(node.get("label", nid)))
-    tag_txt = _norm_ascii_units(str(node.get("tag") or "").strip())
+    _raw_tag = str(node.get("tag") or "").strip()
+    tag_txt = "" if _raw_tag.lower() in tf_core.SYMBOL_NAMES else _norm_ascii_units(_raw_tag)
     if node.get("count") not in (None, "", 1, "1") and not node.get("_invalid_count"):
       label = u"%s \u00d7%s" % (label, node["count"])
     lines = wrap(label, label_px, MAX_LABEL_W, max_lines=None, bold=True)
@@ -4519,7 +4550,7 @@ def title_boxes(figure, style):
     bx, by, bw, bh = group_title_box(figure, gid, style)
     out[gid + "-title"] = (bx - 1.5, by - 1.5, bw + 3.0, bh + 3.0)
   for nid, item in figure.nodes.items():
-    if item["record"].get("n") not in (None, "") and item.get("box"):
+    if _clean_step_badge(item["record"]) and item.get("box"):
       out[nid + "-badge"] = (item["box"][0] - 8.5, item["box"][1] - 8.5, 17.0, 17.0)
   return out
 
@@ -5113,7 +5144,7 @@ def render_figure(ledger, fig, style=None, units=None):
       item["kind"] = kind
     ch_, cw_, ch_h, pw_mm, ph_mm, fh_, aw_, sc_, min_sc, mh_, w_sc = _fit_canvas(cand, fig, style, ledger)
     b_pt = min(fonts["param"], fonts["edge"], fonts["legend"]) * sc_
-    s_txts = [str(it["record"].get("n")) for it in cand.nodes.values() if it["record"].get("n") not in (None, "")]
+    s_txts = [_clean_step_badge(it["record"]) for it in cand.nodes.values() if _clean_step_badge(it["record"])]
     if s_txts:
       b_floor = 6.5 if sc_ >= 0.92 else float(tf_core.MIN_TEXT_PT)
       min_bpt = min(
@@ -5432,7 +5463,7 @@ def render_figure(ledger, fig, style=None, units=None):
     n_sw = 1.75 if is_hero else style["node"]["width"]
     paint = 'fill="%s" stroke="%s" stroke-width="%s" filter="url(#node-shadow)"%s' % (
       n_fill, n_stroke, fmt(S(n_sw)), dash)
-    step_txt = str(record.get("n")) if record.get("n") not in (None, "") else ""
+    step_txt = _clean_step_badge(record)
     badge_px = radius = pill_bw = badge_half_w = 0.0
     if step_txt:
       multi_digit = len(step_txt) >= 2

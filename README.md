@@ -1,6 +1,6 @@
 # TraceFig
 
-Version 0.4.3. A source-bound scientific figure compiler packaged as an Agent Skill for the DeepSeek Harness. Compiles experimental apparatus diagrams, process/material flows, technical routes, biological mechanisms/pathways, quantitative data charts, multi-panel composites, and byte-preserving SVG edits into verified vector SVG, PDF, 300 DPI PNG, `figure_review.md`, `provenance.csv`, `reproduce.py`, and lossless multi-line `<= 48 KB` `result.json`.
+Version 0.4.8. A source-bound scientific figure compiler packaged as an Agent Skill for the DeepSeek Harness. Compiles experimental apparatus diagrams, process/material flows, technical routes, biological mechanisms/pathways, quantitative data charts, multi-panel composites, and byte-preserving SVG edits into verified vector SVG, PDF, 300 DPI PNG, `figure_review.md`, `provenance.csv`, `reproduce.py`, and lossless multi-line `<= 48 KB` `result.json`.
 
 ## Workflow
 

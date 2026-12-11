@@ -1463,11 +1463,12 @@ def compose_svgs(panel_specs, layout="auto", title="", notes="", page_mm=None, g
     w_mm = max(10.0, float(w_mm))
     h_mm = max(10.0, float(h_mm))
     raw_mpt = spec.get("min_pt")
-    if raw_mpt is None:
-      try:
-        raw_mpt = _svg_root_min_text_pt(ET.fromstring(raw_svg), [w_mm, h_mm])
-      except Exception:
-        raw_mpt = None
+    try:
+      dom_mpt = _svg_root_min_text_pt(ET.fromstring(raw_svg), [w_mm, h_mm])
+    except Exception:
+      dom_mpt = None
+    if dom_mpt is not None:
+      raw_mpt = min(float(raw_mpt), float(dom_mpt)) if raw_mpt is not None else float(dom_mpt)
     parsed.append({
       "w_mm": w_mm,
       "h_mm": h_mm,
@@ -1666,7 +1667,8 @@ def compose_svgs(panel_specs, layout="auto", title="", notes="", page_mm=None, g
 
   def _solve_col_width(target_pt=6.50, base_w=185.0):
     need_panel_w = max(p["w_mm"] * (target_pt / max(p["min_pt"], 2.0)) for p in parsed)
-    return round(max(base_w, min(240.0, need_panel_w + 13.0)), 1)
+    col_cap = max(240.0, min(380.0, max(p["w_mm"] for p in parsed) + 18.0))
+    return round(max(base_w, min(col_cap, need_panel_w + 13.0)), 1)
 
   def _eval_candidate(mode, tw_mm):
     m_mm, p_mm, g_mm = _chrome_for(tw_mm)

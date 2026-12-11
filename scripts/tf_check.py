@@ -1735,6 +1735,188 @@ def test_lifecycle(data, root, report):
     _sh43.rmtree(_td43, ignore_errors=True)
   report.add("lifecycle", "v0.4.3 guards", dp43_ok and ser43_ok and gap43_ok and wrap43_ok and page43_ok,
        "dp=%s series=%s gap=%s wrap=%s page=%s" % (dp43_ok, ser43_ok, gap43_ok, wrap43_ok, page43_ok))
+  # v0.4.4 guards: fig.legend custom labels (I3 canonical keys preserved), self-generated SVG edit refusal,
+  # multi-step backward undo stack (3 -> 2 -> 1 -> stop, zero ping-pong), and K4 no-python3/pdftoppm stop line
+  _td44 = _tf43.mkdtemp(prefix="tf_v044_")
+  try:
+    _u44 = tf_core.Units()
+    _u44.files = [{"path": "m.txt", "kind": "text", "bytes": 80}]
+    _u44.add("P1", "text", "m.txt", "Laser emits light to detector via optical path and FPGA sends feedback loop signal.")
+    _l44 = tf_core.Ledger()
+    _l44.records = [
+      {"t": "fig", "id": "F44", "name": "qlink", "kind": "apparatus", "title": "Quantum link",
+       "legend": {"energy": "optical path", "signal": "feedback loop"}},
+      {"t": "node", "id": "N1", "label": "Laser", "s": "P1"},
+      {"t": "node", "id": "N2", "label": "Detector", "s": "P1"},
+      {"t": "node", "id": "N3", "label": "FPGA", "s": "P1"},
+      {"t": "edge", "id": "E1", "a": "N1", "b": "N2", "kind": "energy", "s": "P1"},
+      {"t": "edge", "id": "E2", "a": "N3", "b": "N1", "kind": "signal", "s": "P1"},
+    ]
+    _l44.by_id = {r["id"]: r for r in _l44.records}
+    tf_core.run_rules(_l44, _u44)
+    _svg44, _meta44 = tf_draw.render_figure(_l44, _l44.records[0], tf_draw.style_of(tf_core.Paths()), units=_u44)
+    leg44_ok = ("optical path" in _svg44 and "feedback loop" in _svg44
+                and _meta44["legend"] == ["energy", "signal"])
+    # Self-generated SVG guard
+    _p44 = tf_core.Paths()
+    _p44.input = os.path.join(_td44, "input")
+    _p44.work = os.path.join(_td44, "work", "tracefig")
+    _p44.out = os.path.join(_td44, "output")
+    _p44.spec = os.path.join(_p44.work, "spec")
+    _p44.stage = os.path.join(_p44.work, "stage")
+    os.makedirs(_p44.input, exist_ok=True); os.makedirs(_p44.out, exist_ok=True); os.makedirs(_p44.stage, exist_ok=True); os.makedirs(_p44.spec, exist_ok=True)
+    _gen_svg = os.path.join(_p44.out, "qlink.svg")
+    tf_core.write_text(_gen_svg, _svg44)
+    _sup_svg = os.path.join(_p44.input, "draft.svg")
+    tf_core.write_text(_sup_svg, '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50"><text x="5" y="20">hi</text></svg>')
+    _st44 = {"supplied_svg": ["draft.svg"], "snapshots": {}}
+    import tracefig as _tf_mod
+    self44_ok = (_tf_mod._is_self_generated_svg(_p44, _st44, _gen_svg) is True
+                 and _tf_mod._is_self_generated_svg(_p44, _st44, _sup_svg) is False)
+    # Multi-step backward undo stack (no ping-pong between build 2 and 3)
+    for _bn, _txt in ((1, "s1"), (2, "s2"), (3, "s3")):
+      _sd = os.path.join(_p44.stage, "gen-%d" % _bn, "spec")
+      os.makedirs(_sd, exist_ok=True)
+      tf_core.write_text(os.path.join(_sd, "01.json"), _txt)
+      tf_core.write_text(os.path.join(_p44.spec, "01.json"), _txt)
+      _st44["snapshots"][str(_bn)] = {"stage": "gen-%d" % _bn, "spec": _tf_mod.spec_digest(_p44), "status": "complete", "by": "build"}
+    # Currently at build 3 -> 1st undo goes to 2 -> 2nd undo (with cursor=2, spec=s2) goes to 1 -> 3rd undo returns None!
+    _t1 = _tf_mod.undo_target(_p44, _st44)
+    _st44["undo_cursor"] = _t1
+    tf_core.write_text(os.path.join(_p44.spec, "01.json"), "s2")
+    _t2 = _tf_mod.undo_target(_p44, _st44)
+    _st44["undo_cursor"] = _t2
+    tf_core.write_text(os.path.join(_p44.spec, "01.json"), "s1")
+    _t3 = _tf_mod.undo_target(_p44, _st44)
+    undo44_ok = (_t1 == 2 and _t2 == 1 and _t3 is None)
+  finally:
+    _sh43.rmtree(_td44, ignore_errors=True)
+  report.add("lifecycle", "v0.4.4 guards", leg44_ok and self44_ok and undo44_ok,
+       "leg=%s self_guard=%s undo_stack=%s" % (leg44_ok, self44_ok, undo44_ok))
+  # v0.4.5 guards: wide panel (>=320mm, e.g. nested row composite or poster) inside col composite
+  # must NOT be crushed to 240mm / <6.0pt (K3 floor)
+  _td45 = _tf43.mkdtemp(prefix="tf_v045_")
+  try:
+    _ch_svg = (
+      '<?xml version="1.0" encoding="UTF-8"?>'
+      '<svg xmlns="http://www.w3.org/2000/svg" width="180mm" height="100mm" viewBox="0 0 510.24 283.46">'
+      '<rect width="510.24" height="283.46" fill="#fff"/>'
+      '<text x="20" y="30" style="font-size: 7.0px">Cell (a)</text></svg>'
+    )
+    _wide_svg = (
+      '<?xml version="1.0" encoding="UTF-8"?>'
+      '<svg xmlns="http://www.w3.org/2000/svg" width="320mm" height="110mm" viewBox="0 0 907.09 311.81">'
+      '<rect width="907.09" height="311.81" fill="#fff"/>'
+      '<text x="20" y="30" style="font-size: 6.3px">Tick 0.1</text></svg>'
+    )
+    _wide_p = os.path.join(_td45, "wide.svg")
+    tf_core.write_text(_wide_p, _wide_svg)
+    _wide_pt = tf_out.svg_min_text_pt(_wide_p, [320.0, 110.0])
+    _out_svg, _out_mm, _ = tf_out.compose_svgs(
+      [{"svg_text": _ch_svg, "label": "(a)", "subtitle": "Cell", "min_pt": 7.0, "name": "a1"},
+       {"svg_text": _wide_svg, "label": "(b)", "subtitle": "Charts", "min_pt": float(_wide_pt or 6.3), "name": "wide"}],
+      layout="col", title="Nested Composite", fig_id="F45_out",
+    )
+    _out_p = os.path.join(_td45, "out.svg")
+    tf_core.write_text(_out_p, _out_svg)
+    _out_pt = tf_out.svg_min_text_pt(_out_p, _out_mm)
+    comp45_ok = bool(_out_mm and _out_mm[0] > 280.0 and _out_pt is not None and _out_pt >= 6.0)
+  finally:
+    _sh43.rmtree(_td45, ignore_errors=True)
+  report.add("lifecycle", "v0.4.5 guards", comp45_ok,
+       "nested_w=%s nested_min_pt=%s" % (round(_out_mm[0], 1) if _out_mm else None, _out_pt))
+  # v0.4.6 guards: count_call 2.5s debounce for bash show-loops (build always increments) + icon-name-in-tag guard
+  _td46 = _tf43.mkdtemp(prefix="tf_v046_")
+  try:
+    _p46 = tf_core.Paths()
+    _p46.work = os.path.join(_td46, "work", "tracefig")
+    _p46.state = os.path.join(_p46.work, "state.json")
+    os.makedirs(_p46.work, exist_ok=True)
+    tf_core.save_state(_p46, {"calls": 1, "last_call_end": 1000.0, "last_call_cmd": "start"})
+    import tracefig as _tf46_mod
+    _tf46_mod.count_call(_p46, 1000.2, "show")   # start -> show counts!
+    _c_st = tf_core.load_state(_p46)["calls"]
+    tf_core.save_state(_p46, {"calls": _c_st, "last_call_end": 1000.2, "last_call_cmd": "show"})
+    _tf46_mod.count_call(_p46, 1000.5, "show")   # show -> show < 2.5s debounced!
+    _c_deb = tf_core.load_state(_p46)["calls"]
+    _tf46_mod.count_call(_p46, 1003.0, "show")   # show -> show >= 2.5s counted!
+    _c_sep = tf_core.load_state(_p46)["calls"]
+    _tf46_mod.count_call(_p46, 1000.4, "build")  # build always counted!
+    _c_bld = tf_core.load_state(_p46)["calls"]
+    deb46_ok = (_c_st == 2 and _c_deb == 2 and _c_sep == 3 and _c_bld == 4)
+    _u46 = tf_core.Units()
+    _u46.add("P1", "text", "m.txt", "Peristaltic feed pump delivers medium to reactor.")
+    _l46 = tf_core.Ledger()
+    _l46.records = [
+      {"t": "fig", "id": "F46", "name": "tag_guard", "kind": "apparatus", "title": "Tag Guard"},
+      {"t": "node", "id": "N1", "label": "Feed pump", "tag": "peristaltic_pump", "s": "P1"},
+      {"t": "node", "id": "N2", "label": "Reactor", "s": "P1"},
+      {"t": "edge", "id": "E1", "a": "N1", "b": "N2", "kind": "material", "s": "P1"},
+    ]
+    _l46.by_id = {r["id"]: r for r in _l46.records}
+    tf_core.run_rules(_l46, _u46)
+    _svg46, _ = tf_draw.render_figure(_l46, _l46.records[0], tf_draw.style_of(tf_core.Paths()), units=_u46)
+    tag46_ok = ('>peristaltic_pump<' not in _svg46 and 'data-icon="peristaltic_pump"' in _svg46)
+  finally:
+    _sh43.rmtree(_td46, ignore_errors=True)
+  report.add("lifecycle", "v0.4.6 guards", deb46_ok and tag46_ok,
+       "debounce=%s tag_sym=%s" % (deb46_ok, tag46_ok))
+  # v0.4.7 guards: icon/hardware names placed in node.n redirect to sym and never render clipping pill badges; real step# n preserved
+  _u47 = tf_core.Units()
+  _u47.add("P1", "text", "m.txt", "Feed pump feeds bioreactor to CO2 vent in step 1.")
+  _l47 = tf_core.Ledger()
+  _l47.records = [
+    {"t": "fig", "id": "F47", "name": "n_guard", "kind": "apparatus", "title": "Step Guard"},
+    {"t": "node", "id": "N1", "label": "Feed unit", "n": "peristaltic_pump", "s": "P1"},
+    {"t": "node", "id": "N2", "label": "Vessel", "n": "1", "s": "P1"},
+    {"t": "node", "id": "N3", "label": "Off-gas", "n": "vent", "s": "P1"},
+    {"t": "edge", "id": "E1", "a": "N1", "b": "N2", "kind": "material", "s": "P1"},
+    {"t": "edge", "id": "E2", "a": "N2", "b": "N3", "kind": "waste", "s": "P1"},
+  ]
+  _l47.by_id = {r["id"]: r for r in _l47.records}
+  tf_core.run_rules(_l47, _u47)
+  _svg47, _ = tf_draw.render_figure(_l47, _l47.records[0], tf_draw.style_of(tf_core.Paths()), units=_u47)
+  n47_ok = (
+    ">peristaltic_pump<" not in _svg47
+    and ">vent<" not in _svg47
+    and 'data-icon="peristaltic_pump"' in _svg47
+    and ">1<" in _svg47
+    and "QUICKREF (sym=<icon>, 37; n=step#):" in r25g["out"]
+  )
+  report.add("lifecycle", "v0.4.7 guards", n47_ok,
+       "no_n_pill=%s icon=%s step1=%s qref=%s" % (
+         (">peristaltic_pump<" not in _svg47 and ">vent<" not in _svg47),
+         'data-icon="peristaltic_pump"' in _svg47,
+         ">1<" in _svg47,
+         "QUICKREF (sym=<icon>, 37; n=step#):" in r25g["out"]))
+  # v0.4.8 guards: compose_svgs ALWAYS honors actual SVG DOM min_pt even when caller passes inflated min_pt
+  _td48 = _tf43.mkdtemp(prefix="tf_v048_")
+  try:
+    _s48_a = (
+      '<?xml version="1.0" encoding="UTF-8"?>'
+      '<svg xmlns="http://www.w3.org/2000/svg" width="210mm" height="160mm" viewBox="0 0 595.28 453.54">'
+      '<rect width="595.28" height="453.54" fill="#fff"/>'
+      '<text x="20" y="30" font-size="6.1">Tiny label</text></svg>'
+    )
+    _s48_b = (
+      '<?xml version="1.0" encoding="UTF-8"?>'
+      '<svg xmlns="http://www.w3.org/2000/svg" width="160mm" height="120mm" viewBox="0 0 453.54 340.16">'
+      '<rect width="453.54" height="340.16" fill="#fff"/>'
+      '<text x="20" y="30" style="font-size: 6.1px">Tick 0.2</text></svg>'
+    )
+    _c48_svg, _c48_mm, _c48_lay = tf_out.compose_svgs(
+      [{"svg_text": _s48_a, "label": "(a)", "min_pt": 8.5, "name": "a48"},
+       {"svg_text": _s48_b, "label": "(b)", "min_pt": 8.5, "name": "b48"}],
+      layout="row", title="DOM min_pt guard", fig_id="F48",
+    )
+    _c48_p = os.path.join(_td48, "c48.svg")
+    tf_core.write_text(_c48_p, _c48_svg or "")
+    _c48_pt = tf_out.svg_min_text_pt(_c48_p, _c48_mm) if _c48_mm else None
+    c48_ok = bool(_c48_svg and _c48_pt is not None and _c48_pt >= 6.0)
+  finally:
+    _sh43.rmtree(_td48, ignore_errors=True)
+  report.add("lifecycle", "v0.4.8 guards", c48_ok,
+       "lay=%s w=%s min_pt=%s" % (_c48_lay, round(_c48_mm[0], 1) if _c48_mm else None, _c48_pt))
 
 
 def test_contract_matrix():

@@ -179,19 +179,25 @@ def spec_digest(paths):
   return digest.hexdigest()[:16]
 
 
-def count_call(paths, started):
-  """Count every distinct command invocation as one model request (no debounce undercounting)."""
+def count_call(paths, started, cmd=None):
+  """Count distinct LLM-turn invocations (2.5 s debounce on repeated show/help prevents bash for-loops from inflating calls)."""
   state = tf_core.load_state(paths)
   if not state:
     return
-  state["calls"] = state.get("calls", 0) + 1
-  tf_core.save_state(paths, state)
+  prev_end = float(state.get("last_call_end") or 0.0)
+  prev_cmd = state.get("last_call_cmd")
+  same_readonly = (cmd in ("show", "help") and prev_cmd == cmd and prev_end > 0.0 and (started - prev_end) < 2.5)
+  if not same_readonly:
+    state["calls"] = state.get("calls", 0) + 1
+    tf_core.save_state(paths, state)
 
 
-def end_call(paths):
+def end_call(paths, cmd=None):
   state = tf_core.load_state(paths)
   if state:
     state["last_call_end"] = time.time()
+    if cmd:
+      state["last_call_cmd"] = cmd
     tf_core.save_state(paths, state)
 
 
@@ -200,15 +206,61 @@ def requests_used(paths, state):
   return state.get("calls", 0) + len(spec_names(paths)) + max(0, state.get("builds", 0) - 1) + 2
 
 
+def _is_self_generated_svg(paths, state, source_path, raw_bytes=None):
+  """True when source_path is a TraceFig-generated SVG (not a supplied /input SVG)."""
+  if not source_path:
+    return False
+  supplied = set(os.path.basename(str(s)) for s in (state.get("supplied_svg") or ()))
+  if os.path.basename(source_path) in supplied:
+    try:
+      if os.path.commonpath([os.path.realpath(paths.input), os.path.realpath(source_path)]) == os.path.realpath(paths.input):
+        return False
+    except ValueError:
+      pass
+  in_out = False
+  try:
+    in_out = os.path.commonpath([os.path.realpath(paths.out), os.path.realpath(source_path)]) == os.path.realpath(paths.out)
+  except ValueError:
+    in_out = False
+  has_marker = False
+  if raw_bytes is not None:
+    has_marker = (b"data-tracefig=" in raw_bytes[:2048])
+  elif os.path.isfile(source_path):
+    try:
+      with open(source_path, "rb") as _fh:
+        has_marker = (b"data-tracefig=" in _fh.read(2048))
+    except OSError:
+      has_marker = False
+  return bool(has_marker and (in_out or os.path.basename(source_path) not in supplied))
+
+
 def undo_target(paths, state, number=None):
-  """Latest complete build made by `build` whose spec differs from now (or build `number`)."""
+  """Latest earlier complete build made by `build` whose spec differs from now (or build `number`)."""
   snapshots, now = state.get("snapshots", {}), spec_digest(paths)
+  if number is not None:
+    for key in sorted(snapshots, key=int, reverse=True):
+      shot = snapshots[key]
+      if int(key) != number or shot.get("status") != "complete" or shot.get("by") != "build" or shot.get("spec") == now:
+        continue
+      if os.path.isdir(os.path.join(paths.stage, shot.get("stage", "-"), "spec")):
+        return int(key)
+    return None
+  cursor = state.get("undo_cursor")
+  if cursor is not None:
+    upper = int(cursor)
+  else:
+    matching = [
+      int(k) for k, s in snapshots.items()
+      if s.get("status") == "complete" and s.get("by") == "build" and s.get("spec") == now
+    ]
+    upper = max(matching) if matching else 10**9
   for key in sorted(snapshots, key=int, reverse=True):
+    ik = int(key)
     shot = snapshots[key]
-    if (number is not None and int(key) != number) or shot.get("status") != "complete" or shot.get("by") != "build" or shot.get("spec") == now:
+    if ik >= upper or shot.get("status") != "complete" or shot.get("by") != "build" or shot.get("spec") == now:
       continue
     if os.path.isdir(os.path.join(paths.stage, shot.get("stage", "-"), "spec")):
-      return int(key)
+      return ik
   return None
 
 
@@ -1095,27 +1147,27 @@ def cmd_start(paths, argv):
           '(/input or data/*.csv; group_by=series; N/R gaps preserved).')
   if (not info["supplied_svg"]) or extra_gen:
     qref.append('QUICKREF (layout/records): layout=train(LR/LR)|bands(TB/LR)|columns(LR/TB)|lanes(TB/LR)|loop(LR/LR)|hub(LR/TB); '
-          'page=single(85)|1.5col(140)|double(180)|slide(254)|poster(320); group.kind=zone|stage|compartment|container|lane|panel((a)/(b)); '
-          'multi-fig: use distinct ID prefixes per fig (e.g. A01/B01 or M01/R01); icons auto-assign from labels (sym optional).')
+          'page=single(85)|1.5col(140)|double(180)|slide(254)|poster(320); group.kind=zone|stage|compartment|container|lane|panel; '
+          'fig.legend={kind:label} customizes legend; multi-fig: distinct ID prefixes (A01/B01); icons auto-assign.')
     icon_names = [k for k, _ in tf_core.SYMBOL_WORDS]
-    qref.append("QUICKREF (icons, %d): %s" % (len(icon_names), ", ".join(icon_names)))
+    qref.append("QUICKREF (sym=<icon>, %d; n=step#): %s" % (len(icon_names), ", ".join(icon_names)))
     qref.append('QUICKREF (compose): stitch 2-4 sub-figs (e.g. apparatus+chart) preserving <use> markers: '
           '{"t":"fig","id":"F3","name":"figure1","kind":"compose","panels":["F1","F2"],"labels":["(a)","(b)"],"layout":"row|col|grid","title":"...","notes":"..."} (landscape row preferred when legible; hide_sources:true prunes sub-panels).')
-    qref.append('QUICKREF (edges/params): edge.kind=material|energy|signal|physical|sequence|dependency|waste|recycle|activate|inhibit|catalyze|bind '
-          '(physical=undirected; signal=sensor/control/potentiostat; energy=heat/light/power; optional a_port/b_port for named ports); '
-          'rel.type=above|below|left_of|right_of|inside|adjacent; param omit u or u="-" for pH/OD600.')
+    qref.append('QUICKREF (edges/params): edge.kind=material(black)|energy(orange)|signal(blue)|physical(slate)|sequence|dependency|recycle(teal)|waste|activate|inhibit|catalyze|bind '
+          '(physical=undirected; bidirectional=physical or 2 opposite edges; a_port/b_port); '
+          'rel.type=above|below|left_of|right_of|inside|adjacent; omit u on pH/OD600.')
   qref.append('QUICKREF (records): drop(id="N01" or "N01.k", optional cascade:true); note(text,at,s); decision(what,because); '
         'field(name,value); issue.type=missing_parameter|missing_data|conflicting_information|ambiguous|undecidable; '
         'req.status=met|partial|not_applicable|blocked.')
   lines.extend(qref)
-  lines.append("SPEC FOLDER: %s (one NEW file per response, up to 25 records/file)" % paths.spec.replace("\\", "/"))
+  lines.append("SPEC FOLDER: %s (incremental ONE file/turn, <= 20 records [16k cap]; write first 10-15 records in 01-a.json immediately without pre-planning later files; build unpiped)" % paths.spec.replace("\\", "/"))
   if info["supplied_svg"] and (extra_gen or want_chart):
-    nxt = ("read_file %s (one call; includes SVG element index), write svgop for %s plus spec/chart records in %s/01-main.json, then: %s build"
-         % (dpos, info["supplied_svg"][0], paths.spec.replace("\\", "/"), prefix))
+    nxt = ("read_file %s (one call), write ONLY %s/01-main.json (ONE file/turn, <= 25 records), finish 02-... across turns, then unpiped: %s build"
+         % (dpos, paths.spec.replace("\\", "/"), prefix))
   elif info["supplied_svg"]:
-    nxt = "read_file %s (one call; includes SVG element index), write svgop in %s/01-main.json, then: %s build" % (dpos, paths.spec.replace("\\", "/"), prefix)
+    nxt = "read_file %s (one call), write svgop + req in %s/01-main.json (ONE file/turn), then unpiped: %s build" % (dpos, paths.spec.replace("\\", "/"), prefix)
   else:
-    nxt = "read_file %s (one call), then write %s/01-main.json (<= 25 records/file) and run: %s build" % (dpos, paths.spec.replace("\\", "/"), prefix)
+    nxt = "read_file %s (one call), write ONLY %s/01-main.json (ONE file/turn, <= 25 records; >12 nodes: groups+nodes ONLY in 01, edges in 02), finish all figures + req, then unpiped: %s build" % (dpos, paths.spec.replace("\\", "/"), prefix)
   emit(lines, nxt)
   return 0
 
@@ -1140,6 +1192,12 @@ def cmd_show(paths, argv):
     try:
       with open(target, "rb") as handle:
         raw_svg = handle.read()
+      if _is_self_generated_svg(paths, state, target, raw_svg):
+        emit(
+          ["REFUSED: %s is a TraceFig-generated SVG (not a supplied /input SVG). Do NOT run show --svg or svgop on your own generated figures — update the original fig/node/edge/legend spec records instead (use fig.legend={kind:label} for custom legend labels)." % os.path.basename(target)],
+          "edit spec records in %s (never svgop on /app/output/*.svg), then run unpiped: %s build" % (paths.spec.replace("\\", "/"), prefix),
+        )
+        return 0
       elements = tf_edit.svg_elements(raw_svg)
       try:
         facts = tf_edit.line_facts(elements)
@@ -1647,11 +1705,11 @@ def report(paths, state, units, ledger, result, gates, status, unknown, items, t
     else:
       lines.append("BUDGET: PARACHUTE — est ~%d/%d requests, t+%ds/900s. Answer now with status %s and open exceptions." % (
         est, REQUEST_LIMIT, seconds, result.get("status")))
-  elif (complete_builds >= 3 or (complete_builds >= 2 and seconds >= 240)) and status == "complete" and not worse:
-    lines.append("BUDGET: VERIFIED COMPLETE (%d complete builds, est ~%d/%d requests, t+%ds/900s). View updated PNG once, then ANSWER NOW — do NOT edit old spec files or rebuild for non-blocking exceptions/WARNs." % (
+  elif complete_builds >= 2 and status == "complete" and not worse:
+    lines.append("BUDGET: VERIFIED COMPLETE (%d complete builds, est ~%d/%d requests, t+%ds/900s). View updated PNG once, then answer now — do NOT edit old spec files, run svgop on /app/output/*.svg, or rebuild for non-blocking exceptions/WARNs." % (
       complete_builds, est, REQUEST_LIMIT, seconds))
-  elif status == "complete" and not worse and seconds >= 450:
-    lines.append("BUDGET: COMPLETE & LATE (complete build %d, est ~%d/%d requests, t+%ds/900s). View output PNGs once; unless a real visual/factual defect exists, ANSWER NOW instead of extra polish." % (
+  elif status == "complete" and not worse and seconds >= 330:
+    lines.append("BUDGET: COMPLETE & LATE (complete build %d, est ~%d/%d requests, t+%ds/900s). View output PNGs once; unless a real P0 visual/factual defect exists, answer now instead of extra polish." % (
       complete_builds, est, REQUEST_LIMIT, seconds))
   if worse:
     lines.append("UNDO: this build is worse than complete build %d%s. Run `%s undo` to put its spec files back and rebuild in one step." % (
@@ -1679,8 +1737,7 @@ def report(paths, state, units, ledger, result, gates, status, unknown, items, t
     if gate["result"] != "pass":
       lines.append("  %s %s: %s" % (gate["id"], gate["result"], gate["detail"][:300]))
   if any(g["id"] == "K4" and g["result"] == "pass" for g in gates):
-    lines.append("RESULT: result.json holds every field of the output contract (checked by K4) and is rewritten by "
-           "every build; do not open or edit it.")
+    lines.append("RESULT: K4 PASSED — result.json holds every output_contract field; K2/K3 verified PDF & PNG. Do NOT open/edit result.json or run python3/pdftoppm/pdfinfo to re-check output/.")
   for item in items:
     if item.get("page_mm"):
       lc = item.get("layout_choice") if isinstance(item.get("layout_choice"), dict) else {}
@@ -1737,11 +1794,14 @@ def report(paths, state, units, ledger, result, gates, status, unknown, items, t
   if kinds:
     lines.append("EXCEPTIONS in result.json: %s (gaps of the source; they never lower the status)" % ", ".join(
       "%s %d" % kv for kv in sorted(kinds.items())))
-  lines.extend(tf_core.finding_lines(ledger, limit=6))
+  has_blocking_find = any(f["level"] in ("ERROR", "CONFLICT") for f in ledger.findings)
+  find_lim = 6 if has_blocking_find else (3 if (status == "complete" and complete_builds >= 2) else 4)
+  lines.extend(tf_core.finding_lines(ledger, limit=find_lim))
   if any(f["level"] == "WARN" for f in ledger.findings):
     lines.append("WARN flags never lower the status: correct those that point at a real mistake, leave the rest. "
            "help flags explains each rule; the scripts' code is not needed.")
-  lines.extend(tf_core.review_lines(ledger, units, limit=12))
+  if not (status == "complete" and not has_blocking_find and complete_builds >= 2):
+    lines.extend(tf_core.review_lines(ledger, units, limit=6))
   lexicon = tf_core.resource(paths, "lexicon.json", {}) or {}
   drawn = [r for r in ledger.of_type("node") if not r.get("_skip")]
   missing = tf_core.not_in_ledger(ledger, units, lexicon) if drawn else []      # an edit-only task draws no ledger
@@ -1820,28 +1880,28 @@ def report(paths, state, units, ledger, result, gates, status, unknown, items, t
       state.get("pending_generation"), pub_short, spec, prefix)
   elif title.startswith("UNDO"):
     nxt = ("answer now (est ~%d/%d requests, build %d): status %s, files in %s, open exceptions in result.json. "
-         "Complete build restored; report status, files and open exceptions." % (
+         "Complete build restored; K2/K3/K4 already verified PDF/PNG/result.json — do NOT loop undo or run python3/pdftoppm." % (
            est, REQUEST_LIMIT, state.get("builds", 0), result.get("status"), out))
-  elif complete_builds <= 1 and seconds < 450:
+  elif complete_builds <= 1 and seconds < 330:
     gap_hint = "check NOT IN LEDGER above (put any missing named parts, instruments, standards, materials or key measured values into node labels or params, NEVER alias only); " if missing else ""
     views = list(all_pngs)
     view_hint = ("view %s; " % ", ".join("%s/%s" % (out, v) for v in views)) if views else ""
-    nxt = ("review every line above; %s%scorrect mistakes in one new spec file and run: %s build. If all requested items are already drawn, answer with "
+    nxt = ("review every line above; %s%scorrect real defects in one new spec file and run unpiped: %s build (do NOT run svgop on /app/output/*.svg). If all requested items are already drawn cleanly, answer now with "
          "status %s and the files" % (gap_hint, view_hint, prefix, result.get("status")))
   elif alias_only and complete_builds <= 2:
     nxt = ("ALIAS ONLY items (%s) are invisible on the SVG/PNG; move needed items from alias into node labels or params "
-         "in one new spec file in %s and run: %s build" % (", ".join(alias_only[:6]), spec, prefix))
-  elif (complete_builds >= 3 or (complete_builds >= 2 and seconds >= 240) or (complete_builds >= 1 and seconds >= 450)) and status == "complete" and not conflicts and not failed:
+         "in one new spec file in %s and run unpiped: %s build" % (", ".join(alias_only[:6]), spec, prefix))
+  elif (complete_builds >= 2 or (complete_builds >= 1 and seconds >= 330)) and status == "complete" and not conflicts and not failed:
     views = list(all_pngs)
     view_hint = ("view %s once if not yet viewed, then " % ", ".join("%s/%s" % (out, v) for v in views)) if views else ""
-    nxt = ("%sANSWER NOW (complete build %d, est ~%d/%d requests, t+%ds): status %s; files in %s; open exceptions in result.json. "
-         "All blocking checks passed — STOP cosmetic/exception edits (never sed-edit spec files) and finalize." % (
+    nxt = ("%sanswer now (complete build %d, est ~%d/%d requests, t+%ds): status %s; files in %s; open exceptions in result.json. "
+         "All blocking checks passed and K2/K3/K4 verified PDF/PNG/result.json — STOP without cosmetic edits, python3, or pdftoppm." % (
            view_hint, complete_builds, est, REQUEST_LIMIT, seconds, result.get("status"), out))
   else:
     views = list(all_pngs)
     view_hint = ("view %s to verify updates, then " % ", ".join("%s/%s" % (out, v) for v in views)) if views else ""
     nxt = ("%sanswer now (est ~%d/%d requests): status %s; files in %s; say what remains open (see exceptions in result.json). "
-         "Rebuild again only for a real visual or factual defect, never for WARN flags." % (
+         "K2/K3/K4 verified PDF/PNG/result.json — rebuild only for a real visual/factual defect, never for WARN or python3/pdftoppm re-checks." % (
            view_hint, est, REQUEST_LIMIT, result.get("status"), out))
   chk_s = " ".join("%s=%s" % (g["id"], "pass" if g["result"] == "pass" else g["result"]) for g in gates)
   deliver_f = [n for n in sorted(result.get("files", {})) if not n.endswith(".spec.json")]
@@ -1895,6 +1955,10 @@ def patch_items(paths, state, ledger, units, stage):
       continue
     with open(source, "rb") as handle:
       data = handle.read()
+    if _is_self_generated_svg(paths, state, source, data):
+      ledger.find("B25", "ERROR", file_ops[0]["id"],
+            "svgop cannot target TraceFig-generated %s — update the original fig/node/edge/legend spec records instead (use fig.legend for custom legend labels; svgop is only for supplied /input SVGs)" % os.path.basename(source))
+      continue
     # B04 numeric grounding guard on svgop set_text
     b04_blocked = False
     try:
@@ -2050,9 +2114,10 @@ def _render_compose_item(paths, state, ledger, fig, name, stage, items_by_id, it
     sub_default = ""
     if src_item and src_item.get("svg") and os.path.isfile(src_item["svg"]):
       svg_path = src_item["svg"]
-      min_pt = src_item.get("smallest_text_pt")
-      if min_pt is None:
-        min_pt = tf_out.svg_min_text_pt(svg_path, src_item.get("page_mm"))
+      est_pt = src_item.get("smallest_text_pt")
+      act_pt = tf_out.svg_min_text_pt(svg_path, src_item.get("page_mm"))
+      pts_c = [float(x) for x in (est_pt, act_pt) if isinstance(x, (int, float)) and x > 0]
+      min_pt = min(pts_c) if pts_c else None
       src_name = src_item["name"]
       consumed_ids.add(src_item["fig"])
       merged_fig_ids.append(src_item["fig"])
@@ -2194,13 +2259,14 @@ def _render_compose_item(paths, state, ledger, fig, name, stage, items_by_id, it
   return item, consumed_ids
 
 
-def cmd_build(paths, argv, started, note="", title="BUILD"):
+def cmd_build(paths, argv, started, note="", title="BUILD", undo_cursor=None):
   state, units = load_all(paths)
   prefix = command_prefix(state)
   if not state.get("tools"):
     emit(["The work folder has no state yet."], "%s start" % prefix)
     return 0
   state["invocations"] = state.get("invocations", 0) + 1
+  state["undo_cursor"] = undo_cursor if title.startswith("UNDO") else None
   spec_loaded = tf_core.load_spec(paths)
   ledger = tf_core.run_rules(spec_loaded, units) if spec_loaded.records else spec_loaded
   if not ledger.records:
@@ -2311,13 +2377,17 @@ def cmd_undo(paths, argv, started):
     complete = sorted((int(k) for k, v in state.get("snapshots", {}).items()
                if v.get("status") == "complete" and v.get("by") == "build"), reverse=True)
     if complete and number is None:
-      msg = "Current spec files already match complete build %d; nothing to undo." % complete[0]
+      if state.get("undo_cursor") is not None:
+        msg = "Already at earliest restorable complete build %d (all complete builds kept: %s); nothing further to undo." % (
+          int(state["undo_cursor"]), ", ".join(str(n) for n in complete))
+      else:
+        msg = "Current spec files already match complete build %d (no earlier complete build to undo to)." % complete[0]
     elif number is not None:
       msg = "Build %d is not a restorable complete build (complete builds kept: %s)." % (
         number, ", ".join(str(n) for n in complete) or "none")
     else:
       msg = "No earlier complete build is kept to undo to."
-    emit([msg], "answer now if the figure is complete, or write a new spec file in %s and run: %s build" % (
+    emit([msg], "answer now if the figure is complete, or write a new spec file in %s and run unpiped: %s build" % (
       paths.spec.replace("\\", "/"), prefix))
     return 0
   shot = state["snapshots"][str(target)]
@@ -2328,8 +2398,11 @@ def cmd_undo(paths, argv, started):
   restored = sorted(n for n in os.listdir(saved_dir) if os.path.isfile(os.path.join(saved_dir, n)))
   for name in restored:
     shutil.copyfile(os.path.join(saved_dir, name), os.path.join(paths.spec, name))
-  note = "Restored %d spec file(s) from complete build %d." % (len(restored), target)
-  return cmd_build(paths, [], started, note=note, title="UNDO (build %d)" % target)
+  earlier = sorted((int(k) for k, v in state.get("snapshots", {}).items()
+            if int(k) < target and v.get("status") == "complete" and v.get("by") == "build"), reverse=True)
+  earlier_s = (" Earlier complete builds: %s (use 'undo N' for a specific build; do NOT loop undo)." % ", ".join(str(n) for n in earlier)) if earlier else " (Earliest complete build; do NOT call undo again)."
+  note = "Restored %d spec file(s) from complete build %d.%s" % (len(restored), target, earlier_s)
+  return cmd_build(paths, [], started, note=note, title="UNDO (build %d)" % target, undo_cursor=target)
 
 
 def cmd_adopt(paths, argv, started):
@@ -2456,7 +2529,7 @@ def main(argv=None):
     if os.environ.get("TRACEFIG_FAULT") == command:          # used by selftest to prove the crash path
       raise RuntimeError("fault injected by selftest")
     if command in ("show", "build", "undo", "adopt", "help"):
-      count_call(paths, started)
+      count_call(paths, started, command)
     if command == "start":
       return cmd_start(paths, rest)
     if command == "show":
@@ -2479,7 +2552,7 @@ def main(argv=None):
   finally:
     if tracked:
       try:
-        end_call(paths)
+        end_call(paths, command)
       except Exception:
         pass
 
