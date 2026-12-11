@@ -11,7 +11,7 @@ import re
 import time
 import unicodedata
 
-VERSION = "0.4.8"
+VERSION = "0.4.0"
 MIN_TEXT_PT = 6.0          # smallest text a delivered figure may show (gating, K3)
 MAX_PAGE_HEIGHT_MM = 297.0
 
@@ -215,7 +215,7 @@ NUMBER = re.compile(
   r"(?<![\w.])(?:"
   r"[-+]?10\s*\^\s*[-+]?\d+|"
   r"[-+]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:[.,]\d+)?"
-  r"(?:\s*[x\u00d7*]\s*10\s*\^\s*[-+]?\d+|e[-+]?\d+)?"
+  r"(?:\s*[x\u00d7*\u00b7\u22c5]\s*10\s*\^\s*[-+]?\d+|e[-+]?\d+)?"
   r")",
   re.IGNORECASE,
 )
@@ -223,7 +223,7 @@ NUMBER = re.compile(
 
 def _translate_sup_pow10(text):
   s = _SUP_AFTER_10.sub(lambda m: "10^" + m.group(1).translate(SUPERSCRIPT), str(text or ""))
-  s = re.sub(u"(?<=\\d)(\\s*[x\u00d7*]\\s*10)([-\u2212\u2013+])(\\d{1,3})(?![\\d.])",
+  s = re.sub(u"(?<=\\d)(\\s*[x\u00d7*\u00b7\u22c5]\\s*10)([-\u2212\u2013+])(\\d{1,3})(?![\\d.])",
          lambda m: m.group(1) + "^" + ("-" if m.group(2) in u"-\u2212\u2013" else "+") + m.group(3), s, flags=re.I)
   return re.sub(u"(?<![A-Za-z0-9.])10\u2212(\\d{1,3})(?![\\d.])", r"10^-\1", s)
 
@@ -247,7 +247,7 @@ def to_float(token):
       return val if math.isfinite(val) else None
     except (ValueError, OverflowError):
       return None
-  match = re.match(r"^(.*?)[x\u00d7*]10\^([-+]?\d+)$", token)
+  match = re.match(r"^(.*?)[x\u00d7*\u00b7\u22c5]10\^([-+]?\d+)$", token)
   if match:
     token, power = match.group(1), int(match.group(2))
     if abs(power) > 308:
@@ -265,38 +265,26 @@ def to_float(token):
 
 def numbers_in(text):
   """Numbers found in a text, as normalised floats so that 60, 60.0 and 6e1 compare equal. Handles Unicode
-    superscript powers of 10 (10^-3, 1.5 x 10^-3) and PDF-flattened dot/minus scientific notation (5·10-10, 7 · 109)
-    without corrupting dimensions such as 10x100 mm."""
+    superscript powers of 10 (10^-3, 1.5 x 10^-3) without corrupting dimensions such as 10x100 mm."""
   found = set()
   raw = _translate_sup_pow10(text)
-  nraw = norm(raw)
-  cleaned = _split_comma_lists(re.sub(u"(?<=[\\d\\s])[x\u00d7*\u00b7\u22c5](?=\\s*\\d)", " x ", nraw))
+  cleaned = _split_comma_lists(re.sub(u"(?<=[\\d\\s])[x\u00d7*\u00b7\u22c5](?=\\s*\\d)", " x ", norm(raw)))
   for match in NUMBER.finditer(cleaned):
     value = to_float(match.group(0))
     if value is not None and math.isfinite(value):
       found.add(float("%.9g" % abs(value)))
-  # PDF-flattened scientific notation: 5·10-10, 5x10-10, 10-2, and dot-multiplied 7 · 109 (superscript flattened)
-  for m in re.finditer(u"(?:(?P<a>\\d+(?:\\.\\d+)?)\\s*[x\u00d7*\u00b7\u22c5]\\s*)?10(?P<e>-\\d{1,2})(?!\\d)", nraw):
-    try:
-      coef = float(m.group("a")) if m.group("a") else 1.0
-      val = coef * (10.0 ** int(m.group("e")))
-      if math.isfinite(val):
-        found.add(float("%.9g" % abs(val)))
-    except (ValueError, OverflowError):
-      pass
-  for m in re.finditer(u"(?P<a>\\d+(?:\\.\\d+)?)\\s*[\u00b7\u22c5]\\s*10(?P<e>[1-9]|1\\d|2[0-4])(?![\\d.])", nraw):
-    try:
-      val = float(m.group("a")) * (10.0 ** int(m.group("e")))
-      if math.isfinite(val):
-        found.add(float("%.9g" % abs(val)))
-    except (ValueError, OverflowError):
-      pass
+  for m_flat in re.finditer(u"(?<![\\w.])(\\d+(?:\\.\\d+)?)\\s*[\u00d7\u00b7\u22c5*]\\s*10(\\d{1,2})(?![\\d.])", raw):
+    exp_v = int(m_flat.group(2))
+    if 1 <= exp_v <= 24:
+      val_f = float(m_flat.group(1)) * (10.0 ** exp_v)
+      if math.isfinite(val_f):
+        found.add(float("%.9g" % abs(val_f)))
   return found
 
 
 _SCI_UNIT_PREFIX_RE = re.compile(
   u"^\\s*("
-  u"[x\u00d7*]\\s*10(?:\\s*\\^?\\s*[-+\u2212\u2013]?\\d+|[\u2070\u00b9\u00b2\u00b3\u2074\u2075\u2076\u2077\u2078\u2079\u207a\u207b]+)"
+  u"[x\u00d7*\u00b7\u22c5]\\s*10(?:\\s*\\^?\\s*[-+\u2212\u2013]?\\d+|[\u2070\u00b9\u00b2\u00b3\u2074\u2075\u2076\u2077\u2078\u2079\u207a\u207b]+)"
   u"|10(?:\\s*\\^\\s*[-+\u2212\u2013]?\\d+|\\s*[-\u2212\u2013]\\d+|[\u2070\u00b9\u00b2\u00b3\u2074\u2075\u2076\u2077\u2078\u2079\u207a\u207b]+)"
   u"|[eE][-+]?\\d+"
   u")(?:\\s+(.*)|\\s*)$"
@@ -339,9 +327,6 @@ def _param_unit_tail(unit_raw):
 
 
 _DIMLESS_UNITS = frozenset(("", "-", u"\u2013", u"\u2014", "none", "n/a", "dimensionless", "unitless"))
-_NO_SPACE_UNITS = frozenset((u"%", u"\u2030", u"\u00b0", u"\u2032", u"\u2033"))
-_LEAD_CMP_RE = re.compile(u"^(?:<=|>=|!=|[<>=~]|\u2264|\u2265|\u2248|\u2260)")
-_TRAIL_CMP_RE = re.compile(u"\\s*(<=|>=|!=|[<>=~]|\u2264|\u2265|\u2248|\u2260)\\s*$")
 
 
 def format_param_text(record):
@@ -351,30 +336,16 @@ def format_param_text(record):
   v_str = "" if v_raw is None else str(v_raw)
   u_raw = record.get("u")
   u_str = "" if u_raw in (None, "") else str(u_raw).strip()
-  k_cmp = ""
-  m_k = _TRAIL_CMP_RE.search(k_str)
-  if m_k and k_str[:m_k.start()].strip():
-    k_cmp = m_k.group(1)
-    k_str = k_str[:m_k.start()].rstrip()
   if v_str.strip().lower() in _NR_PARAM_VALUES:
     return "%s = %s" % (k_str, v_str)
   if u_str == "n" and _REP_KEY_RE.search(k_str) and re.search(r"\d", v_str):
     if k_str.strip().lower() == "n":
       return "n = %s" % v_str.strip()
     return "%s: n = %s" % (k_str, v_str.strip())
+  unit = "" if u_str.lower() in _DIMLESS_UNITS else (" " + u_str)
   v_clean = v_str.strip()
-  if u_str.lower() in _DIMLESS_UNITS:
-    unit = ""
-  elif u_str in _NO_SPACE_UNITS:
-    unit = "" if v_clean.endswith(u_str) else u_str
-  elif len(u_str) >= 2 and u_str[0] in _NO_SPACE_UNITS and u_str[1] == " ":
-    unit = u_str
-  else:
-    unit = " " + u_str
-  if v_clean and _LEAD_CMP_RE.match(v_clean):
+  if v_clean and re.match(u"^(?:[<>=~]|\u2264|\u2265|\u2248|\u2260)", v_clean):
     return "%s %s%s" % (k_str, v_clean, unit)
-  if k_cmp and k_cmp != "=":
-    return "%s %s %s%s" % (k_str, k_cmp, v_clean or v_str, unit)
   return "%s = %s%s" % (k_str, v_str, unit)
 
 
@@ -421,13 +392,8 @@ def stem(word):
   return word
 
 
-def _prep_sent_from_norm(text_norm):
-  """Lowercase formula/Greek-normalized sentence string used by mentions() and key_words()."""
-  return re.sub(r"\s+", " ", _norm_greek_lower(_collapse_spaced_formulas_lower(text_norm)).replace("_", " ")).strip()
-
-
-def _key_words_from_sent(sent):
-  s = sent
+def key_words(text):
+  s = re.sub(r"\s+", " ", _norm_greek_lower(_collapse_spaced_formulas_lower(norm(text))).replace("_", " ")).strip()
   for pat, repl in _BIO_BIND:
     s = pat.sub(repl, s)
   out = []
@@ -442,40 +408,18 @@ def _key_words_from_sent(sent):
   return out
 
 
-def key_words(text):
-  return _key_words_from_sent(_prep_sent_from_norm(norm(text)))
-
-
 def has_cjk(text):
   return bool(re.search(u"[\u3400-\u9fff\u3040-\u30ff\uac00-\ud7af]", str(text or "")))
 
 
-def _build_prefix5(words_iter):
-  """Map 5-char prefix -> list of eligible stem words (no '_' and no digits/Greek) for O(1) word_present()."""
-  idx = {}
-  for w in words_iter:
-    if len(w) >= 5 and "_" not in w and not _STRICT_WORD_RE.search(w):
-      idx.setdefault(w[:5], []).append(w)
-  return idx
-
-
-def word_present(word, sentence_words, prefix5=None):
+def word_present(word, sentence_words):
   if word in sentence_words:
     return True
   if "_" in word or _STRICT_WORD_RE.search(word):
     return False
   if len(word) >= 5:
-    p5 = word[:5]
-    if prefix5 is not None:
-      cands = prefix5.get(p5)
-      if not cands:
-        return False
-      for other in cands:
-        if len(os.path.commonprefix([word, other])) >= 0.7 * min(len(word), len(other)):
-          return True
-      return False
     for other in sentence_words:
-      if "_" not in other and not _STRICT_WORD_RE.search(other) and len(other) >= 5 and other[:5] == p5:
+      if "_" not in other and not _STRICT_WORD_RE.search(other) and len(other) >= 5 and other[:5] == word[:5]:
         if len(os.path.commonprefix([word, other])) >= 0.7 * min(len(word), len(other)):
           return True
   return False
@@ -487,119 +431,42 @@ _TAIL_STOPWORDS = frozenset((
 ))
 
 
-_P_PREFIX_RE = re.compile(u"(?<![a-z0-9\u03b1-\u03c9])p-$")
-_NAMES_CACHE = {}
-
-
-def _compile_names(names_key):
-  cached = _NAMES_CACHE.get(names_key)
-  if cached is not None:
-    return cached
-  expanded = list(names_key)
-  for raw in names_key:
-    stripped = re.sub(u"[\uff08(][^\uff09)]*[\uff09)]", " ", raw).strip()
+def mentions(names, sentence_norm, sentence_words=None, sentence_raw=None):
+  """Whether a sentence names an element. Symmetrically normalizes Greek names while keeping IL-1α != IL-1β, p-AMPK != AMPK, IF != if."""
+  raw_s = str(sentence_norm or "")
+  raw_probe = str(sentence_raw) if sentence_raw is not None else raw_s
+  probe_has_upper = any("A" <= ch <= "Z" for ch in raw_probe)
+  has_upper = any("A" <= ch <= "Z" or u"\u0391" <= ch <= u"\u03a9" for ch in raw_s)
+  sent = re.sub(r"\s+", " ", _norm_greek_lower(_collapse_spaced_formulas_lower(norm(raw_s) if has_upper else raw_s)).replace("_", " ")).strip()
+  if sentence_words is None:
+    sentence_words = set(key_words(sent))
+  squeezed, squeezed_np, expanded = None, None, list(names)
+  for name in names:
+    raw = str(name or "")
+    stripped = re.sub(u"[（(][^）)]*[）)]", " ", raw).strip()
     if stripped and stripped != raw.strip() and (
       (len(squeeze(stripped)) >= 3) if has_cjk(stripped) else (len(key_words(stripped)) >= 2)
     ):
       expanded.append(stripped)
-  compiled = []
-  for raw in expanded:
-    raw_name = raw.strip()
-    name_norm = _prep_sent_from_norm(norm(raw_name))
+    if ":" in raw:
+      for seg in re.split(r"[:;,]+", raw):
+        seg = seg.strip()
+        if seg and seg != raw.strip() and (
+          (len(squeeze(seg)) >= 3) if has_cjk(seg) else (len(seg) >= 5 and (len(key_words(seg)) >= 2 or re.search(r"[A-Z][a-zA-Z0-9]*-\w+|\d", seg)))
+        ):
+          if seg not in expanded:
+            expanded.append(seg)
+  for name in expanded:
+    raw_name = str(name or "").strip()
+    name_norm = re.sub(r"\s+", " ", _norm_greek_lower(_collapse_spaced_formulas_lower(norm(raw_name))).replace("_", " ")).strip()
     if not name_norm:
       continue
     if has_cjk(name_norm):
-      compiled.append(("cjk", raw_name, name_norm, squeeze(name_norm), None, None, None))
-    elif len(raw_name) <= 3 and raw_name.isupper() and name_norm in _AMBIG_LOWER_ACRONYMS:
-      acro_re = re.compile(r"(?<![A-Za-z0-9])%s(?![A-Za-z0-9])" % re.escape(raw_name))
-      compiled.append(("acro", raw_name, name_norm, None, acro_re, None, None))
-    else:
-      pat_re = re.compile(u"(?<![a-z0-9\u03b1-\u03c9])%s(?![a-z0-9\u03b1-\u03c9])" % re.escape(name_norm))
-      words = tuple((w, (len(w) >= 5 and "_" not in w and not _STRICT_WORD_RE.search(w))) for w in _key_words_from_sent(name_norm))
-      tail_re = None
-      if len(words) >= 4:
-        raw_toks = re.findall(u"[a-z\u03b1-\u03c90-9]+", name_norm)
-        if len(raw_toks) >= 2:
-          w1, w2 = raw_toks[-2], raw_toks[-1]
-          if (len(w1) >= 4 and len(w2) >= 4 and not w1.isdigit() and not w2.isdigit()
-              and w1 not in _TAIL_STOPWORDS and w2 not in _TAIL_STOPWORDS
-              and w1 not in STOPWORDS and w2 not in STOPWORDS):
-            tail_re = (w1, w2, re.compile(u"(?<![a-z0-9\u03b1-\u03c9])%s\\s+%s(?![a-z0-9\u03b1-\u03c9])" % (re.escape(w1), re.escape(w2))))
-      compiled.append(("lat", raw_name, name_norm, None, pat_re, words, tail_re))
-  res = tuple(compiled)
-  if len(_NAMES_CACHE) >= 2048:
-    _NAMES_CACHE.clear()
-  _NAMES_CACHE[names_key] = res
-  return res
-
-
-def _unit_norm(unit):
-  """Return cached norm(unit['text']) memoized on unit['_norm']."""
-  val = unit.get("_norm")
-  if val is None:
-    val = norm(unit.get("text", ""))
-    unit["_norm"] = val
-  return val
-
-
-def _unit_sent(unit):
-  """Return cached mentions-normalized sentence string memoized on unit['_sent']."""
-  val = unit.get("_sent")
-  if val is None:
-    val = _prep_sent_from_norm(_unit_norm(unit))
-    unit["_sent"] = val
-  return val
-
-
-def _unit_kw(unit):
-  """Return cached frozenset of keyword tokens memoized on unit['_kw']."""
-  val = unit.get("_kw")
-  if val is None:
-    val = frozenset(_key_words_from_sent(_unit_sent(unit)))
-    unit["_kw"] = val
-  return val
-
-
-def _unit_kw5(unit):
-  """Return cached 5-char prefix index for O(1) word_present() memoized on unit['_kw5']."""
-  val = unit.get("_kw5")
-  if val is None:
-    val = _build_prefix5(_unit_kw(unit))
-    unit["_kw5"] = val
-  return val
-
-
-def _unit_nums(unit):
-  """Return cached numbers_in(unit['text']) memoized on unit['_nums']."""
-  val = unit.get("_nums")
-  if val is None:
-    val = frozenset(numbers_in(unit.get("text", "")))
-    unit["_nums"] = val
-  return val
-
-
-def mentions(names, sentence_norm, sentence_words=None, sentence_raw=None, _sent_prepped=False, _prefix5=None):
-  """Whether a sentence names an element. Symmetrically normalizes Greek names while keeping IL-1α != IL-1β, p-AMPK != AMPK, IF != if."""
-  if not names:
-    return False
-  raw_s = str(sentence_norm or "")
-  if _sent_prepped:
-    sent = raw_s
-  else:
-    has_upper = any("A" <= ch <= "Z" or u"\u0391" <= ch <= u"\u03a9" for ch in raw_s)
-    sent = _prep_sent_from_norm(norm(raw_s) if has_upper else raw_s)
-  if not sent:
-    return False
-  raw_probe = str(sentence_raw) if sentence_raw is not None else raw_s
-  probe_has_upper = None
-  squeezed, squeezed_np = None, None
-  compiled = _compile_names(tuple(str(n or "") for n in names))
-  for kind, raw_name, name_norm, sq_name, pat_re, words, tail_re in compiled:
-    if kind == "cjk":
       if name_norm in sent:
         return True
       if squeezed is None:
         squeezed = squeeze(sent)
+      sq_name = squeeze(name_norm)
       if sq_name in squeezed:
         return True
       if len(sq_name) >= 4:
@@ -609,43 +476,30 @@ def mentions(names, sentence_norm, sentence_words=None, sentence_raw=None, _sent
         if sq_name in squeezed_np:
           return True
       continue
-    if kind == "acro":
-      if probe_has_upper is None:
-        probe_has_upper = any("A" <= ch <= "Z" for ch in raw_probe)
-      if probe_has_upper and pat_re.search(raw_probe):
+    if len(raw_name) <= 3 and raw_name.isupper() and name_norm in _AMBIG_LOWER_ACRONYMS:
+      if probe_has_upper and re.search(r"(?<![A-Za-z0-9])%s(?![A-Za-z0-9])" % re.escape(raw_name), raw_probe):
         return True
       if not probe_has_upper and name_norm == "if" and _IF_ASSAY_CTX.search(sent):
         return True
       continue
-    if name_norm in sent:
-      for m in pat_re.finditer(sent):
-        if not name_norm.startswith("p-") and _P_PREFIX_RE.search(sent[:m.start()]):
-          continue
-        return True
-    if words:
-      if sentence_words is None:
-        sentence_words = set(_key_words_from_sent(sent))
-      if _prefix5 is None and len(sentence_words) >= 32:
-        _prefix5 = _build_prefix5(sentence_words)
-      n_w = len(words)
-      req = n_w if n_w <= 2 else int(math.ceil(0.6 * n_w))
-      hits = 0
-      for wi, (w, can_p5) in enumerate(words):
-        if w in sentence_words:
-          hits += 1
-        elif can_p5:
-          if _prefix5 is not None:
-            cands = _prefix5.get(w[:5])
-            if cands and any(len(os.path.commonprefix([w, o])) >= 0.7 * min(len(w), len(o)) for o in cands):
-              hits += 1
-          elif word_present(w, sentence_words):
-            hits += 1
-        if hits >= req:
-          return True
-        if hits + (n_w - wi - 1) < req:
-          break
-    if tail_re is not None and tail_re[0] in sent and tail_re[1] in sent and tail_re[2].search(sent):
+    pat = u"(?<![a-z0-9\u03b1-\u03c9])%s(?![a-z0-9\u03b1-\u03c9])" % re.escape(name_norm)
+    for m in re.finditer(pat, sent):
+      if not name_norm.startswith("p-") and re.search(u"(?<![a-z0-9\u03b1-\u03c9])p-$", sent[:m.start()]):
+        continue
       return True
+    words = key_words(name_norm)
+    if words and sum(1 for w in words if word_present(w, sentence_words)) >= (len(words) if len(words) <= 2 else int(math.ceil(0.6 * len(words)))):
+      return True
+    if len(words) >= 4:
+      raw_toks = re.findall(u"[a-z\u03b1-\u03c90-9]+", name_norm)
+      if len(raw_toks) >= 2:
+        w1, w2 = raw_toks[-2], raw_toks[-1]
+        if (len(w1) >= 4 and len(w2) >= 4 and not w1.isdigit() and not w2.isdigit()
+            and w1 not in _TAIL_STOPWORDS and w2 not in _TAIL_STOPWORDS
+            and w1 not in STOPWORDS and w2 not in STOPWORDS):
+          tail_pat = u"(?<![a-z0-9\u03b1-\u03c9])%s\\s+%s(?![a-z0-9\u03b1-\u03c9])" % (re.escape(w1), re.escape(w2))
+          if re.search(tail_pat, sent):
+            return True
   return False
 
 
@@ -791,7 +645,7 @@ class Units(object):
     return [u for u in self.evidence() if u["id"] not in parents]
 
   def dump(self):
-    return {"items": [dict((k, v) for k, v in u.items() if not k.startswith("_")) for u in self.items], "files": self.files}
+    return {"items": self.items, "files": self.files}
 
   @classmethod
   def load(cls, data):
@@ -895,35 +749,6 @@ def _import_fitz():
   except ImportError:
     import fitz
     return fitz
-
-
-PDF_DRAWINGS_MAX_RAW = 150000
-PDF_DRAWINGS_MAX_XO = 50000
-PDF_PIXMAP_MAX_RAW = 1500000
-PDF_PIXMAP_MAX_XO = 180000
-
-
-def pdf_page_vector_guard(doc, page):
-  """Inspect page stream length and max Form-XObject stream length (RT1-06 dual-threshold guard).
-  Returns (raw_len, max_xo, allow_drawings, allow_pixmap):
-    - allow_drawings: raw_len <= 150_000 and max_xo <= 50_000 (prevents get_drawings() DoS on dense vector plots)
-    - allow_pixmap:   raw_len <= 1_500_000 and max_xo <= 180_000 (permits fast passive 150-180 DPI page renders)
-  """
-  try:
-    raw_len = len(page.read_contents() or b"")
-  except Exception:
-    raw_len = 0
-  max_xo = 0
-  try:
-    for xo in (page.get_xobjects() or ()):
-      rs = doc.xref_stream_raw(xo[0])
-      if rs and len(rs) > max_xo:
-        max_xo = len(rs)
-  except Exception:
-    pass
-  allow_drawings = (raw_len <= PDF_DRAWINGS_MAX_RAW) and (max_xo <= PDF_DRAWINGS_MAX_XO)
-  allow_pixmap = (raw_len <= PDF_PIXMAP_MAX_RAW) and (max_xo <= PDF_PIXMAP_MAX_XO)
-  return raw_len, max_xo, allow_drawings, allow_pixmap
 
 
 def pdf_pages(path):
@@ -2429,39 +2254,15 @@ def load_spec(paths):
       if kind == "drop":
         target = str(obj.get("id"))
         cascade = bool(obj.get("cascade"))
-        if not cascade:
-          order = [r for r in order if str(r.get("id")) != target]
-        else:
-          dropped_ids = {target}
-          for _ in range(4):
-            before_n = len(dropped_ids)
-            for r in order:
-              rid = r.get("id")
-              if rid is None:
-                continue
-              rs = str(rid)
-              if rs in dropped_ids:
-                continue
-              rt = r.get("t")
-              if (
-                (r.get("fig") is not None and str(r.get("fig")) in dropped_ids)
-                or (r.get("group") is not None and str(r.get("group")) in dropped_ids)
-                or (rt == "param" and r.get("of") is not None and str(r.get("of")) in dropped_ids)
-                or (rt in ("edge", "rel") and ((r.get("a") is not None and str(r.get("a")) in dropped_ids) or (r.get("b") is not None and str(r.get("b")) in dropped_ids)))
-                or (rt in ("note", "dim") and r.get("at") is not None and str(r.get("at")) in dropped_ids)
-              ):
-                dropped_ids.add(rs)
-            if len(dropped_ids) == before_n:
-              break
-          order = [
-            r for r in order
-            if str(r.get("id")) not in dropped_ids
-            and not (r.get("fig") is not None and str(r.get("fig")) in dropped_ids)
-            and not (r.get("group") is not None and str(r.get("group")) in dropped_ids)
-            and not (r.get("t") == "param" and r.get("of") is not None and str(r.get("of")) in dropped_ids)
-            and not (r.get("t") in ("edge", "rel") and ((r.get("a") is not None and str(r.get("a")) in dropped_ids) or (r.get("b") is not None and str(r.get("b")) in dropped_ids)))
-            and not (r.get("t") in ("note", "dim") and r.get("at") is not None and str(r.get("at")) in dropped_ids)
-          ]
+        order = [
+          r for r in order
+          if str(r.get("id")) != target and not (
+            cascade and (
+              (r.get("t") == "param" and r.get("of") is not None and str(r.get("of")) == target)
+              or (r.get("t") in ("edge", "rel") and ((r.get("a") is not None and str(r.get("a")) == target) or (r.get("b") is not None and str(r.get("b")) == target)))
+            )
+          )
+        ]
         continue
       bad_scalar = False
       for ref in SCALAR_REF_FIELDS:
@@ -2906,33 +2707,67 @@ def _is_latin_prose(text):
   return False
 
 
+_LOOP_LABEL_RE = re.compile(
+  r"(?:\b(?:return(?:s|ed|ing)?|loop(?:s|ed|ing)?|feedback|recycle[ds]?|recycling|"
+  r"circulat\w*|recirculat\w*|reflux|"
+  r"back(?!(?:\s*-?\s*pressure|ground|bone|scatter|side|plane|light|up)))\b|"
+  "\u56de\u6d41|\u5faa\u73af|\u8fd4\u56de|\u53cd\u9988)",
+  re.IGNORECASE,
+)
+
+_B32_REACTION_RE = re.compile(
+  r"(?:<->|<=>|->|" "\u21cc|\u21c4|\u2194|\u2192|"
+  r"\b(?:dissociation|reaction|splitting|reduction|oxidation|synthesis|hydrolysis|electrolysis|"
+  r"phosphorylation|dehydrogenation|hydrogenation|methanation|fermentation|polymerization|cleavage|conversion|reforming)\b|"
+  "\u89e3\u79bb|\u53cd\u5e94|\u5206\u89e3|\u8fd8\u539f|\u6c27\u5316|\u5408\u6210|\u6c34\u89e3|\u7535\u89e3)",
+  re.IGNORECASE,
+)
+_B32_CATALYST_RE = re.compile(
+  r"(?:\b(?:co-?catalyst|photocatalyst|electrocatalyst|biocatalyst|catalyst|catalytic|"
+  r"enzyme|ribozyme|oxide|"
+  r"kinase|ligase|polymerase|synthase|synthetase|reductase|oxidase|dehydrogenase|hydrolase|transferase|protease|phosphatase|atpase|catalase|peroxidase)\b|"
+  r"\b(?:pt|pd|ru|ir|rh|au|ni)/(?:c|al2o3|sio2|tio2)\b|"
+  r"\b(?:tio2|irox|iro2|ceo2|hfo2|sio2|zro2|zno|mno2|sno2|ruo2|al2o3|fe2o3|fe3o4|cuo|nio|co3o4|v2o5|wo3|moo3)\b|"
+  "\u50ac\u5316\u5242|\u50ac\u5316\u5c42|\u91d1\u5c5e\u6c27\u5316\u7269|\u9176)",
+  re.IGNORECASE,
+)
+_B32_FEED_LBL_RE = re.compile(
+  r"(?:\b(?:feed|inlet|supply|intake|delivery)\b|" "\u8fdb\u6599|\u8fdb\u6c14|\u4f9b\u6c14|\u4f9b\u6599|\u5165\u53e3)",
+  re.IGNORECASE,
+)
+_B32_OUTLET_LBL_RE = re.compile(
+  r"(?:\b(?:exhaust|outlet|waste|return(?:s|ed|ing)?|effluent|product|drain|vent|purge|off-?gas|"
+  r"permeate|retentate|distillate|bottoms|outflow|discharge|recycle[ds]?|recirculat\w*)\b|"
+  "\u51fa\u53e3|\u6392\u6c14|\u5e9f|\u56de\u6d41|\u4ea7\u7269)",
+  re.IGNORECASE,
+)
+_B32_SUPPLY_CHAMBER_RE = re.compile(
+  r"\b(?:gas|feed|inlet|supply)\s+(?:chambers?|channels?|plenums?)\b",
+  re.IGNORECASE,
+)
+_B32_CONSUMER_RE = re.compile(
+  r"(?:\b(?:electrode|gde|reactor|photoreactor|microreactor|cell|chamber|column|bioreactor|"
+  r"fermenter|fermentor|stack|membrane|electrolyzer|electrolyser)\b|"
+  "\u7535\u6781|\u53cd\u5e94\u5668|\u53cd\u5e94\u91dc|\u7535\u89e3\u69fd|\u7535\u6c60|\u8154\u5ba4|\u8272\u8c31\u67f1|\u7cbe\u998f\u5854|\u751f\u7269\u53cd\u5e94\u5668|\u819c)",
+  re.IGNORECASE,
+)
+_B32_SUPPLY_RE = re.compile(
+  r"(?:\b(?:supply|tank|cylinder|reservoir|source|inlet|feed|gas\s+(?:bottle|chamber|channel|line|manifold)|h2|n2|o2|air)\b|"
+  "\u6c14\u74f6|\u94a2\u74f6|\u50a8\u7f50|\u6c14\u6e90|\u8fdb\u6c14\u53e3|\u8fdb\u6599\u53e3|\u6c14\u5ba4)",
+  re.IGNORECASE,
+)
+_B32_SUPPLY_TAIL_RE = re.compile(r"\b(?:tank|cylinder|reservoir|bottle|source|supply)\s*$", re.IGNORECASE)
+
+
 def run_rules(ledger, units):
   """Check the ledger against the sources. Fills ledger.findings; marks records with '_skip' (not drawn)
     or '_value_withheld' (the value of a param is not drawn)."""
-  cc = getattr(units, "_corpus_cache", None)
-  c_sig = (len(units.items), units.items[-1]["id"] if units.items else None)
-  if cc is None or cc.get("sig") != c_sig:
-    evidence = units.evidence()
-    corpus_raw = " ".join(u["text"] for u in evidence)
-    corpus_norm = " ".join(_unit_norm(u) for u in evidence)
-    corpus_sent = " ".join(_unit_sent(u) for u in evidence)
-    corpus_numbers = numbers_in(corpus_raw)
-    corpus_squeezed = squeeze(corpus_norm)
-    cc = {
-      "sig": c_sig, "raw": corpus_raw, "norm": corpus_norm, "sent": corpus_sent,
-      "numbers": corpus_numbers, "squeezed": corpus_squeezed, "words": None, "kw5": None,
-    }
-    try:
-      units._corpus_cache = cc
-    except Exception:
-      pass
-  corpus_raw = cc["raw"]
-  corpus_norm = cc["norm"]
-  corpus_sent = cc["sent"]
-  corpus_numbers = cc["numbers"]
-  corpus_squeezed = cc["squeezed"]
-  corpus_words = cc["words"]
-  corpus_kw5 = cc["kw5"]
+  evidence = units.evidence()
+  corpus_raw = " ".join(u["text"] for u in evidence)
+  corpus_norm = " ".join(norm(u["text"]) for u in evidence)
+  corpus_numbers = numbers_in(corpus_raw)
+  corpus_squeezed = squeeze(corpus_norm)
+  corpus_words = None
   done = acked(ledger)
   drawn_kinds = ("node", "edge", "group", "param", "note", "rel")
   by_parent = {}
@@ -3043,31 +2878,20 @@ def run_rules(ledger, units):
     # B03 label terms
     if record["t"] in ("node", "group") and not image_evidence:
       names = names_of(record)
-      if len(cited) == 1:
-        cited_raw = cited[0]["text"]
-        cited_sent = _unit_sent(cited[0])
-        cited_kw = _unit_kw(cited[0])
-        cited_kw5 = _unit_kw5(cited[0])
-      else:
-        cited_raw = " ".join(u["text"] for u in cited)
-        cited_sent = _prep_sent_from_norm(norm(cited_raw)) if cited_raw else ""
-        cited_kw = None
-        cited_kw5 = None
+      cited_raw = " ".join(u["text"] for u in cited)
+      cited_norm = norm(cited_raw)
       if record["t"] == "group":
         # a heading the drawer chose to organise the figure: a layout aid, not a claim about the source
-        if not (cited and mentions(names, cited_sent, cited_kw, sentence_raw=cited_raw, _sent_prepped=True, _prefix5=cited_kw5)):
+        if not (cited and mentions(names, cited_norm, sentence_raw=cited_raw)):
           record["_tier"] = "derived"
-      elif cited and mentions(names, cited_sent, cited_kw, sentence_raw=cited_raw, _sent_prepped=True, _prefix5=cited_kw5):
+      elif cited and mentions(names, cited_norm, sentence_raw=cited_raw):
         pass
       else:
         if corpus_words is None:
-          corpus_words = frozenset(_key_words_from_sent(corpus_sent))
-          corpus_kw5 = _build_prefix5(corpus_words)
-          cc["words"] = corpus_words
-          cc["kw5"] = corpus_kw5
-        if mentions(names, corpus_sent, corpus_words, sentence_raw=corpus_raw, _sent_prepped=True, _prefix5=corpus_kw5) or any(squeeze(n) in corpus_squeezed for n in names if has_cjk(n)):
+          corpus_words = set(key_words(corpus_norm))
+        if mentions(names, corpus_norm, corpus_words, sentence_raw=corpus_raw) or any(squeeze(n) in corpus_squeezed for n in names if has_cjk(n)):
           if cited:
-            better = next((u["id"] for u in sentences if mentions(names, _unit_sent(u), _unit_kw(u), sentence_raw=u["text"], _sent_prepped=True, _prefix5=_unit_kw5(u))), None)
+            better = next((u["id"] for u in sentences if mentions(names, norm(u["text"]), sentence_raw=u["text"])), None)
             ledger.find("B03", "WARN", record["id"], "the cited unit does not use the words of %r%s; cite the unit that "
                   "does, or put the source's own words in alias" % (record.get("label"), " (%s does)" % better if better else ""), hint=True)
         else:
@@ -3081,12 +2905,12 @@ def run_rules(ledger, units):
             and not latin_alnum.isdigit()
             and latin_core.lower() not in NOT_A_NAME
           )
-          if latin_valid and cited and mentions([latin_core], cited_sent, cited_kw, sentence_raw=cited_raw, _sent_prepped=True, _prefix5=cited_kw5):
+          if latin_valid and cited and mentions([latin_core], cited_norm, sentence_raw=cited_raw):
             pass
           elif lbl_has_cjk and not record.get("alias") and (
             not has_cjk(corpus_norm[:20000])
             or (cited_raw and not has_cjk(cited_raw))
-            or (latin_valid and mentions([latin_core], corpus_sent, corpus_words, sentence_raw=corpus_raw, _sent_prepped=True, _prefix5=corpus_kw5))
+            or (latin_valid and mentions([latin_core], corpus_norm, corpus_words, sentence_raw=corpus_raw))
           ):
             untranslated += 1
             translated_ids.add(record["id"])
@@ -3148,13 +2972,6 @@ def run_rules(ledger, units):
       ledger.find("B08", "WARN", note["id"], "this note repeats %s and is drawn twice; drop one of them" % notes_seen[key])
     notes_seen.setdefault(key, note["id"])
 
-  # Precompute per-node names & figure assignment once for B09/B19/B20/B21
-  node_names_map = dict((n["id"], names_of(n)) for n in nodes)
-  node_fig_map = dict((n["id"], ledger._effective_fig(n, first_fig_id)) for n in nodes)
-  nodes_by_fig = {}
-  for n in nodes:
-    nodes_by_fig.setdefault(node_fig_map[n["id"]], []).append(n)
-
   # B09 direction conflict, B21 endpoints (with parent-paragraph / adjacent-sentence check for sequence edges)
   for edge in edges:
     if edge.get("_tier") in ("assumed", "derived"):
@@ -3165,18 +2982,9 @@ def run_rules(ledger, units):
     if not cited or all(u["kind"] == "art" for u in cited):
       continue
     a, b = ledger.get(edge["a"]) or {}, ledger.get(edge["b"]) or {}
-    a_names = node_names_map.get(edge["a"]) if edge["a"] in node_names_map else names_of(a)
-    b_names = node_names_map.get(edge["b"]) if edge["b"] in node_names_map else names_of(b)
-    if len(cited) == 1:
-      edge_sent = _unit_sent(cited[0])
-      edge_kw = _unit_kw(cited[0])
-      edge_raw = cited[0]["text"]
-    else:
-      edge_raw = " ".join(u["text"] for u in cited)
-      edge_sent = _prep_sent_from_norm(norm(edge_raw))
-      edge_kw = frozenset(_key_words_from_sent(edge_sent))
-    has_a = mentions(a_names, edge_sent, edge_kw, sentence_raw=edge_raw, _sent_prepped=True)
-    has_b = mentions(b_names, edge_sent, edge_kw, sentence_raw=edge_raw, _sent_prepped=True)
+    a_names, b_names = names_of(a), names_of(b)
+    text = norm(" ".join(u["text"] for u in cited))
+    has_a, has_b = mentions(a_names, text), mentions(b_names, text)
     if not (has_a and has_b) and edge.get("kind", "sequence") == "sequence":
       ctx_parts = [u["text"] for u in cited]
       for u in cited:
@@ -3189,10 +2997,8 @@ def run_rules(ledger, units):
           for adj in (idx - 1, idx + 1):
             if 0 <= adj < len(sentences) and sentences[adj]["file"] == u["file"]:
               ctx_parts.append(sentences[adj]["text"])
-      ctx_raw = " ".join(ctx_parts)
-      ctx_sent = _prep_sent_from_norm(norm(ctx_raw))
-      ctx_kw = frozenset(_key_words_from_sent(ctx_sent))
-      if mentions(a_names, ctx_sent, ctx_kw, sentence_raw=ctx_raw, _sent_prepped=True) and mentions(b_names, ctx_sent, ctx_kw, sentence_raw=ctx_raw, _sent_prepped=True):
+      ctx_norm = norm(" ".join(ctx_parts))
+      if mentions(a_names, ctx_norm) and mentions(b_names, ctx_norm):
         continue
     if has_a != has_b:
       ledger.find("B21", "WARN", edge["id"], "relation_weakly_supported: the cited text names only %s; add s2 with a unit "
@@ -3203,7 +3009,7 @@ def run_rules(ledger, units):
             "units that name them (s, s2)" % (a.get("label"), b.get("label")), cited[0]["text"], hint=True)
     elif edge["id"] not in done and edge.get("kind") != "physical":
       for unit in cited:
-        verdict = direction_verdict(_unit_norm(unit), a_names, b_names)
+        verdict = direction_verdict(norm(unit["text"]), a_names, b_names)
         if verdict == "reversed":
           ledger.find("B09", "CONFLICT", edge["id"], "direction_conflict: the sentence states %s before %s" % (
             b.get("label"), a.get("label")), unit["text"])
@@ -3279,30 +3085,25 @@ def run_rules(ledger, units):
     if not cited or owner is None:
       continue
     value_numbers = _param_numbers(record)
-    holding = [u for u in expand_to_sentences(cited, units, by_parent) if value_numbers and (value_numbers & _unit_nums(u))]
+    holding = [u for u in expand_to_sentences(cited, units, by_parent) if value_numbers and value_numbers & numbers_in(u["text"])]
     if value_numbers and not holding:
       ledger.find("B20", "WARN", record["id"], "binding_unverified: the cited unit does not contain the value %s" % record.get("v"), cited[0]["text"], hint=True)
       continue
-    owner_names = node_names_map.get(owner["id"]) if owner["id"] in node_names_map else names_of(owner)
+    owner_names = names_of(owner)
     owner_cjk_names = [str(nm or "").strip() for nm in owner_names if has_cjk(nm) and len(str(nm or "").strip()) >= 5]
-    owner_fig = node_fig_map.get(owner["id"]) if owner["id"] in node_fig_map else ledger._effective_fig(owner, first_fig_id)
-    fig_nodes = nodes_by_fig.get(owner_fig, ())
+    owner_fig = ledger._effective_fig(owner, first_fig_id)
     ok = False
     conflict = None
     for unit in holding or cited:
       raw_txt = str(unit["text"] or "")
-      u_norm = _unit_norm(unit)
-      u_sent = _unit_sent(unit)
-      u_kw = _unit_kw(unit)
-      u_kw5 = _unit_kw5(unit)
-      if mentions(owner_names, u_sent, u_kw, sentence_raw=raw_txt, _sent_prepped=True, _prefix5=u_kw5):
+      text = norm(raw_txt)
+      if mentions(owner_names, text):
         ok = True
         break
-      if "(" in raw_txt or u"\uff08" in raw_txt:
-        text_noparen = norm(re.sub(u"[\uff08(][^\uff08\uff09()]{1,28}[\uff09)]", "", raw_txt))
-        if text_noparen != u_norm and mentions(owner_names, text_noparen):
-          ok = True
-          break
+      text_noparen = norm(re.sub(u"[\uff08(][^\uff08\uff09()]{1,28}[\uff09)]", "", raw_txt))
+      if text_noparen != text and mentions(owner_names, text_noparen):
+        ok = True
+        break
       if owner_cjk_names and value_numbers:
         paren_hit = False
         for pm in _CJK_HEAD_PAREN_RE.finditer(raw_txt):
@@ -3312,8 +3113,9 @@ def run_rules(ledger, units):
           if any(cn.startswith(head) for cn in owner_cjk_names):
             ambig = any(
               n["id"] != owner["id"]
-              and any(str(onm or "").strip().startswith(head) for onm in node_names_map.get(n["id"], ()))
-              for n in fig_nodes
+              and ledger._effective_fig(n, first_fig_id) == owner_fig
+              and any(str(onm or "").strip().startswith(head) for onm in names_of(n))
+              for n in nodes
             )
             if not ambig:
               paren_hit = True
@@ -3321,30 +3123,24 @@ def run_rules(ledger, units):
         if paren_hit:
           ok = True
           break
-      if conflict is None:
-        other_hit = next(
-          (n for n in fig_nodes if n["id"] != owner["id"]
-           and mentions(node_names_map[n["id"]], u_sent, u_kw, sentence_raw=raw_txt, _sent_prepped=True, _prefix5=u_kw5)),
-          None,
-        )
-        if other_hit is not None:
-          conflict = (unit, other_hit)
+      others = [n for n in nodes if n["id"] != owner["id"]
+            and ledger._effective_fig(n, first_fig_id) == owner_fig
+            and mentions(names_of(n), text)]
+      if others and conflict is None:
+        conflict = (unit, others[0])
     if ok:
       continue
     near = False
     for unit in holding or cited:
       index = position.get(unit["id"])
       if index is not None:
-        prev_u = [s for s in sentences[max(0, index - 2):index] if s["file"] == unit["file"]]
-        if prev_u:
-          before_sent = " ".join(_unit_sent(s) for s in prev_u)
-          before_kw = frozenset().union(*(_unit_kw(s) for s in prev_u))
-          if mentions(owner_names, before_sent, before_kw, sentence_raw=" ".join(s["text"] for s in prev_u), _sent_prepped=True):
-            near = True
+        before = " ".join(norm(s["text"]) for s in sentences[max(0, index - 2):index] if s["file"] == unit["file"])
+        if mentions(owner_names, before):
+          near = True
     if conflict and not near and record["id"] not in done:
       ledger.find("B19", "CONFLICT", record["id"], "binding_conflict: the sentence with %s names %s, not %s; move the "
-            "value to the part it belongs to, or ack with {\"t\":\"ack\",\"ids\":[\"%s\"],\"why\":\"...\"}" % (
-              record.get("v"), conflict[1].get("label"), owner.get("label"), record["id"]), conflict[0]["text"])
+            "value to the part it belongs to, or ack with the reason" % (
+              record.get("v"), conflict[1].get("label"), owner.get("label")), conflict[0]["text"])
     elif not near:
       ledger.find("B20", "WARN", record["id"], "binding_unverified: %s is not named near the value %s; cite the sentence "
             "that names both, or add the source's name of the part as alias" % (owner.get("label"), record.get("v")),
@@ -3354,6 +3150,8 @@ def run_rules(ledger, units):
   wo_units = [u for u in units.items if u["kind"] == "workorder" and is_requirement_leaf(u)]
   cited_wo = set()
   for req in ledger.of_type("req"):
+    if req.get("_skip"):
+      continue
     for uid in as_list(req.get("from")):
       unit = match_wo_unit(uid, units)
       if unit:
@@ -3364,20 +3162,29 @@ def run_rules(ledger, units):
             cited_wo.add(other["id"])
   ledger.uncited_workorder = [u["id"] for u in wo_units if u["id"] not in cited_wo]
 
-  # B26 step numbers against the direction of sequence edges (backward sequence edges cannot be silently acked)
+  # B26 step numbers against the direction of sequence (and non-loop material) edges
   step_of = {}
   for node in nodes:
     try:
       step_of[node["id"]] = float(str(node.get("n")).strip())
     except (TypeError, ValueError):
       pass
+  fig_has_recycle = set()
+  for edge in edges:
+    e_lbl_cond = "%s %s" % (edge.get("label") or "", edge.get("cond") or "")
+    if edge.get("kind") == "recycle" or _LOOP_LABEL_RE.search(e_lbl_cond):
+      fig_has_recycle.add(ledger._effective_fig(edge, first_fig_id))
   for edge in edges:
     kind = edge.get("kind", "sequence")
     a_n, b_n = step_of.get(edge["a"]), step_of.get(edge["b"])
-    if a_n is None or b_n is None or kind in ("recycle", "dependency", "signal", "physical", "activate", "inhibit", "catalyze", "bind") or b_n > a_n:
+    if a_n is None or b_n is None or kind not in ("sequence", "material") or b_n > a_n:
       continue
-    if kind != "sequence" and edge["id"] in done:
-      continue
+    if kind != "sequence":
+      if edge["id"] in done:
+        continue
+      e_lbl_cond = "%s %s" % (edge.get("label") or "", edge.get("cond") or "")
+      if _LOOP_LABEL_RE.search(e_lbl_cond) or ledger._effective_fig(edge, first_fig_id) in fig_has_recycle:
+        continue
     a_lbl = (ledger.get(edge["a"]) or {}).get("label") or edge["a"]
     b_lbl = (ledger.get(edge["b"]) or {}).get("label") or edge["b"]
     span_msg = "%s (%s, step %g) -> %s (%s, step %g)" % (edge["a"], a_lbl, a_n, edge["b"], b_lbl, b_n)
@@ -3390,8 +3197,8 @@ def run_rules(ledger, units):
             "step_order_conflict: %s runs backward; renumber the steps, reverse the edge, "
             "mark it recycle, or ack with a why" % span_msg)
 
-  # B27 directed cycle without recycle (exempts bio regulatory/mechanism/compartment cycles & loops with recycle)
-  skip_k = ("recycle", "dependency", "signal", "physical", "activate", "inhibit", "catalyze", "bind")
+  # B27 directed cycle without recycle (exempts non-material/regulatory/energy/signal edges & return-labeled loops)
+  skip_k = frozenset(("recycle", "energy", "dependency", "signal", "physical", "activate", "inhibit", "catalyze", "bind"))
   def _in_comp(nd):
     gid, sg = (nd.get("group") if nd else None), set()
     while gid in all_groups and gid not in sg:
@@ -3407,10 +3214,14 @@ def run_rules(ledger, units):
       continue
     fids = set(n["id"] for n in sn)
     se = [e for e in se if e["a"] in fids and e["b"] in fids]
-    rec_e = [e for e in se if e.get("kind") == "recycle"]
+    rec_e = [
+      e for e in se
+      if e.get("kind") == "recycle" or _LOOP_LABEL_RE.search("%s %s" % (e.get("label") or "", e.get("cond") or ""))
+    ]
+    rec_ids = set(e["id"] for e in rec_e)
     fwd = {}
     for e in se:
-      if e["a"] == e["b"] or e.get("kind") in skip_k or (e.get("kind") == "material" and _in_comp(ledger.get(e["a"])) and _in_comp(ledger.get(e["b"]))):
+      if e["a"] == e["b"] or e.get("kind") in skip_k or e["id"] in rec_ids or (e.get("kind") == "material" and _in_comp(ledger.get(e["a"])) and _in_comp(ledger.get(e["b"]))):
         continue
       fwd.setdefault(e["a"], []).append(e)
     st = {}
@@ -3451,8 +3262,7 @@ def run_rules(ledger, units):
     kind = edge.get("kind")
     if kind not in medium or edge.get("_tier") in ("assumed", "derived") or edge["id"] in done:
       continue
-    e_cited = cited_units(edge, units)
-    text = _unit_norm(e_cited[0]) if len(e_cited) == 1 else norm(" ".join(u["text"] for u in e_cited))
+    text = norm(cited_text(edge, units))
     if not text:
       continue
     own_text = norm("%s %s" % (text, edge.get("label") or ""))
@@ -3489,8 +3299,7 @@ def run_rules(ledger, units):
         used.setdefault((node["id"], key), []).append(edge["id"])
       if key not in own or edge.get("_tier") in ("assumed", "derived") or edge["id"] in done or node["id"] in translated_ids:
         continue
-      e_cited = cited_units(edge, units)
-      text = _unit_norm(e_cited[0]) if len(e_cited) == 1 else norm(" ".join(u["text"] for u in e_cited))
+      text = norm(cited_text(edge, units))
       if not text or not mentions(names_of(node), text):
         continue
       named = ports_named(symbol, text, way)
@@ -3572,11 +3381,68 @@ def run_rules(ledger, units):
           ledger.find("B30", "CONFLICT", node["id"], "isolated_node: %r has no edge or rel connecting it to any other element; "
                 "connect it with an edge (material/energy/signal/sequence) or a rel (inside/adjacent), or ack with why" % (
                   node.get("label"),))
+
+  # B32 semantic arrow-direction audit (reversed catalyze & reversed feed/supply) + unlabeled decision branches
+  def _node_sem_text(nd):
+    if not isinstance(nd, dict):
+      return ""
+    parts = [str(nd.get("label") or ""), str(nd.get("tag") or "")]
+    for al in as_list(nd.get("alias")):
+      parts.append(str(al or ""))
+    return norm(" ".join(p for p in parts if p))
+
+  for edge in edges:
+    if edge["id"] in done:
+      continue
+    ekind = edge.get("kind", "sequence")
+    a_nd = ledger.get(edge["a"])
+    b_nd = ledger.get(edge["b"])
+    if a_nd is None or b_nd is None:
+      continue
+    a_txt = _node_sem_text(a_nd)
+    b_txt = _node_sem_text(b_nd)
+    if ekind == "catalyze":
+      if (
+        _B32_REACTION_RE.search(a_txt) and not _B32_CATALYST_RE.search(a_txt)
+        and _B32_CATALYST_RE.search(b_txt) and not _B32_REACTION_RE.search(b_txt)
+      ):
+        ledger.find("B32", "WARN", edge["id"],
+              "arrow_direction_suspect: catalyze edge %s points reaction -> catalyst; "
+              "reverse a/b so catalyst -> reaction" % edge["id"])
+    elif ekind in ("material", "energy"):
+      e_lbl = norm(edge.get("label") or "")
+      if e_lbl and _B32_FEED_LBL_RE.search(e_lbl) and not _B32_OUTLET_LBL_RE.search(e_lbl):
+        a_chk = _B32_SUPPLY_CHAMBER_RE.sub(" ", a_txt)
+        b_chk = _B32_SUPPLY_CHAMBER_RE.sub(" ", b_txt)
+        a_is_consumer = bool(_B32_CONSUMER_RE.search(a_chk)) and not (
+          _B32_SUPPLY_RE.search(a_txt) and _B32_SUPPLY_TAIL_RE.search(a_txt)
+        )
+        b_is_pure_supply = bool(_B32_SUPPLY_RE.search(b_txt)) and not _B32_CONSUMER_RE.search(b_chk)
+        if a_is_consumer and b_is_pure_supply:
+          ledger.find("B32", "WARN", edge["id"],
+                "arrow_direction_suspect: feed/supply edge %s points consumer -> source; "
+                "verify direction" % edge["id"])
+
+  for node in nodes:
+    if str(node.get("kind", "")).lower() != "decision" or node["id"] in done:
+      continue
+    out_e = [e for e in edges if e["a"] == node["id"] and e.get("kind", "sequence") in ("sequence", "material")]
+    if len(out_e) >= 2:
+      unlabeled = [e for e in out_e if not str(e.get("label") or "").strip() and not str(e.get("cond") or "").strip()]
+      if unlabeled and not all(e["id"] in done for e in unlabeled):
+        ledger.find("B32", "WARN", node["id"],
+              "decision_unlabeled_branch: decision node %r has %d unlabeled outgoing branch(es); "
+              "label each branch condition or ack with why" % (node.get("label"), len(unlabeled)))
   return ledger
 
 
-METADATA_LEAF = re.compile(r"/(id|name|title|type|figure_type|topic|domain|format|formats(/\d+)?|version|language|lang|kind|"
-               r"schema|schema_version|case_id|source_svg|source_profile|source_file|source_files(/\d+)?|input_svg)$", re.IGNORECASE)
+METADATA_LEAF = re.compile(
+  r"/(id|workorder_id|name|title|type|figure_type|topic|domain|format|formats(/\d+)?|version|language|lang|kind|"
+  r"schema|schema_version|case_id|source_svg|source_profile|source_file|source_files(/\d+)?|input_svg|"
+  r"layout|role|source_refs(/\d+)?|sheets(/\d+)?|unprovided_objects|out_of_scope(/\d+)?|"
+  r"source_fidelity/.*|completion_policy/.*)$",
+  re.IGNORECASE,
+)
 
 
 def is_requirement_leaf(unit):
@@ -3911,26 +3777,6 @@ BRAND_EQUIP = re.compile(
 BRAND_STOP = set("fdm sla sls cnc pcr dna rna uv ir".split())
 BALANCE_EXCLUDE = re.compile(r"\b(?:(?:mass|heat|energy|material|charge|water|carbon)\s+balance|balance\s+gas)\b")
 NOT_A_NAME = set("in on at by for from to the a an fig figs figure figures table tables eq eqs equation section sections ref refs page pages vol no since after before over under about around between with and of day days step steps sample samples run runs group groups type types case cases test tests week weeks year years total all each approximately nearly only up".split())
-_PUB_NOISE_WORDS = frozenset((
-  "january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december",
-  "jan", "feb", "mar", "apr", "jun", "jul", "aug", "sep", "sept", "oct", "nov", "dec",
-  "received", "accepted", "revised", "published", "submitted", "available", "online", "printed",
-  "copyright", "license", "licence", "doi", "issn", "eissn", "isbn", "pmid", "pmcid", "orcid", "arxiv",
-  "volume", "issue", "article", "manuscript", "supplement", "supplementary", "extended", "correspondence", "editorial",
-  "grant", "funding", "award", "project", "contract", "creative", "commons", "open", "access",
-))
-_DOI_URL_RE = re.compile(
-  r"(?:https?://\S+|doi\s*[:.]?\s*10\.\d{4,9}/\S+|\b10\.\d{4,9}/[^\s,;)\]]+|"
-  r"\b(?:issn|eissn|isbn|pmid|pmcid|orcid|arxiv)\s*[:.]?\s*[A-Za-z0-9.\-/]+)",
-  re.IGNORECASE,
-)
-_PUB_DATE_SPAN_RE = re.compile(
-  r"\b(?:(?:received|accepted|revised|published(?:\s+online)?|submitted|available\s+online)\s*[:.]?\s*)?"
-  r"(?:\d{1,2}\s+)?(?:january|february|march|april|may|june|july|august|september|october|november|december|"
-  r"jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\.?\s+\d{1,4}(?:,?\s+(?:19|20)\d\d)?\b",
-  re.IGNORECASE,
-)
-_YEAR_SUFFIX_CODE_RE = re.compile(r"^[A-Za-z]{2,8}-(?:19|20)\d\d$")
 
 # Unambiguous Chinese instrument translations for not_in_ledger() (excludes method words like 分光光度法).
 _EN_EQUIP_ZH = dict(
@@ -3961,25 +3807,18 @@ def _equip_visibly_covered(term, visible):
 
 def names_in(text):
   """Standards, trade names, model codes (preserving companion equipment head noun) and mid-sentence instrument brands."""
-  clean_text = _PUB_DATE_SPAN_RE.sub(" ", _DOI_URL_RE.sub(" ", str(text or "")))
-  found = [m.group(0) for m in STANDARD.finditer(clean_text)]
-  for match in TRADE_NAME.finditer(clean_text):
+  found = [m.group(0) for m in STANDARD.finditer(text)]
+  for match in TRADE_NAME.finditer(text):
     words, number = match.group(1), match.group(2)
-    toks = [t.lower() for t in words.split()]
-    if (toks[0] in NOT_A_NAME or toks[-1] in NOT_A_NAME
-        or any(t in _PUB_NOISE_WORDS for t in toks)
-        or re.match(r"^(19|20)\d\d$", number)):
+    if words.split()[0].lower() in NOT_A_NAME or re.match(r"^(19|20)\d\d$", number):
       continue
     if any(match.group(0) in f or f in match.group(0) for f in found):
       continue
     found.append(match.group(0))
-  for match in MODEL_CODE.finditer(clean_text):
+  for match in MODEL_CODE.finditer(text):
     code = match.group(0)
-    prefix_tok = code.split("-", 1)[0].lower()
-    if prefix_tok in _PUB_NOISE_WORDS or _YEAR_SUFFIX_CODE_RE.match(code):
-      continue
     cand = code
-    tail = _EQUIP_TAIL_RE.match(clean_text[match.end():])
+    tail = _EQUIP_TAIL_RE.match(text[match.end():])
     if tail:
       mod = tail.group(1)
       if not mod or (mod.lower() not in NOT_A_NAME and mod.lower() not in STOPWORDS):
@@ -3988,9 +3827,9 @@ def names_in(text):
       continue
     found = [f for f in found if not (f.lower() in cand.lower() and len(cand) > len(f))]
     found.append(cand)
-  for match in BRAND_EQUIP.finditer(clean_text):
+  for match in BRAND_EQUIP.finditer(text):
     brand = match.group(1)
-    if brand.lower() in NOT_A_NAME or brand.lower() in BRAND_STOP or brand.lower() in _PUB_NOISE_WORDS:
+    if brand.lower() in NOT_A_NAME or brand.lower() in BRAND_STOP:
       continue
     full_m = match.group(0)
     low_m = full_m.lower()
@@ -4035,8 +3874,7 @@ def not_in_ledger(ledger, units, lexicon, limit=16):
   reading = sorted((u for u in units.sentences() if u["kind"] in ("material", "text", "pdf") and section_rank(u) < 9), key=section_rank)[:220]
   has_vis_cjk = has_cjk(visible)
   for unit in reading:
-    raw_text, text, text_no_bal = unit["text"], _unit_norm(unit), None
-    clean_qty_text = _PUB_DATE_SPAN_RE.sub(" ", _DOI_URL_RE.sub(" ", raw_text))
+    raw_text, text, text_no_bal = unit["text"], norm(unit["text"]), None
     for name in names_in(raw_text):
       key, toks = squeeze(name), name.split()
       first = norm(toks[0]) if toks else ""
@@ -4070,7 +3908,7 @@ def not_in_ledger(ledger, units, lexicon, limit=16):
           step_items.append("%s in %s" % (term, unit["id"]))
           if len(step_items) >= limit:
             break
-    for token in quantities_in(clean_qty_text):
+    for token in quantities_in(raw_text):
       tk, num = norm(token), numbers_in(token)
       if num and not (num & used_numbers) and tk not in seen_qty:
         seen_qty.add(tk)

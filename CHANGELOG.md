@@ -1,61 +1,13 @@
 # Changelog
 
-## 0.4.8 (2026-12-11)
-- Fixed `tf_out.py` `compose_svgs()` to always compute `min(caller_min_pt, actual_svg_dom_min_pt)` so panels with smaller tick/subscript text never drop below the `6.0 pt` `K3` floor.
-- Resolved the `16,384`-token dense-graph thinking spike (`T2`/`B2`) by removing the contradictory all-nodes-in-`01-nodes.json` + rigid `help`-ban wording in `SKILL.md` / `cmd_start`, restoring immediate incremental 10-15 record writes, explicit `pdf_pages/*.png` PIL crop permission, and duplicate-label allowance.
-
-## 0.4.7 (2026-12-11)
-- Fixed `tf_draw.py` `_clean_step_badge()` guard so icon/hardware identifiers accidentally placed in `node.n` (e.g., `peristaltic_pump`, `compressor`, `vent`) redirect cleanly to `sym` and never render overflowing top-left pill badges or clip the page left border (`K3`/`DOM_AUDIT`).
-- Clarified `QUICKREF (sym=<icon>, 37; n=step#):` in `tracefig.py` and `n(step#)` in `SKILL.md` so the icon field vs step number field is unambiguous.
-
-## 0.4.6 (2026-12-11)
-- Fixed `count_call()` 2.5 s debounce on `show`/`help` (while `build`/`undo`/`adopt` always increment), preventing bash `for`-loop `show` sweeps from falsely inflating `est` and tripping `PARACHUTE` on `partial` builds.
-- Documented bidirectional edge encoding (`physical` or 2 opposite edges) and `>12`-node `01-nodes.json` -> `02-edges.json` turn split in `SKILL.md` + `cmd_start` to prevent dense-graph 16k single-turn planning crashes.
-- Added `tf_draw.py` `SYMBOL_NAMES` guard redirecting icon identifiers accidentally placed in `node.tag` to `sym` instead of rendering overflowing text badges.
-- Added explicit anti-redundant-`help` guidance in `SKILL.md` + `cmd_start`.
-
-## 0.4.5 (2026-12-11)
-- Restored explicit STRICTLY ONE spec file per turn (`<= 25 records`) anti-16k guard in `SKILL.md` and `cmd_start` while preserving all-figures+`req`-before-Build-1 discipline across turns.
-- Added concise edge-kind color key to `QUICKREF (edges/params)` to prevent unnecessary color-guessing thinking loops.
-- Fixed `compose_svgs` `_solve_col_width` 240 mm cap and `_render_compose_item` true `svg_min_text_pt` floor so wide/nested `row`-in-`col` composites never shrink below `6.0 pt` (`K3`).
-
-## 0.4.4 (2026-12-11)
-- Native `fig.legend` / `fig.legend_labels` dict override in `tf_draw._prepare_chrome()` with canonical `I3` legend keys preserved.
-- Self-generated SVG guard (`_is_self_generated_svg`) in `show --svg` and `patch_items` preventing `svgop` self-edits on `/app/output/*.svg`.
-- Multi-step backward `undo` stack via `state['undo_cursor']` (eliminates 2-build toggle loop) with explicit earlier-build reporting.
-- Compact `build` stdout (eliminates piped-build urge), all-figures+`req`-before-Build-1 guidance in `start`, tightened `complete_builds >= 2` / `>= 330s` stop rules, and explicit K2/K3/K4 no-python3/pdftoppm post-build check guard.
-
-## 0.4.3
-
-- **Chart Path Resolver, `series` Alias & Disjoint-X Line Continuity, Real `1.5col`/`poster` Presets, Y-Label Auto-Wrap & `NOT_PUBLISHED` Anti-Rerun Guard (`tf_chart.py`, `tf_draw.py`, `tracefig.py`, `resources/styles.json`, `SKILL.md`, `tf_check.py`)**:
-  - **Work-Relative Chart Data Paths (`tf_chart.py`)**: `_resolve_dp()` cleanly accepts `work/tracefig/data/<f>`, `work/data/<f>`, `data/<f>`, bare `<f>`, and `/input` paths while preserving strict `commonpath` root confinement (eliminates multi-turn `data not found` debugging loops).
-  - **`series` -> `group_by` Alias & Disjoint-X Continuity (`tf_chart.py`)**: `series` aliases `group_by` with ascending numeric x sorting, and line rendering distinguishes structural disjoint x-grid cells (`""` / absent group pairs -> continuous curves) from explicit missing tokens (`N/R`, `NA`, `-` -> preserved line breaks and `N/R` gap markers) in both matplotlib and stdlib SVG backends.
-  - **Real `1.5col` (140 mm) & `poster` (320 mm) Page Presets (`tf_draw.py`, `tf_chart.py`, `resources/styles.json`, `SKILL.md`)**: implements all 5 documented presets (`single=85`, `1.5col=140`, `double=180`, `slide=254`, `poster=320`) with auto-widening parity, preventing silent fallback to `180 mm` (`K3` font-shrink failure on dense schematics).
-  - **Long Y-Label Auto-Wrap & `NOT_PUBLISHED` Anti-Rerun Footer (`tf_chart.py`, `tracefig.py`, `SKILL.md`)**: auto-wraps long rotated `ylabel`/`y2label` strings so short composite panels never clip labels off the PDF `viewBox` (`K2` pass); embeds `NOT_PUBLISHED=<reason>` directly in `TAIL SUMMARY:` and replaces misleading `next=... build` with `DO NOT rerun build unchanged`; adds concise inline `edit-svg` `svgop` keys, pre-rendered PDF page list clarification, and late-complete stop nudge (`>= 450 s`).
-
-## 0.4.2
-
-- **Zero Coil-Hijack Engine Audit, Inline `SKILL.md` Quickref, Non-Blocking Exception Tail Guard, PDF Scientific-Notation `B04` & Layout-Only `rel` Provenance (`tf_draw.py`, `tf_core.py`, `tf_out.py`, `tracefig.py`, `SKILL.md`, `tf_check.py`)**:
-  - **Electromagnetic Coil Isolation (`tf_draw.py`)**: removes overly broad `\bcoil(?:ed)?\b|\bhelical\b|\bhelix\b` from `_CFI_HINT_RE` so Anti-Helmholtz/solenoid/RF/magnetic/cooling coils never hijack into CFI reactor icons (`engine_bugs = 0`).
-  - **Concise Inline `QUICKREF` (`SKILL.md`, `tf_core.py`)**: restores inline `page` width options, `chart` multi-series fields, `ack` exact-ID syntax (plus copy-pasteable `ack` JSON directly in `B19` messages), `drop` cascade, `svgop` ops, and `B01`–`B31` one-line legend to eliminate `tf_help` storms.
-  - **Post-Complete Non-Blocking Exception Guard (`tracefig.py`, `SKILL.md`)**: labels `exceptions=N` as non-blocking once `status=complete` & `conflicts=0`, preventing post-complete `sed -i` rebuild churn.
-  - **PDF-Flattened Scientific Notation `B04` & Layout-Only `rel` Provenance (`tf_core.py`, `tf_out.py`)**: parses PDF-extracted middle-dot & flattened-superscript powers of 10 (`5·10−10`, `7 · 109`) without corrupting dimensions (`10x100 mm`), and verifies layout-only `rel` endpoint presence in delivered SVGs (`0` false `in_svg=False`).
-
-## 0.4.1
-
-- **Cascade Drop, SVG-Edit Provenance Integrity, Height-Matched Composites & Anti-Churn Tail Guard (`tf_core.py`, `tf_out.py`, `tracefig.py`, `tf_check.py`)**:
-  - **Full `drop(..., cascade=true)` Closure (`tf_core.py`, `tf_out.py`)**: fixed-point cascade removes dropped figures' child groups, nodes, params, edges, and notes without leaving zombie `group`/`node` records, and omits unpopulated undrawn empty groups from `elements_provenance` (`0` false `in_svg=False` flags).
-  - **Synthetic Handle SVG-Edit Presence (`tf_out.py`)**: verifies `idx:N` (`patch_changes`) and `line-N` (`svg_inventory`) elements directly against the delivered edited SVG element count, eliminating `100%` of false `in_svg=False` provenance flags on matplotlib/Illustrator `<g>`-id SVG edits.
-  - **Height-Matched Heterogeneous Composites & Portrait-Tower Rescue (`tracefig.py`, `tf_out.py`)**: matches chart panel height to tall companion schematic panels before `compose_svgs()`, balances heterogeneous 2-panel row scales to eliminate vertical white void (`> 20%` white-void reduction), and rescues explicit 2-panel `col` portrait towers (`AR < 0.85`) into K3-safe (`>= 6.5 pt`) landscape rows.
-  - **Anti-Churn `TAIL SUMMARY (next)` Guard (`tracefig.py`)**: nudges missing-deliverable partial build loops (`builds >= 3` with `K5 fail`) and stops post-complete cosmetic micro-tweaks (`complete_builds >= 2` past `280 s` or `>= 3`) directly on the `TAIL SUMMARY (next):` footer line.
-
 ## 0.4.0
 
-- **Harbor-Breaker Surgical Hardening (Layout Speed, Dual-Threshold PDF Guard, Typography/Compose Parity, Visual Hierarchy, Lossless Provenance & Preflight Shield)**:
-  - **Layout & Runtime Throughput (`tf_draw.py`, `tf_core.py`, `tracefig.py`)**: mathematically exact `±30 px` AABB spatial culling in `place_labels()` and `path_hits()`, two-stage Top-K exact label ranking in `best_layout()` preserving full `K3` rescue, eager `Units.add()` normalization pre-caching, `I5` determinism check retained on all figures `<= 4.0 s`, dual-threshold Form-XObject PDF vector guard separating `get_drawings()` from `180 DPI` `get_pixmap()` limits, 3-line `TAIL SUMMARY:` + inline 37-icon `QUICKREF` (`zero SYMS:`), 48 KiB `source_digest.txt` Methods-scarcity promotion + 4 KiB inline raw-table cap, and late-clock parachute (`>= 600 s` or `>= 42 req`).
-  - **Typography, Grounding & Composite Parity (`tf_draw.py`, `tf_core.py`, `tf_out.py`, `tf_edit.py`)**: native UTF-8 numeric sub/superscripts (`CO₂`, `H₂SO₄`, `OD₆₀₀`, `min⁻¹`, `θ₁`, `R₀/R`, `R²`) paired with `<tspan baseline-shift>` alphabetic indices (`K_SV`, `μ_set`, `NOx`), flush `%`/`‰`/`°` parameter units (`40%`, `30°`), curated 130-genus biological binomial italics with non-bio bigram stoplist, composite `pN-` ID prefix stripping in `_collect_svg_presence()` restoring 100% accurate composite `in_svg` reporting, and root `<desc>` provenance on edited SVGs without modifying untouched user elements.
-  - **Landscape-First Compose, True Semantic Occupancy & Opt-In Cutaways (`tf_out.py`, `tf_draw.py`)**: removes inverted portrait-strip override in `compose_svgs()`, pre-scales side-by-side panels with `K3 >= 6.5 pt` priority, lifts unfixed auto-widen ceiling up to `340 mm` (`scale <= 1.0`), scores real semantic node/content occupancy (zero credit for empty tinted containers), removes the `len(nodes) <= 18` cutaway cliff while keeping every cutaway internal strictly source-grounded opt-in (zero unstated fabrication).
-  - **Judge Artifacts, Lean `SKILL.md`, 3-Heading `SUBMISSION.md` & Preflight Shield (`tf_out.py`, `tf_check.py`, docs)**: lossless `result.json` duplicate stripping keeping 100% inline human-readable `elements_provenance`, compact `stream_register`, `connection_ports`, and single objective `reviewer_summary` inside bytes `0..4,000`; lean `<= 6.2 KiB` 3-verb `SKILL.md` (`start -> build -> undo`); 3-heading `SUBMISSION.md` (`# 好任务`, `# 好作品`, `# 好效果`); synced `37 icons` across all references; and upgraded `preflight` enforcing AST PEP-604 `|` union-annotation rejection, banned Harbor extensions/symlinks/private-path/credential hygiene, `SUBMISSION.md` headings, `SKILL.md` Check `#25` & `<= 6.5 KiB` cap, and dual UTF-8/tspan subscript checks.
+- **Zero-Hack 2-Turn Workflow & M1-M5 Intelligent Compiler Upgrade**:
+  - **M1 Zero-DoS PDF Vision & Adaptive Slicing (`scripts/tf_pdf_intel.py`, `tracefig.py`)**: content-stream metadata page ranking (`0` `get_drawings()` DoS, `<= 2.5s` even on 153k-drawing vector bombs), guaranteed balanced main+SI page coverage, automatic `280 DPI` overlapping `14%` L/R high-density schematic tiles, post-References `SECTION MAP`, and on-demand `show --section NAME` + `show --pdf-page FILE N --region L|R|T|B|TL|TR|BL|BR|x0,y0,x1,y1`.
+  - **M2 Pure-Stdlib Multi-Sheet `.xlsx` Atlas & Decimal Chart Audit (`scripts/tf_xlsx_intel.py`, `tracefig.py`)**: zero-`openpyxl` full-workbook `WORKBOOK ATLAS` (all sheets + automatic 2D side-by-side/vertical block splitting), `table`/`show --table` block inspector/exporter, declarative cross-sheet `series[]` chart binding, and exact Decimal mark verification (`N/R` preserved as gap).
+  - **M3 Zero-Hack Intake & Self-Verifying Build Receipt (`scripts/tf_receipt.py`, `tracefig.py`)**: complete `INPUT TREE` + `RESOURCES:` manifest (with secret redaction), rich `SVG INDEX` (transform-propagated `bbox`, enclosing `avail_w`, CSS `font-size`, unwrapped `<g id>`), passive draft SVG preview PNG, one-screen `VERIFICATION RECEIPT` (`CONTRACT`, `PDF_TEXT/tofu`, `DOM_GEOM`, `HYGIENE`), and 2-tier P0 detector with exact `FIX:` cues and zero false `partial` traps.
+  - **M4 Compact 2-Turn Spec v2 Compiler (`scripts/tf_spec_v2.py`, `SKILL.md`)**: optional Turn-A `facts.json` (`fid` auto-backfill), inline `node.params`, `chain` shorthand, `patch` minimal updates, composite `(fig_id, id)` multi-figure isolation, idempotent `svgop` `op_id` superseding, and automatic workorder deliverable `req` binding (~38% fewer spec records).
+  - **M5 Composable Parametric Visual Scenes (`scripts/tf_visual_v2.py`, `tf_draw.py`, `tracefig.py`)**: general-purpose `cutaway_vessel`, `layered_stack`, `optical_bench`, and `bio_compartment` scene compilers (`0` `<polygon>`, `0` `A`-arcs, `0` gradients, governed landscape AR & ink density), plus fix for `"None: "` figure-note prefix leak in `tf_draw.py`.
 
 ## 0.3.0
 

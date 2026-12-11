@@ -16,7 +16,6 @@ import subprocess
 import sys
 import tempfile
 import time
-import unicodedata
 import xml.etree.ElementTree as ET
 import zipfile
 
@@ -27,59 +26,13 @@ import tf_out
 SKILL_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ENTRY = os.path.join(SKILL_DIR, "scripts", "tracefig.py")
 ALLOWED_EXT = (".md", ".py", ".json", ".txt")
-BANNED_HARBOR_EXT = (".jsonl", ".xml", ".pyc", ".pyo")
 FORBIDDEN_SEGMENTS = ("submission", "outputs", "results", "skills", "native_trace", "__pycache__")
-MAX_FILES, MAX_FILE_BYTES, MAX_TOTAL_BYTES, MAX_SKILL_RAW_BYTES = 50, 500 * 1024, 1480000, 6656
-SECRET = re.compile(r"(asp_[A-Za-z0-9]{12,}|(?<![A-Za-z0-9_])user_[A-Za-z0-9]{12,}|sk-[A-Za-z0-9_-]{20,}|"
-          r"gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|"
+MAX_FILES, MAX_FILE_BYTES, MAX_TOTAL_BYTES, MAX_SKILL_RAW_BYTES = 50, 500 * 1024, 1950000, 7400
+SECRET = re.compile(r"(asp_[A-Za-z0-9]{12,}|sk-[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|"
           r"AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY|BOHRIUM_ACCESS_KEY\s*=|Authorization:\s*Bearer\s+[A-Za-z0-9._-]{16,})")
-PRIVATE_PATH = re.compile(r"(?<![A-Za-z0-9_])rehearsal[/\\]", re.I)
 STOP_EARLY = ("stop on ready", "do not inspect", "don't inspect", "stop early", "skip inspection", "ready_to_finish",
-       "do not view", "no need to review", "skip the review", "skip review")
+       "do not view", "no need to review", "skip the review")
 SKILL_FORBIDDEN = ("scaffold", "help draw", '"mode":"draw"', '"mode": "draw"')
-SKILL_THROTTLE = ("10-16 req", "10-18 req", "10-14 req", "target **10", "target 10-14",
-         "at most one fix", "no speculative 3rd", "do not run a 3rd rebuild",
-         "brief <= 8-line", "skip review", "at most twice")
-SKILL_THROTTLE_RE = re.compile(r"\b(?:10\s*[-\u2013]\s*1[4-9]\s*req|skip\s+(?:the\s+)?review)\b", re.I)
-_UNI_SUB_CHARS = u"\u2080\u2081\u2082\u2083\u2084\u2085\u2086\u2087\u2088\u2089\u208a\u208b"
-_UNI_SUP_CHARS = u"\u2070\u00b9\u00b2\u00b3\u2074\u2075\u2076\u2077\u2078\u2079\u207a\u207b"
-_SUB_TSPAN_RE = re.compile(r'baseline-shift\s*=\s*["\'](?:sub|-\d+%)["\']', re.I)
-_SUP_TSPAN_RE = re.compile(r'baseline-shift\s*=\s*["\'](?:super|\+?\d+%)["\']', re.I)
-
-
-def has_sub_sup(text):
-  """Whether SVG or rich text has formatted sub/superscripts via UTF-8 Unicode glyphs or <tspan baseline-shift>."""
-  s = str(text or "")
-  has_sub = bool(_SUB_TSPAN_RE.search(s)) or any(c in _UNI_SUB_CHARS for c in s)
-  has_sup = bool(_SUP_TSPAN_RE.search(s)) or any(c in _UNI_SUP_CHARS for c in s)
-  return (has_sub, has_sup)
-
-
-def _find_pep604_unions(tree):
-  """Return [(lineno, context)] for any PEP-604 `X | Y` union in Python type annotations (Py3.8/3.9 runtime crash)."""
-  hits = []
-
-  def _scan_ann(ann, ctx):
-    if ann is None:
-      return
-    for sub in ast.walk(ann):
-      if isinstance(sub, ast.BinOp) and isinstance(sub.op, ast.BitOr):
-        hits.append((getattr(sub, "lineno", getattr(ann, "lineno", 0)), ctx))
-        break
-
-  for node in ast.walk(tree):
-    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-      _scan_ann(node.returns, "return of %s" % node.name)
-      all_args = list(getattr(node.args, "posonlyargs", ())) + list(node.args.args) + list(node.args.kwonlyargs)
-      if node.args.vararg is not None:
-        all_args.append(node.args.vararg)
-      if node.args.kwarg is not None:
-        all_args.append(node.args.kwarg)
-      for arg in all_args:
-        _scan_ann(arg.annotation, "arg %s of %s" % (arg.arg, node.name))
-    elif isinstance(node, ast.AnnAssign):
-      _scan_ann(node.annotation, "annotated assignment")
-  return hits
 
 
 # ----------------------------------------------------------------------------------------------- preflight
@@ -118,18 +71,6 @@ def preflight(target):
     return False, ["PREFLIGHT_FAILED", "- %s is neither a folder nor a zip file" % target]
   if bundle_names is not None and "outputs/SKILL.md" not in bundle_names:
     problems.append("the bundle has no outputs/SKILL.md")
-  if os.path.isdir(target):
-    for folder, dirs, _ in os.walk(target):
-      for dname in sorted(dirs):
-        if dname.lower() in FORBIDDEN_SEGMENTS:
-          rel_d = os.path.relpath(os.path.join(folder, dname), target).replace("\\", "/")
-          problems.append("%s: folder name not allowed" % rel_d)
-  elif bundle_names is not None:
-    for bname in sorted(bundle_names):
-      if bname.startswith("outputs/") and bname.endswith("/"):
-        bsegs = [s for s in bname[len("outputs/"):].split("/") if s]
-        if any(s.lower() in FORBIDDEN_SEGMENTS for s in bsegs):
-          problems.append("%s: folder name not allowed" % bname[len("outputs/"):])
   total = 0
   skill_files = [rel for rel, size, read in entries if os.path.basename(rel) == "SKILL.md"]
   if skill_files != ["SKILL.md"]:
@@ -145,10 +86,7 @@ def preflight(target):
     segments = rel.split("/")
     if size > MAX_FILE_BYTES:
       problems.append("%s has %d bytes, more than %d" % (rel, size, MAX_FILE_BYTES))
-    ext = os.path.splitext(rel)[1].lower()
-    if ext in BANNED_HARBOR_EXT:
-      problems.append("%s: banned Harbor extension %s (extension not allowed; only %s)" % (rel, ext, " ".join(ALLOWED_EXT)))
-    elif ext not in ALLOWED_EXT:
+    if os.path.splitext(rel)[1].lower() not in ALLOWED_EXT:
       problems.append("%s: extension not allowed (only %s)" % (rel, " ".join(ALLOWED_EXT)))
     if any(s.lower() in FORBIDDEN_SEGMENTS for s in segments[:-1]):
       problems.append("%s: folder name not allowed" % rel)
@@ -170,16 +108,11 @@ def preflight(target):
     texts[rel] = text
     if SECRET.search(text):
       problems.append("%s contains a string that looks like a credential" % rel)
-    if PRIVATE_PATH.search(text):
-      problems.append("%s contains a private workspace path leak" % rel)
     if rel.endswith(".py"):
       try:
-        tree = ast.parse(text, filename=rel, feature_version=(3, 8))
+        ast.parse(text, filename=rel, feature_version=(3, 8))
       except SyntaxError as error:
         problems.append("%s: not valid Python 3.8 (%s, line %s)" % (rel, error.msg, error.lineno))
-      else:
-        for ln, ctx in _find_pep604_unions(tree):
-          problems.append("%s: PEP-604 '|' union annotation not allowed in Python 3.8 (%s, line %s)" % (rel, ctx, ln))
     if rel.endswith(".json"):
       try:
         json.loads(text)
@@ -196,20 +129,10 @@ def preflight(target):
       problems.append("SKILL.md: raw size %d bytes, more than %d" % (raw_bytes, MAX_SKILL_RAW_BYTES))
     if "Review, always:" not in skill:
       problems.append("SKILL.md: missing required exact heading 'Review, always:'")
-    if "<= 25 records/file" not in skill:
-      problems.append("SKILL.md: missing required '<= 25 records/file' chunking ceiling")
     low_skill = skill.lower()
-    if "40 records/file" in low_skill:
-      problems.append("SKILL.md: forbidden '40 records/file' chunking ceiling")
     for bad in SKILL_FORBIDDEN:
       if bad in low_skill:
         problems.append("SKILL.md: forbidden routing wording %r" % bad)
-    for bad in SKILL_THROTTLE:
-      if bad in low_skill:
-        problems.append("SKILL.md: forbidden early-turn throttling wording %r" % bad)
-    th_m = SKILL_THROTTLE_RE.search(skill)
-    if th_m:
-      problems.append("SKILL.md: forbidden early-turn throttling wording %r" % th_m.group(0))
     rows = skill.split("\n")
     if rows[0] != "---":
       problems.append("SKILL.md: the first line must be exactly ---")
@@ -240,13 +163,6 @@ def preflight(target):
         lines.append("SKILL.md: name %s, description %d UTF-16 units, raw %d bytes, body %d bytes" % (name, units, raw_bytes, body_bytes))
     match = re.search(r"(?m)^Version (\d+\.\d+\.\d+)", skill)
     version = match.group(1) if match else None
-  sub_doc = texts.get("SUBMISSION.md", "")
-  if not sub_doc:
-    problems.append("SUBMISSION.md is required at the root")
-  else:
-    for heading in (u"\u597d\u4efb\u52a1", u"\u597d\u4f5c\u54c1", u"\u597d\u6548\u679c"):
-      if not re.search(r"(?m)^#\s*" + re.escape(heading) + r"(?:\s|$)", sub_doc):
-        problems.append("SUBMISSION.md: missing required heading '# %s'" % heading)
   for rel, text in texts.items():
     if rel.endswith(".md"):
       low = text.lower()
@@ -256,8 +172,7 @@ def preflight(target):
   core = texts.get("scripts/tf_core.py", "")
   match = re.search(r'(?m)^VERSION = "([^"]+)"', core)
   stamps = {"SKILL.md": version, "scripts/tf_core.py": match.group(1) if match else None}
-  for doc, pat in (("README.md", r"Version (\d+\.\d+\.\d+)"), ("SUBMISSION.md", r"Version (\d+\.\d+\.\d+)"),
-          ("REVIEWER_GUIDE.md", r"Version (\d+\.\d+\.\d+)"), ("CHANGELOG.md", r"(?m)^## (\d+\.\d+\.\d+)"),
+  for doc, pat in (("README.md", r"Version (\d+\.\d+\.\d+)"), ("CHANGELOG.md", r"(?m)^## (\d+\.\d+\.\d+)"),
           ("references/method.md", r"Version (\d+\.\d+\.\d+)"), ("references/rubric-map.md", r"Version (\d+\.\d+\.\d+)"),
           ("references/spec.md", r"Version (\d+\.\d+\.\d+)"), ("references/failure-catalog.md", r"Version (\d+\.\d+\.\d+)"),
           ("examples/README.md", r"Version (\d+\.\d+\.\d+)"),
@@ -269,10 +184,6 @@ def preflight(target):
       stamps[doc] = m.group(1) if m else None
   if len(set(stamps.values())) != 1 or None in stamps.values():
     problems.append("version stamps differ or are missing: %s" % stamps)
-  if "GITHUB_URL.txt" in texts and version:
-    gh = texts["GITHUB_URL.txt"].strip()
-    if not gh.startswith("https://github.com/") or not gh.endswith("/tree/v" + version):
-      problems.append("GITHUB_URL.txt (%r) must end with /tree/v%s" % (gh, version))
   for rel, text in texts.items():
     if rel.startswith("examples/") and rel.endswith(".json"):
       if "public-synthetic-example-only" not in text:
@@ -617,10 +528,10 @@ def test_lifecycle(data, root, report):
        bool(und["code"] == 0 and sm(rest) == "complete" and gating(rest).get("K3") == "pass" and rm_bad and "UNDO (build 1):" in und["out"] and unl and "answer now" in unl[0]),
        "status=%s K3=%s rm=%s" % (rest.get("status"), gating(rest).get("K3"), rm_bad))
 
-  # 3c. request estimate triggers BUDGET/PARACHUTE and answer-now / undo stop lines
+  # 3c. request estimate triggers BUDGET and answer-now / undo stop lines
   stp = os.path.join(f, "work", "tracefig", "state.json")
   st = tf_core.load_json(stp, {})
-  st["calls"] = 38
+  st["calls"] = 34
   tf_core.write_json(stp, st)
   near = run(f, ["build"])
   nnl = [l for l in near["out"].splitlines() if l.startswith("NEXT:")]
@@ -630,10 +541,8 @@ def test_lifecycle(data, root, report):
   wspec(f, "06-small.json", small_fig)
   late = run(f, ["build"])
   lnl = [l for l in late["out"].splitlines() if l.startswith("NEXT:")]
-  near_warn = ("BUDGET:" in near["out"] or "PARACHUTE:" in near["out"])
-  late_warn = ("BUDGET:" in late["out"] or "PARACHUTE:" in late["out"])
   report.add("lifecycle", "request estimate triggers answer-now on complete and undo on late degraded builds",
-       bool(near_warn and nnl and "answer now" in nnl[0] and late_warn and lnl and " undo " in lnl[0]),
+       bool("BUDGET:" in near["out"] and nnl and "answer now" in nnl[0] and "BUDGET:" in late["out"] and lnl and " undo " in lnl[0]),
        "near=%s | late=%s" % ((nnl or ["-"])[0][:40], (lnl or ["-"])[0][:40]))
 
   # 4. no-browser PyMuPDF fallback delivers K2/K3 passing exports
@@ -646,7 +555,7 @@ def test_lifecycle(data, root, report):
   used = [((r or {}).get("runtime") or {}).get("renderers", {}).get("apparatus", {}).get("pdf")]
   svg_nb = tf_core.read_text(os.path.join(f, "output", "apparatus.svg")) if os.path.isfile(os.path.join(f, "output", "apparatus.svg")) else ""
   report.add("lifecycle", "with no browser, the PyMuPDF fallback delivers exports that pass K2 and K3",
-       sm(r) == "complete" and used == ["fitz_svg"] and has_sub_sup(svg_nb)[0] and gating(r).get("K2") == "pass" and gating(r).get("K3") == "pass",
+       sm(r) == "complete" and used == ["fitz_svg"] and 'baseline-shift="-20%"' in svg_nb and gating(r).get("K2") == "pass" and gating(r).get("K3") == "pass",
        "pdf=%s K2=%s K3=%s %.1fs" % (used[0], gating(r).get("K2"), gating(r).get("K3"), pl["seconds"]))
 
   # 4b. svgop arrow-loss and polygon arrowhead geometry guards
@@ -734,8 +643,7 @@ def test_lifecycle(data, root, report):
   svg3 = tf_core.read_text(os.path.join(folder3, "output", "apparatus.svg")) if os.path.isfile(os.path.join(folder3, "output", "apparatus.svg")) else ""
   desc_ok = "<desc>" in svg3 and "SYN-P00" in svg3 and 'id="pill-shadow"' in svg3 and 'id="node-shadow"' in svg3
   crt = tf_draw.rich_text("H2SO4 and SO2")
-  crt_plain = "".join(ET.fromstring("<t>%s</t>" % crt).itertext())
-  chem_ok = has_sub_sup(crt)[0] and unicodedata.normalize("NFKC", crt_plain) == "H2SO4 and SO2"
+  chem_ok = 'baseline-shift="-20%"' in crt and "".join(ET.fromstring("<t>%s</t>" % crt).itertext()) == "H2SO4 and SO2"
   cmap3, cm_full = res3.get("content_map") or {}, tf_core.load_json(os.path.join(folder3, "output", "content_map.json"), {}) or {}
   tables_ok = bool(cmap3.get("stream_register") or res3.get("stream_register") or cm_full.get("stream_register")) and bool(cmap3.get("connection_ports") or res3.get("connection_ports") or cm_full.get("connection_ports"))
   report.add("lifecycle", "stdlib xlsx indexing, I11 live check, SVG desc citations and stream tables", xlsx_ok and i11_ok and desc_ok and chem_ok and tables_ok, "xlsx=%s I11=%s desc=%s chem=%s tables=%s" % (xlsx_ok, i11_ok, desc_ok, chem_ok, tables_ok))
@@ -1177,10 +1085,9 @@ def test_lifecycle(data, root, report):
   b03_ok = ([f["id"] for f in b03_real] == ["N3"])
   b20_ok = (len(b20_real) == 0 and any(f["id"] == "PA1" for f in b20_hint))
   rt19 = tf_draw.rich_text("20 mg Bi2WO6, 2.5e5 cells, K. phaffii in situ")
-  rt19_bi_ok = ('baseline-shift="-20%"' in rt19 and ">2<" in rt19 and ">6<" in rt19) or (u"Bi\u2082WO\u2086" in rt19)
-  rt19_sci_ok = u"2.5\u00d710" in rt19 and (('baseline-shift="28%"' in rt19 and ">5<" in rt19) or (u"2.5\u00d710\u2075" in rt19))
   rt_ok = (
-    rt19_bi_ok and rt19_sci_ok and has_sub_sup(rt19) == (True, True)
+    'baseline-shift="-20%"' in rt19 and ">2<" in rt19 and ">6<" in rt19
+    and u"2.5\u00d710" in rt19 and 'baseline-shift="28%"' in rt19 and ">5<" in rt19
     and '<tspan font-style="italic">K. phaffii</tspan>' in rt19
     and '<tspan font-style="italic">in situ</tspan>' in rt19
     and tf_core.squeeze("2.5e5") == tf_core.squeeze(u"2.5\u00d710\u2075")
@@ -1266,7 +1173,7 @@ def test_lifecycle(data, root, report):
   )
 
   # SV-1 safety + tf_chart VERSION sync + pw_batch
-  v22_ok = (tf_chart.VERSION == tf_chart.CHART_VERSION == tf_core.VERSION and bool(re.match(r"^\d+\.\d+\.\d+$", str(tf_core.VERSION))))
+  v22_ok = (tf_chart.VERSION == tf_chart.CHART_VERSION == tf_core.VERSION == "0.4.0")
   rt22_pos = all(
     (exp in re.sub(r"<[^>]+>", "", tf_draw.rich_text(raw)))
     and (tf_core.squeeze(raw) == tf_core.squeeze(re.sub(r"<[^>]+>", "", tf_draw.rich_text(raw))))
@@ -1387,12 +1294,9 @@ def test_lifecycle(data, root, report):
   ch_hum_ok = (u"Temperature (\u00b0C)" in sc23 and "Conversion / Selectivity (%)" in sc23 and "Conversion (%)" in sc23
         and "temp_C" not in re.sub(r"<desc>.*?</desc>", "", sc23, flags=re.S) and ch_safe_23
         and dm23.get("x_column") == "temp_C" and dm23.get("y_columns") == ["conversion_pct", "selectivity_pct"] and dm23.get("plotted_equals_source") is True)
-  rt23_co2 = tf_draw.rich_text("CO2RR")
-  rt23_pd = tf_draw.rich_text("Pd77Ag23")
   typo_ok_23 = (u"\u00b1" in tf_draw.rich_text("62.0 +/- 1.8 %") and tf_core.squeeze("62.0 +/- 1.8 %") == tf_core.squeeze(u"62.0 \u00b1 1.8 %")
          and u"\u00d7 g" in tf_draw.rich_text("14,000 x g") and tf_core.squeeze("14,000 x g") == tf_core.squeeze(u"14,000 \u00d7 g")
-         and ('70%">2</tspan>RR' in rt23_co2 or u"CO\u2082RR" in rt23_co2)
-         and ('70%">77</tspan>Ag' in rt23_pd or u"Pd\u2087\u2087Ag\u2082\u2083" in rt23_pd)
+         and '70%">2</tspan>RR' in tf_draw.rich_text("CO2RR") and '70%">77</tspan>Ag' in tf_draw.rich_text("Pd77Ag23")
          and tf_core.format_param_text({"k": "t", "v": "N/R", "u": u"\u00b5m"}) == "t = N/R"
          and tf_core.format_param_text({"k": "replicates", "v": "3", "u": "n"}) == "replicates: n = 3"
          and tf_draw.icon_for({"label": u"质量流量计"}, True) == "controller")
@@ -1568,14 +1472,11 @@ def test_lifecycle(data, root, report):
          and tf_core.format_param_text({"k": "T", "v": "80", "u": "°C"}) == u"T = 80 \u00b0C")
   rt_dr = tf_draw.rich_text("Drosophila K_SV V\u0307_in \u03bc_set \u03b81 R0/R R2 = 0.99 group_C wt_A")
   ty28_ok = ('<tspan font-style="italic">Drosophila</tspan>' in rt_dr
-         and ('K<tspan baseline-shift="-20%" font-size="70%">SV</tspan>' in rt_dr or 'K<tspan baseline-shift="sub"' in rt_dr)
-         and ('\u03bc<tspan baseline-shift="-20%" font-size="70%">set</tspan>' in rt_dr or '\u03bc<tspan baseline-shift="sub"' in rt_dr)
-         and ('\u03b8<tspan baseline-shift="-20%" font-size="70%">1</tspan>' in rt_dr or u'\u03b8\u2081' in rt_dr)
-         and ('R<tspan baseline-shift="-20%" font-size="70%">0</tspan>/R' in rt_dr or u'R\u2080/R' in rt_dr)
-         and ('R<tspan baseline-shift="28%" font-size="70%">2</tspan> = 0.99' in rt_dr or u'R\u00b2 = 0.99' in rt_dr)
-         and has_sub_sup(u"CO\u2082 OD\u2086\u2080\u2080")[0]
-         and has_sub_sup(u"gBio\u207b\u00b9")[1]
-         and has_sub_sup('<tspan baseline-shift="sub">x</tspan><tspan baseline-shift="super">2</tspan>') == (True, True)
+         and 'K<tspan baseline-shift="-20%" font-size="70%">SV</tspan>' in rt_dr
+         and '\u03bc<tspan baseline-shift="-20%" font-size="70%">set</tspan>' in rt_dr
+         and '\u03b8<tspan baseline-shift="-20%" font-size="70%">1</tspan>' in rt_dr
+         and 'R<tspan baseline-shift="-20%" font-size="70%">0</tspan>/R' in rt_dr
+         and 'R<tspan baseline-shift="28%" font-size="70%">2</tspan> = 0.99' in rt_dr
          and "group_C" in rt_dr and "wt_A" in rt_dr)
   ic28_cfi = tf_draw.icon_svg("vessel", 0, 0, 30, "#334155", 1.0, label_hint="Coiled Flow Inverter (CFI)")
   ic28_bpm = tf_draw.icon_svg("echem", 0, 0, 30, "#334155", 1.0, label_hint="Bipolar Membrane (BPM) cell")
@@ -1599,11 +1500,7 @@ def test_lifecycle(data, root, report):
   l28.by_id = dict((r["id"], r) for r in l28.records)
   svg28a, meta28a = tf_draw.render_figure(l28, l28.get("F1"), st28, u28)
   svg28r, meta28r = tf_draw.render_figure(l28, l28.get("F2"), st28, u28)
-  focal_well_ok = (
-    'width="34"' in svg28a or 'height="34"' in svg28a
-    or any(float(w) >= 34.0 and float(h) >= 34.0 for w, h in re.findall(r'<rect[^>]*width="(\d+(?:\.\d+)?)"[^>]*height="(\d+(?:\.\d+)?)"[^>]*stroke-opacity=', svg28a))
-  )
-  lay28_ok = focal_well_ok and meta28a["smallest_text_pt"] >= tf_core.MIN_TEXT_PT and meta28r["smallest_text_pt"] >= tf_core.MIN_TEXT_PT and '<circle cx=' in svg28r
+  lay28_ok = ('width="34"' in svg28a or 'height="34"' in svg28a) and meta28a["smallest_text_pt"] >= tf_core.MIN_TEXT_PT and meta28r["smallest_text_pt"] >= tf_core.MIN_TEXT_PT and '<circle cx=' in svg28r
   w28_dir = os.path.join(root, "w28_chart")
   os.makedirs(os.path.join(w28_dir, "data"), exist_ok=True)
   tf_core.write_text(os.path.join(w28_dir, "data", "pdf_tab1.csv"), "x,y1,y2\n1,1.877,1.875\n2,2.10,2.12\n3,2.50,2.48\n")
@@ -1645,278 +1542,6 @@ def test_lifecycle(data, root, report):
   report.add("lifecycle", "v0.3.0 guards", op28_ok and ty28_ok and ic28_ok and lay28_ok and ch28_ok and cmp28_ok and ba28_ok and doc28_ok and cf28_ok and xd28_ok,
        "op=%s ty=%s ic=%s lay=%s ch=%s cmp=%s(%.2fpt) ba=%s doc=%s cf=%s xd=%s" % (
          op28_ok, ty28_ok, ic28_ok, lay28_ok, ch28_ok, cmp28_ok, cmp28_pt or 0.0, ba28_ok, doc28_ok, cf28_ok, xd28_ok))
-  # v0.4.1 guards: full fig cascade drop, idx/line SVG-edit presence, heterogeneous row + 2-chart col rescue
-  p41 = tf_core.Paths(); p41.spec = os.path.join(root, "spec41"); os.makedirs(p41.spec, exist_ok=True)
-  tf_core.write_text(os.path.join(p41.spec, "01.json"),
-    '{"t":"fig","id":"F1","name":"a","kind":"apparatus"}\n'
-    '{"t":"group","id":"G1","fig":"F1","label":"Zone 1"}\n'
-    '{"t":"node","id":"N1","fig":"F1","group":"G1","label":"Pump"}\n'
-    '{"t":"param","id":"N1.T","of":"N1","k":"T","v":"37","u":"°C"}\n')
-  tf_core.write_text(os.path.join(p41.spec, "02.json"),
-    '{"t":"drop","id":"F1","cascade":true}\n'
-    '{"t":"fig","id":"F1","name":"a","kind":"flow"}\n'
-    '{"t":"node","id":"N2","fig":"F1","label":"Reactor"}\n')
-  l41 = tf_core.load_spec(p41)
-  drop41_ok = (l41.get("G1") is None and l41.get("N1") is None and l41.get("N1.T") is None and l41.get("N2") is not None)
-  wide_p = ('<svg xmlns="http://www.w3.org/2000/svg" width="180mm" height="105mm" viewBox="0 0 680 397">'
-            '<rect width="680" height="397" fill="#fff"/><text x="20" y="30" font-size="11">Wide Panel</text></svg>')
-  tall_p = ('<svg xmlns="http://www.w3.org/2000/svg" width="120mm" height="220mm" viewBox="0 0 454 831">'
-            '<rect width="454" height="831" fill="#fff"/><text x="20" y="30" font-size="11">Tall Panel</text></svg>')
-  c41_col, c41_col_pmm, c41_col_lay = tf_out.compose_svgs(
-    [{"svg_text": wide_p, "label": "(a)", "min_pt": 7.5, "name": "w1"},
-     {"svg_text": wide_p, "label": "(b)", "min_pt": 7.5, "name": "w2"}],
-    layout="col", title="Two Wide Charts", fig_id="F41C")
-  col41_ok = (bool(c41_col) and c41_col_lay == "row" and c41_col_pmm is not None and (c41_col_pmm[0] / c41_col_pmm[1]) >= 1.0)
-  c41_het, c41_het_pmm, c41_het_lay = tf_out.compose_svgs(
-    [{"svg_text": tall_p, "label": "(a)", "min_pt": 8.0, "name": "t1"},
-     {"svg_text": wide_p, "label": "(b)", "min_pt": 7.5, "name": "w1"}],
-    layout="row", title="Tall + Wide", fig_id="F41H")
-  het41_ok = (bool(c41_het) and c41_het_lay == "row" and c41_het_pmm is not None and (c41_het_pmm[0] / c41_het_pmm[1]) >= 1.30)
-  report.add("lifecycle", "v0.4.1 guards", drop41_ok and col41_ok and het41_ok,
-       "drop=%s col_rescue=%s(%s) het_row=%s(%.2f)" % (
-         drop41_ok, col41_ok, c41_col_lay, het41_ok,
-         (c41_het_pmm[0] / c41_het_pmm[1]) if c41_het_pmm else 0.0))
-  # v0.4.2 guards: zero coil_hijack on EM/cooling coils, PDF-flattened sci-norm B04, layout-only rel in_svg
-  coil_traps = ("Anti-Helmholtz coil pair", "Magnetic field coil", "RF gradient coil", "Solenoid coil", "Cooling water coil")
-  coil42_ok = (all(not tf_draw._CFI_HINT_RE.search(t) for t in coil_traps)
-               and bool(tf_draw._CFI_HINT_RE.search("Coiled flow inverter (CFI)")))
-  n_flux = tf_core.numbers_in("The atomic flux emerging from the 2D-MOT is 7 · 109 atoms/s for 174Yb.")
-  n_vac = tf_core.numbers_in("The vacuum pressure was below 5·10−10 mBar during all experiments.")
-  n_dim = tf_core.numbers_in("Channel size 10x100 mm")
-  sci42_ok = (7e9 in n_flux and 5e-10 in n_vac and 10.0 in n_dim and 100.0 in n_dim and 1e100 not in n_dim)
-  l42 = tf_core.Ledger()
-  l42.records = [
-    {"t": "fig", "id": "F1", "name": "f", "kind": "apparatus"},
-    {"t": "node", "id": "A1", "fig": "F1", "label": "Pump"},
-    {"t": "node", "id": "A2", "fig": "F1", "label": "Vessel"},
-    {"t": "rel", "id": "L~3", "fig": "F1", "type": "right_of", "a": "A2", "b": "A1"},
-  ]
-  er42 = tf_out.element_rows(l42, tf_core.Units(), [{"svg_ok": True, "svg_ids": ["A1", "A2"], "svg_param_ids": [], "svg_texts": ["Pump", "Vessel"]}])
-  rel42_ok = any(r["id"] == "L~3" and (r.get("export_check") or {}).get("in_svg") for r in er42)
-  report.add("lifecycle", "v0.4.2 guards", coil42_ok and sci42_ok and rel42_ok,
-       "coil=%s sci=%s rel=%s" % (coil42_ok, sci42_ok, rel42_ok))
-  # v0.4.3 guards: work/tracefig/data path resolution, series->group_by alias + disjoint-x continuity vs N/R break,
-  # real 1.5col/poster presets, long ylabel auto-wrap, and NOT_PUBLISHED tail summary anti-rerun guard
-  import tempfile as _tf43, shutil as _sh43
-  _td43 = _tf43.mkdtemp(prefix="tf_v043_")
-  try:
-    _in43, _wk43 = os.path.join(_td43, "input"), os.path.join(_td43, "work", "tracefig")
-    os.makedirs(os.path.join(_wk43, "data"), exist_ok=True)
-    os.makedirs(_in43, exist_ok=True)
-    _csv_long = os.path.join(_wk43, "data", "pol_long.csv")
-    tf_core.write_text(_csv_long, "V,J,Grp\n0.02,1.0,A\n0.10,4.0,A\n0.20,9.0,A\n0.01,2.0,B\n0.08,6.0,B\n0.18,12.0,B\n")
-    _csv_wide = os.path.join(_wk43, "data", "pol_wide.csv")
-    tf_core.write_text(_csv_wide, "V,A,B\n0.01,,2.0\n0.02,1.0,\n0.08,,6.0\n0.10,4.0,\n0.15,N/R,9.0\n0.20,9.0,\n")
-    dp43_ok = all(
-      tf_chart._resolve_dp(cand, _in43, _wk43)[0] == os.path.realpath(_csv_long)
-      for cand in ("work/tracefig/data/pol_long.csv", "work/data/pol_long.csv", "data/pol_long.csv", "pol_long.csv")
-    )
-    tbl_l = tf_chart.load_table(_csv_long)
-    pr_l = tf_chart._extract_series(tbl_l, {"chart_type": "line", "x": "V", "y": "J", "series": "Grp"})
-    ser43_ok = (len(pr_l["series"]) == 2 and pr_l["x_vals"] == [0.01, 0.02, 0.08, 0.1, 0.18, 0.2]
-                and all(not any(s["explicit_gaps"]) for s in pr_l["series"]))
-    tbl_w = tf_chart.load_table(_csv_wide)
-    pr_w = tf_chart._extract_series(tbl_w, {"chart_type": "line", "x": "V", "y": ["A", "B"]})
-    # Series A: rows 0,2 are blank "" (structural -> False), row 4 is explicit "N/R" (-> True)
-    gap43_ok = (pr_w["series"][0]["explicit_gaps"] == [False, False, False, False, True, False]
-                and pr_w["series"][1]["explicit_gaps"] == [False, False, False, False, False, False])
-    # Stdlib SVG line segments: Series A splits into 2 continuous runs across explicit N/R, Series B is 1 continuous run
-    svg_w, _ = tf_chart.render_chart({"id": "F43W", "name": "w43", "kind": "chart", "chart_type": "line",
-                                      "data": "work/tracefig/data/pol_wide.csv", "x": "V", "y": ["A", "B"],
-                                      "ylabel": "Oxygen permeability (mg/(min\u00b7bar))", "page": [180, 84]},
-                                     _in43, _wk43, tools={"modules": {"matplotlib": False}}, timeout=15.0)
-    wrap43_ok = ("<tspan" in svg_w and "Oxygen permeability" in svg_w and "(mg/(min" in svg_w
-                 and svg_w.count('data-mark="line"') == 2)  # A has [0.02,0.10] (1 line) + [0.20] (1 pt); B has 4 pts (1 line)
-    st43 = tf_draw.style_of(tf_core.Paths())
-    page43_ok = (st43["pages"].get("1.5col") == 140 and st43["pages"].get("poster") == 320
-                 and tf_draw.page_width_mm({"page": "poster"}, st43) == 320.0
-                 and tf_chart.PAGE_WIDTHS_MM.get("poster") == 320.0)
-  finally:
-    _sh43.rmtree(_td43, ignore_errors=True)
-  report.add("lifecycle", "v0.4.3 guards", dp43_ok and ser43_ok and gap43_ok and wrap43_ok and page43_ok,
-       "dp=%s series=%s gap=%s wrap=%s page=%s" % (dp43_ok, ser43_ok, gap43_ok, wrap43_ok, page43_ok))
-  # v0.4.4 guards: fig.legend custom labels (I3 canonical keys preserved), self-generated SVG edit refusal,
-  # multi-step backward undo stack (3 -> 2 -> 1 -> stop, zero ping-pong), and K4 no-python3/pdftoppm stop line
-  _td44 = _tf43.mkdtemp(prefix="tf_v044_")
-  try:
-    _u44 = tf_core.Units()
-    _u44.files = [{"path": "m.txt", "kind": "text", "bytes": 80}]
-    _u44.add("P1", "text", "m.txt", "Laser emits light to detector via optical path and FPGA sends feedback loop signal.")
-    _l44 = tf_core.Ledger()
-    _l44.records = [
-      {"t": "fig", "id": "F44", "name": "qlink", "kind": "apparatus", "title": "Quantum link",
-       "legend": {"energy": "optical path", "signal": "feedback loop"}},
-      {"t": "node", "id": "N1", "label": "Laser", "s": "P1"},
-      {"t": "node", "id": "N2", "label": "Detector", "s": "P1"},
-      {"t": "node", "id": "N3", "label": "FPGA", "s": "P1"},
-      {"t": "edge", "id": "E1", "a": "N1", "b": "N2", "kind": "energy", "s": "P1"},
-      {"t": "edge", "id": "E2", "a": "N3", "b": "N1", "kind": "signal", "s": "P1"},
-    ]
-    _l44.by_id = {r["id"]: r for r in _l44.records}
-    tf_core.run_rules(_l44, _u44)
-    _svg44, _meta44 = tf_draw.render_figure(_l44, _l44.records[0], tf_draw.style_of(tf_core.Paths()), units=_u44)
-    leg44_ok = ("optical path" in _svg44 and "feedback loop" in _svg44
-                and _meta44["legend"] == ["energy", "signal"])
-    # Self-generated SVG guard
-    _p44 = tf_core.Paths()
-    _p44.input = os.path.join(_td44, "input")
-    _p44.work = os.path.join(_td44, "work", "tracefig")
-    _p44.out = os.path.join(_td44, "output")
-    _p44.spec = os.path.join(_p44.work, "spec")
-    _p44.stage = os.path.join(_p44.work, "stage")
-    os.makedirs(_p44.input, exist_ok=True); os.makedirs(_p44.out, exist_ok=True); os.makedirs(_p44.stage, exist_ok=True); os.makedirs(_p44.spec, exist_ok=True)
-    _gen_svg = os.path.join(_p44.out, "qlink.svg")
-    tf_core.write_text(_gen_svg, _svg44)
-    _sup_svg = os.path.join(_p44.input, "draft.svg")
-    tf_core.write_text(_sup_svg, '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50"><text x="5" y="20">hi</text></svg>')
-    _st44 = {"supplied_svg": ["draft.svg"], "snapshots": {}}
-    import tracefig as _tf_mod
-    self44_ok = (_tf_mod._is_self_generated_svg(_p44, _st44, _gen_svg) is True
-                 and _tf_mod._is_self_generated_svg(_p44, _st44, _sup_svg) is False)
-    # Multi-step backward undo stack (no ping-pong between build 2 and 3)
-    for _bn, _txt in ((1, "s1"), (2, "s2"), (3, "s3")):
-      _sd = os.path.join(_p44.stage, "gen-%d" % _bn, "spec")
-      os.makedirs(_sd, exist_ok=True)
-      tf_core.write_text(os.path.join(_sd, "01.json"), _txt)
-      tf_core.write_text(os.path.join(_p44.spec, "01.json"), _txt)
-      _st44["snapshots"][str(_bn)] = {"stage": "gen-%d" % _bn, "spec": _tf_mod.spec_digest(_p44), "status": "complete", "by": "build"}
-    # Currently at build 3 -> 1st undo goes to 2 -> 2nd undo (with cursor=2, spec=s2) goes to 1 -> 3rd undo returns None!
-    _t1 = _tf_mod.undo_target(_p44, _st44)
-    _st44["undo_cursor"] = _t1
-    tf_core.write_text(os.path.join(_p44.spec, "01.json"), "s2")
-    _t2 = _tf_mod.undo_target(_p44, _st44)
-    _st44["undo_cursor"] = _t2
-    tf_core.write_text(os.path.join(_p44.spec, "01.json"), "s1")
-    _t3 = _tf_mod.undo_target(_p44, _st44)
-    undo44_ok = (_t1 == 2 and _t2 == 1 and _t3 is None)
-  finally:
-    _sh43.rmtree(_td44, ignore_errors=True)
-  report.add("lifecycle", "v0.4.4 guards", leg44_ok and self44_ok and undo44_ok,
-       "leg=%s self_guard=%s undo_stack=%s" % (leg44_ok, self44_ok, undo44_ok))
-  # v0.4.5 guards: wide panel (>=320mm, e.g. nested row composite or poster) inside col composite
-  # must NOT be crushed to 240mm / <6.0pt (K3 floor)
-  _td45 = _tf43.mkdtemp(prefix="tf_v045_")
-  try:
-    _ch_svg = (
-      '<?xml version="1.0" encoding="UTF-8"?>'
-      '<svg xmlns="http://www.w3.org/2000/svg" width="180mm" height="100mm" viewBox="0 0 510.24 283.46">'
-      '<rect width="510.24" height="283.46" fill="#fff"/>'
-      '<text x="20" y="30" style="font-size: 7.0px">Cell (a)</text></svg>'
-    )
-    _wide_svg = (
-      '<?xml version="1.0" encoding="UTF-8"?>'
-      '<svg xmlns="http://www.w3.org/2000/svg" width="320mm" height="110mm" viewBox="0 0 907.09 311.81">'
-      '<rect width="907.09" height="311.81" fill="#fff"/>'
-      '<text x="20" y="30" style="font-size: 6.3px">Tick 0.1</text></svg>'
-    )
-    _wide_p = os.path.join(_td45, "wide.svg")
-    tf_core.write_text(_wide_p, _wide_svg)
-    _wide_pt = tf_out.svg_min_text_pt(_wide_p, [320.0, 110.0])
-    _out_svg, _out_mm, _ = tf_out.compose_svgs(
-      [{"svg_text": _ch_svg, "label": "(a)", "subtitle": "Cell", "min_pt": 7.0, "name": "a1"},
-       {"svg_text": _wide_svg, "label": "(b)", "subtitle": "Charts", "min_pt": float(_wide_pt or 6.3), "name": "wide"}],
-      layout="col", title="Nested Composite", fig_id="F45_out",
-    )
-    _out_p = os.path.join(_td45, "out.svg")
-    tf_core.write_text(_out_p, _out_svg)
-    _out_pt = tf_out.svg_min_text_pt(_out_p, _out_mm)
-    comp45_ok = bool(_out_mm and _out_mm[0] > 280.0 and _out_pt is not None and _out_pt >= 6.0)
-  finally:
-    _sh43.rmtree(_td45, ignore_errors=True)
-  report.add("lifecycle", "v0.4.5 guards", comp45_ok,
-       "nested_w=%s nested_min_pt=%s" % (round(_out_mm[0], 1) if _out_mm else None, _out_pt))
-  # v0.4.6 guards: count_call 2.5s debounce for bash show-loops (build always increments) + icon-name-in-tag guard
-  _td46 = _tf43.mkdtemp(prefix="tf_v046_")
-  try:
-    _p46 = tf_core.Paths()
-    _p46.work = os.path.join(_td46, "work", "tracefig")
-    _p46.state = os.path.join(_p46.work, "state.json")
-    os.makedirs(_p46.work, exist_ok=True)
-    tf_core.save_state(_p46, {"calls": 1, "last_call_end": 1000.0, "last_call_cmd": "start"})
-    import tracefig as _tf46_mod
-    _tf46_mod.count_call(_p46, 1000.2, "show")   # start -> show counts!
-    _c_st = tf_core.load_state(_p46)["calls"]
-    tf_core.save_state(_p46, {"calls": _c_st, "last_call_end": 1000.2, "last_call_cmd": "show"})
-    _tf46_mod.count_call(_p46, 1000.5, "show")   # show -> show < 2.5s debounced!
-    _c_deb = tf_core.load_state(_p46)["calls"]
-    _tf46_mod.count_call(_p46, 1003.0, "show")   # show -> show >= 2.5s counted!
-    _c_sep = tf_core.load_state(_p46)["calls"]
-    _tf46_mod.count_call(_p46, 1000.4, "build")  # build always counted!
-    _c_bld = tf_core.load_state(_p46)["calls"]
-    deb46_ok = (_c_st == 2 and _c_deb == 2 and _c_sep == 3 and _c_bld == 4)
-    _u46 = tf_core.Units()
-    _u46.add("P1", "text", "m.txt", "Peristaltic feed pump delivers medium to reactor.")
-    _l46 = tf_core.Ledger()
-    _l46.records = [
-      {"t": "fig", "id": "F46", "name": "tag_guard", "kind": "apparatus", "title": "Tag Guard"},
-      {"t": "node", "id": "N1", "label": "Feed pump", "tag": "peristaltic_pump", "s": "P1"},
-      {"t": "node", "id": "N2", "label": "Reactor", "s": "P1"},
-      {"t": "edge", "id": "E1", "a": "N1", "b": "N2", "kind": "material", "s": "P1"},
-    ]
-    _l46.by_id = {r["id"]: r for r in _l46.records}
-    tf_core.run_rules(_l46, _u46)
-    _svg46, _ = tf_draw.render_figure(_l46, _l46.records[0], tf_draw.style_of(tf_core.Paths()), units=_u46)
-    tag46_ok = ('>peristaltic_pump<' not in _svg46 and 'data-icon="peristaltic_pump"' in _svg46)
-  finally:
-    _sh43.rmtree(_td46, ignore_errors=True)
-  report.add("lifecycle", "v0.4.6 guards", deb46_ok and tag46_ok,
-       "debounce=%s tag_sym=%s" % (deb46_ok, tag46_ok))
-  # v0.4.7 guards: icon/hardware names placed in node.n redirect to sym and never render clipping pill badges; real step# n preserved
-  _u47 = tf_core.Units()
-  _u47.add("P1", "text", "m.txt", "Feed pump feeds bioreactor to CO2 vent in step 1.")
-  _l47 = tf_core.Ledger()
-  _l47.records = [
-    {"t": "fig", "id": "F47", "name": "n_guard", "kind": "apparatus", "title": "Step Guard"},
-    {"t": "node", "id": "N1", "label": "Feed unit", "n": "peristaltic_pump", "s": "P1"},
-    {"t": "node", "id": "N2", "label": "Vessel", "n": "1", "s": "P1"},
-    {"t": "node", "id": "N3", "label": "Off-gas", "n": "vent", "s": "P1"},
-    {"t": "edge", "id": "E1", "a": "N1", "b": "N2", "kind": "material", "s": "P1"},
-    {"t": "edge", "id": "E2", "a": "N2", "b": "N3", "kind": "waste", "s": "P1"},
-  ]
-  _l47.by_id = {r["id"]: r for r in _l47.records}
-  tf_core.run_rules(_l47, _u47)
-  _svg47, _ = tf_draw.render_figure(_l47, _l47.records[0], tf_draw.style_of(tf_core.Paths()), units=_u47)
-  n47_ok = (
-    ">peristaltic_pump<" not in _svg47
-    and ">vent<" not in _svg47
-    and 'data-icon="peristaltic_pump"' in _svg47
-    and ">1<" in _svg47
-    and "QUICKREF (sym=<icon>, 37; n=step#):" in r25g["out"]
-  )
-  report.add("lifecycle", "v0.4.7 guards", n47_ok,
-       "no_n_pill=%s icon=%s step1=%s qref=%s" % (
-         (">peristaltic_pump<" not in _svg47 and ">vent<" not in _svg47),
-         'data-icon="peristaltic_pump"' in _svg47,
-         ">1<" in _svg47,
-         "QUICKREF (sym=<icon>, 37; n=step#):" in r25g["out"]))
-  # v0.4.8 guards: compose_svgs ALWAYS honors actual SVG DOM min_pt even when caller passes inflated min_pt
-  _td48 = _tf43.mkdtemp(prefix="tf_v048_")
-  try:
-    _s48_a = (
-      '<?xml version="1.0" encoding="UTF-8"?>'
-      '<svg xmlns="http://www.w3.org/2000/svg" width="210mm" height="160mm" viewBox="0 0 595.28 453.54">'
-      '<rect width="595.28" height="453.54" fill="#fff"/>'
-      '<text x="20" y="30" font-size="6.1">Tiny label</text></svg>'
-    )
-    _s48_b = (
-      '<?xml version="1.0" encoding="UTF-8"?>'
-      '<svg xmlns="http://www.w3.org/2000/svg" width="160mm" height="120mm" viewBox="0 0 453.54 340.16">'
-      '<rect width="453.54" height="340.16" fill="#fff"/>'
-      '<text x="20" y="30" style="font-size: 6.1px">Tick 0.2</text></svg>'
-    )
-    _c48_svg, _c48_mm, _c48_lay = tf_out.compose_svgs(
-      [{"svg_text": _s48_a, "label": "(a)", "min_pt": 8.5, "name": "a48"},
-       {"svg_text": _s48_b, "label": "(b)", "min_pt": 8.5, "name": "b48"}],
-      layout="row", title="DOM min_pt guard", fig_id="F48",
-    )
-    _c48_p = os.path.join(_td48, "c48.svg")
-    tf_core.write_text(_c48_p, _c48_svg or "")
-    _c48_pt = tf_out.svg_min_text_pt(_c48_p, _c48_mm) if _c48_mm else None
-    c48_ok = bool(_c48_svg and _c48_pt is not None and _c48_pt >= 6.0)
-  finally:
-    _sh43.rmtree(_td48, ignore_errors=True)
-  report.add("lifecycle", "v0.4.8 guards", c48_ok,
-       "lay=%s w=%s min_pt=%s" % (_c48_lay, round(_c48_mm[0], 1) if _c48_mm else None, _c48_pt))
 
 
 def test_contract_matrix():
