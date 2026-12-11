@@ -1,9 +1,12 @@
 # -*- coding: utf-8 -*-
-"""TraceFig v0.1.6 SVG editor: byte-preserving CAS patching (`patch_svg`), geometry (`line_facts`),
-CSS cascade v2 (!important/rgb/hsl), reverse_arrow (P-15/P-16), rewire (P-13), guards (P-14/P-16)."""
+"""TraceFig v0.4.9 SVG editor: byte-preserving CAS patching (`patch_svg`), geometry (`line_facts`),
+CSS cascade v2 (!important/rgb/hsl), 2-line auto-wrap set_text, outside-mask preservation metrics,
+reverse_arrow (P-15/P-16), rewire (P-13), guards (P-14/P-16)."""
 
-import colorsys, html, html.entities, math, os, re, shutil, sys, unicodedata, xml.parsers.expat
+import colorsys, difflib, hashlib, html, html.entities, math, os, re, shutil, xml.parsers.expat
 import tf_core, tf_out
+
+VERSION = "0.4.9"
 
 CSS_PRESENTATION_PROPS = frozenset((
   "fill fill-opacity fill-rule stroke stroke-width stroke-dasharray stroke-dashoffset stroke-linecap "
@@ -102,37 +105,6 @@ def element_transforms(els):
     t = e["attrs"].get("transform")
     ms[e["index"]] = _mmul(pm, parse_transform(t)) if t else pm
   return ms
-
-_LEAD_TRANSLATE_RE = re.compile(r"^\s*translate\s*\(\s*([^)]+)\s*\)(?:\s*,?\s*(.*))?$", re.I)
-
-def _ftnum(v):
-  if abs(v) < 1e-9: return "0"
-  s = ("%.6f" % v).rstrip("0").rstrip(".")
-  return "0" if s in ("", "-0") else s
-
-def _split_leading_translate(tstr):
-  """Consume one or more leading translate(...) calls into (tx, ty, rest, had_translate)."""
-  s = str(tstr or "").strip()
-  tx, ty, had = 0.0, 0.0, False
-  while s:
-    m = _LEAD_TRANSLATE_RE.match(s)
-    if not m: break
-    vs = number_list(m.group(1))
-    if not vs or len(vs) > 2: break
-    tx += vs[0]
-    ty += (vs[1] if len(vs) > 1 else 0.0)
-    had = True
-    s = (m.group(2) or "").strip()
-  return tx, ty, s, had
-
-def _compose_transform_move(existing, dx, dy):
-  """Pre-multiply translate(dx, dy) onto existing transform string, collapsing leading translates."""
-  tx, ty, rest, _ = _split_leading_translate(existing)
-  nx, ny = dx + tx, dy + ty
-  if rest:
-    if abs(nx) < 1e-9 and abs(ny) < 1e-9: return rest
-    return "translate(%s, %s) %s" % (_ftnum(nx), _ftnum(ny), rest)
-  return "translate(%s, %s)" % (_ftnum(nx), _ftnum(ny))
 
 
 # -- CSS cascade v2 (!important, rgb/rgba, hsl/hsla, compound selectors)
@@ -1165,6 +1137,101 @@ def _descend_group_shaft(els, tg, ind, api, ms):
   if len(cands) == 1: return cands[0]
   return max(cands, key=lambda e: _path_span(e, ms[e["index"]]))
 
+_CJK_RE = re.compile(u"[\u3400-\u9fff\u3040-\u30ff\uac00-\ud7af\uff00-\uffef\u3000-\u303f]")
+_WR_TOK_ED = re.compile(u"[\u3400-\u9fff\u3040-\u30ff\uac00-\ud7af\uff00-\uffef\u3000-\u303f]\\s*|[^\\s\u3400-\u9fff\u3040-\u30ff\uac00-\ud7af\uff00-\uffef\u3000-\u303f]+\\s*")
+_WR_OPEN_ED = frozenset(u"([{\uff08\u3010\u300a\u300c\u300e")
+_WR_CLOSE_ED = frozenset(u")]}\uff09\u3011\u300b\u300d\u300f.,;:!?\uff0c\u3002\uff1b\uff1a\uff01\uff1f\u3001%\uff05\u00b0\u2103")
+
+def _est_text_width(text, fs, is_bold=False):
+  w = 0.0
+  for ch in str(text or ""):
+    if _CJK_RE.match(ch): w += 1.04
+    elif ch in " .,;:|!ilI1'\"": w += 0.34
+    elif ord(ch) > 127: w += 0.72
+    else: w += (0.61 if is_bold else 0.56)
+  return w * fs
+
+def _svg_pt_per_unit(els):
+  if not els: return 72.0 / 96.0
+  ra = els[0]["attrs"]; vb = number_list(ra.get("viewBox"))
+  rws = str(ra.get("width") or "").strip().lower(); rw = _fn(rws)
+  if len(vb) >= 4 and vb[2] > 0 and rw > 0 and "%" not in rws:
+    if rws.endswith("pt"): w_pt = rw
+    elif rws.endswith("mm"): w_pt = rw * 72.0 / 25.4
+    elif rws.endswith("cm"): w_pt = rw * 72.0 / 2.54
+    elif rws.endswith("in"): w_pt = rw * 72.0
+    elif rws.endswith("pc"): w_pt = rw * 12.0
+    else: w_pt = rw * 72.0 / 96.0
+    return w_pt / vb[2]
+  return 72.0 / 96.0
+
+def _eff_text_prop(els, el, prop, cr):
+  cur = el
+  while cur is not None:
+    im = style_dict(cur["attrs"].get("style"))
+    cm = css_meta_for(cur, cr, els)
+    v = _eff_css(cur, prop, im, cm)
+    if v is not None and str(v).strip() != "": return v
+    p = cur["parent"]
+    if p is None or els[p]["tag"] not in ("text", "tspan", "flowPara", "flowSpan", "g"): break
+    cur = els[p]
+  return None
+
+def _text_anchor_pt(els, tg, ms, orig_tspans=None):
+  m = ms[tg["index"]]
+  xs, ys = number_list(tg["attrs"].get("x")), number_list(tg["attrs"].get("y"))
+  if (not xs or not ys) and orig_tspans:
+    for sp in orig_tspans:
+      xs = xs or number_list(sp["attrs"].get("x"))
+      ys = ys or number_list(sp["attrs"].get("y"))
+      if xs and ys: break
+  if (not xs or not ys) and tg["parent"] is not None and els[tg["parent"]]["tag"] in ("text", "tspan", "flowPara"):
+    par = els[tg["parent"]]
+    xs = xs or number_list(par["attrs"].get("x"))
+    ys = ys or number_list(par["attrs"].get("y"))
+    if xs and ys: m = ms[par["index"]]
+  return _am(m, (xs[0], ys[0])) if (xs and ys) else _am(m, (0.0, 0.0))
+
+def _split_balanced_2lines(text, max_w, fs, is_bold=False):
+  t = str(text or "").strip()
+  if not t: return None
+  has_cjk = bool(_CJK_RE.search(t))
+  if has_cjk:
+    raw = _WR_TOK_ED.findall(t) or list(t)
+    s1, pend = [], ""
+    for tk in raw:
+      st_ = tk.strip()
+      if st_ and all(c in _WR_OPEN_ED for c in st_): pend += tk
+      else: s1.append(pend + tk); pend = ""
+    if pend:
+      if s1: s1[-1] += pend
+      else: s1.append(pend)
+    toks = []
+    for tk in s1:
+      st_ = tk.strip()
+      if toks and st_ and (all(c in _WR_CLOSE_ED for c in st_) or st_[0] in _WR_CLOSE_ED): toks[-1] += tk
+      else: toks.append(tk)
+  else:
+    toks = [w + " " for w in t.split()]
+  # Also allow natural split right before opening bracket inside compound tokens (e.g. "Pump(A)")
+  if len(toks) < 2:
+    sp_br = re.split(u"(?=[(\\uff08])|(?<=[/\\u2014\\u2013])", t)
+    toks = [p for p in sp_br if p]
+  if len(toks) < 2: return None
+  best = None
+  for k in range(1, len(toks)):
+    l1, l2 = "".join(toks[:k]).strip(), "".join(toks[k:]).strip()
+    if not l1 or not l2: continue
+    w1, w2 = _est_text_width(l1, fs, is_bold), _est_text_width(l2, fs, is_bold)
+    mw = max(w1, w2)
+    over = 0 if mw <= max_w else 1
+    orph = 1 if ((len(l1) <= 2 and not _CJK_RE.search(l1)) or (len(l2) <= 2 and not _CJK_RE.search(l2))) else 0
+    bon = (0.14 * max(max_w, 40.0)) if (l2.startswith(("(", u"\uff08")) or l1.endswith((":", ",", ";", "/", u"\uff0c", u"\uff1a", u"\u2014", u"\u2013"))) else 0.0
+    sc = (over, orph, (mw + 0.35 * abs(w1 - w2) - bon) if over == 0 else (mw + 0.15 * abs(w1 - w2) - 0.5 * bon))
+    if best is None or sc < best[0]:
+      best = (sc, (l1, l2, mw))
+  return best[1] if best is not None else None
+
 def _parse_font_px(val):
   if val is None: return None
   m = re.search(r"(\d+(?:\.\d+)?)\s*(px|pt|)", str(val).strip(), re.I)
@@ -1172,211 +1239,8 @@ def _parse_font_px(val):
   n = float(m.group(1))
   return (n * 96.0 / 72.0) if m.group(2).lower() == "pt" else n
 
-_PIL_REF_PX = 100
-_FONT_PATHS_CACHE = None
-_PIL_FONT_CACHE = {}
-_PIL_IMAGEFONT = False
-_CHAR_CAP_SAMPLE = "AaBbCcDdEeFfGgHhIiJjKkLlMmNnOoPpQqRrSsTtUuVvWwXxYyZz0123456789 ()-.,/"
-
-def _discover_ttf_paths():
-  global _FONT_PATHS_CACHE
-  if _FONT_PATHS_CACHE is not None: return _FONT_PATHS_CACHE
-  dirs = [
-    "/usr/share/fonts/truetype/dejavu",
-    "/usr/share/fonts/dejavu",
-    "/usr/share/fonts/truetype/liberation",
-    "/usr/share/fonts/truetype/liberation2",
-    "/usr/share/fonts/truetype/freefont",
-    "/Library/Fonts",
-    "/System/Library/Fonts/Supplemental",
-  ]
-  for sp in sys.path:
-    if sp and isinstance(sp, str):
-      md = os.path.join(sp, "matplotlib", "mpl-data", "fonts", "ttf")
-      if os.path.isdir(md):
-        dirs.insert(0, md)
-        break
-  win_d = os.environ.get("WINDIR")
-  if win_d:
-    dirs.append(os.path.join(win_d, "Fonts"))
-  def _first(names):
-    for nm in names:
-      for d in dirs:
-        p = os.path.join(d, nm)
-        if os.path.isfile(p): return p
-    return None
-  _FONT_PATHS_CACHE = {
-    ("dejavu", False): _first(("DejaVuSans.ttf", "LiberationSans-Regular.ttf", "FreeSans.ttf", "arial.ttf")),
-    ("dejavu", True): _first(("DejaVuSans-Bold.ttf", "LiberationSans-Bold.ttf", "FreeSansBold.ttf", "arialbd.ttf")),
-    ("arial", False): _first(("arial.ttf", "LiberationSans-Regular.ttf", "DejaVuSans.ttf", "FreeSans.ttf")),
-    ("arial", True): _first(("arialbd.ttf", "LiberationSans-Bold.ttf", "DejaVuSans-Bold.ttf", "FreeSansBold.ttf")),
-    ("mono", False): _first(("DejaVuSansMono.ttf", "LiberationMono-Regular.ttf", "cour.ttf")),
-    ("mono", True): _first(("DejaVuSansMono-Bold.ttf", "LiberationMono-Bold.ttf", "courbd.ttf")),
-  }
-  return _FONT_PATHS_CACHE
-
-def _font_bucket(font_family):
-  fl = str(font_family or "").lower()
-  if any(k in fl for k in ("mono", "courier", "consolas")): return "mono"
-  if any(k in fl for k in ("arial", "helvetica", "liberation")): return "arial"
-  return "dejavu"
-
-def _get_pil_font(font_family="", bold=False):
-  global _PIL_IMAGEFONT
-  if _PIL_IMAGEFONT is False:
-    try:
-      from PIL import ImageFont
-      _PIL_IMAGEFONT = ImageFont
-    except Exception:
-      _PIL_IMAGEFONT = None
-  if _PIL_IMAGEFONT is None: return None
-  key = (_font_bucket(font_family), bool(bold))
-  if key in _PIL_FONT_CACHE: return _PIL_FONT_CACHE[key]
-  path = _discover_ttf_paths().get(key)
-  font = None
-  if path:
-    try: font = _PIL_IMAGEFONT.truetype(path, size=_PIL_REF_PX)
-    except Exception: font = None
-  _PIL_FONT_CACHE[key] = font
-  return font
-
-def _is_wide_char(ch):
-  return ord(ch) > 127 and unicodedata.east_asian_width(ch) in ("W", "F")
-
-def _py_measure_line_px(line, font_size_px, font_family="", bold=False):
-  bkt = _font_bucket(font_family)
-  mono = (bkt == "mono")
-  scale = 0.92 if bkt == "arial" else 1.0
-  bmul = 1.12 if bold else 1.0
-  tot = 0.0
-  for ch in line:
-    o = ord(ch)
-    if o > 127:
-      tot += (1.06 if bold else 1.02) if _is_wide_char(ch) else (0.66 if bold else 0.60)
-    elif mono:
-      tot += 0.64 if bold else 0.60
-    else:
-      if ch in "ilIjtfr|!.,:;`'\" ": w = 0.34
-      elif ch in "()[]/-\\": w = 0.39
-      elif ch in "cszvxkJ1": w = 0.53
-      elif ch in "mwMW@%&": w = 0.90
-      elif "A" <= ch <= "Z": w = 0.70
-      elif "0" <= ch <= "9": w = 0.64
-      else: w = 0.61
-      tot += w * bmul * scale
-  return tot * font_size_px
-
-def _measure_line_px(line, font_size_px, font_family="", bold=False):
-  if not line or font_size_px <= 0: return 0.0
-  pil_f = _get_pil_font(font_family, bold)
-  if pil_f is None:
-    return _py_measure_line_px(line, font_size_px, font_family, bold)
-  wide_cnt = 0
-  buf = []
-  runs = []
-  for ch in line:
-    if _is_wide_char(ch):
-      if buf: runs.append("".join(buf)); buf = []
-      wide_cnt += 1
-    else:
-      buf.append(ch)
-  if buf: runs.append("".join(buf))
-  tot = wide_cnt * (1.06 if bold else 1.02) * font_size_px
-  scale = float(font_size_px) / float(_PIL_REF_PX)
-  for run in runs:
-    try:
-      if hasattr(pil_f, "getlength"):
-        tot += float(pil_f.getlength(run)) * scale
-      else:
-        bb = pil_f.getbbox(run)
-        tot += (float(bb[2] - bb[0]) * scale) if bb else _py_measure_line_px(run, font_size_px, font_family, bold)
-    except Exception:
-      tot += _py_measure_line_px(run, font_size_px, font_family, bold)
-  return tot
-
-def _measure_text_px(text, font_size_pt, font_family="", bold=False):
-  """Measure rendered text width in SVG user units (px) using Pillow TTF metrics with pure-Python fallback."""
-  s = str(text or "")
-  fs = float(font_size_pt or 0.0)
-  if not s or fs <= 0.0: return 0.0
-  if "\n" not in s:
-    return _measure_line_px(s, fs, font_family=font_family, bold=bold)
-  return max((_measure_line_px(ln, fs, font_family=font_family, bold=bold) for ln in s.split("\n")), default=0.0)
-
-def estimate_max_chars(avail_w, font_size_px, font_family="", bold=False):
-  """Return conservative single-line character capacity (~Nch) for avail_w at font_size_px."""
-  if avail_w is None or font_size_px is None: return None
-  aw, fs = float(avail_w), float(font_size_px)
-  if aw <= 0.0 or fs <= 0.0: return None
-  usable = max(4.0, aw - 6.0)
-  avg_w = _measure_text_px(_CHAR_CAP_SAMPLE, fs, font_family=font_family, bold=bold) / float(len(_CHAR_CAP_SAMPLE))
-  if avg_w <= 1e-6: return None
-  return max(1, int(usable // avg_w))
-
-def format_avail_hint(avail_w, font_size_px=None, container_id=None, overflow_risk=False, font_family="", bold=False):
-  """Format compact avail_w hint with ~Nch capacity, e.g. 'avail=120px(~19ch)'."""
-  if avail_w is None: return ""
-  nch = estimate_max_chars(avail_w, font_size_px, font_family=font_family, bold=bold) if font_size_px else None
-  out = ("avail=%spx(~%dch)" % (_fnum(avail_w), nch)) if nch is not None else ("avail=%spx" % _fnum(avail_w))
-  if container_id: out += "@%s" % container_id
-  if overflow_risk: out += " [OVERFLOW!]"
-  return out
-
-def _svg_units_per_pt(els):
-  """Compute SVG user units per typographic pt from root viewBox and width/height."""
-  if not els: return 96.0 / 72.0
-  ra = els[0]["attrs"]
-  vb = number_list(ra.get("viewBox"))
-  ws = str(ra.get("width") or "").strip().lower()
-  hs = str(ra.get("height") or "").strip().lower()
-  def _to_pt(s):
-    if not s or "%" in s: return None
-    m = re.match(r"^\s*(\d+(?:\.\d+)?)\s*(pt|px|mm|cm|in|)\s*$", s, re.I)
-    if not m: return None
-    v, u = float(m.group(1)), m.group(2).lower()
-    if v <= 0.0: return None
-    if u == "pt": return v
-    if u == "in": return v * 72.0
-    if u == "mm": return v * 72.0 / 25.4
-    if u == "cm": return v * 72.0 / 2.54
-    return v * 72.0 / 96.0
-  wpt = _to_pt(ws)
-  if wpt and len(vb) >= 4 and vb[2] > 0.0: return vb[2] / wpt
-  hpt = _to_pt(hs)
-  if hpt and len(vb) >= 4 and vb[3] > 0.0: return vb[3] / hpt
-  if ws.endswith("pt") or hs.endswith("pt"): return 1.0
-  return 96.0 / 72.0
-
-def _eff_css_inh(els, el, prop, cr):
-  cur = el
-  while cur is not None:
-    imap = style_dict(cur["attrs"].get("style"))
-    cm = css_meta_for(cur, cr, els) if cr else {}
-    v = _eff_css(cur, prop, imap, cm)
-    if v is not None and str(v).strip() != "": return v
-    p = cur["parent"]
-    cur = els[p] if p is not None else None
-  return None
-
-def _text_anchor_pt(els, tg, ms):
-  xs, ys = number_list(tg["attrs"].get("x")), number_list(tg["attrs"].get("y"))
-  ref = tg
-  if not (xs and ys) and tg["children"]:
-    for ci in tg["children"]:
-      if els[ci]["tag"] in ("tspan", "flowSpan"):
-        xs = xs or number_list(els[ci]["attrs"].get("x"))
-        ys = ys or number_list(els[ci]["attrs"].get("y"))
-        if xs and ys: break
-  if not (xs and ys) and tg["tag"] in ("tspan", "flowSpan") and tg["parent"] is not None:
-    par = els[tg["parent"]]
-    xs = xs or number_list(par["attrs"].get("x"))
-    ys = ys or number_list(par["attrs"].get("y"))
-    ref = par
-  m = ms[ref["index"]]
-  return _am(m, (xs[0], ys[0])) if (xs and ys) else _am(m, (0.0, 0.0))
-
-def _enclosing_box_info(els, tg, ms, ind, api, page_area, cr=None):
-  pt = _text_anchor_pt(els, tg, ms)
+def _enclosing_box_for_text(els, tg, ms, ind, api, page_area, orig_tspans=None):
+  pt = _text_anchor_pt(els, tg, ms, orig_tspans=orig_tspans)
   best = None
   for el in els:
     ix = el["index"]
@@ -1385,137 +1249,53 @@ def _enclosing_box_info(els, tg, ms, ind, api, page_area, cr=None):
     if not bb: continue
     bx, by, bw, bh = bb
     area = bw * bh
-    if bw < 24.0 or bh < 14.0 or bw > 520.0 or bh > 280.0: continue
+    if bw < 24.0 or bh < 14.0 or bw > 360.0 or bh > 240.0: continue
     if page_area and area >= 0.55 * page_area: continue
-    fl = str(_eff_css_inh(els, el, "fill", cr) or "").strip().lower()
-    st = str(_eff_css_inh(els, el, "stroke", cr) or "").strip().lower()
-    if fl == "none" and st in ("", "none"): continue
     if bx + 1.0 <= pt[0] <= bx + bw - 1.0 and by + 1.0 <= pt[1] <= by + bh - 1.0:
       if best is None or area < best[0]:
-        sw = max(0.0, min(12.0, _fn(_eff_css_inh(els, el, "stroke-width", cr), 1.5)))
-        bid = None
-        c = ix
-        while c is not None:
-          if els[c]["attrs"].get("id") and (c == ix or els[c]["parent"] is not None):
-            bid = els[c]["attrs"]["id"]; break
-          c = els[c]["parent"]
-        best = (area, el, bb, sw, bid)
-  return (best[1], best[2], best[3], best[4]) if best else None
+        best = (area, bb)
+  return best[1] if best else None
 
-def _enclosing_box_for_text(els, tg, ms, ind, api, page_area):
-  info = _enclosing_box_info(els, tg, ms, ind, api, page_area)
-  return info[1] if info else None
-
-def _split_balanced_2lines(text, font_size_px, avail_w_target, font_family="", bold=False):
-  """Split single-line text into 2 balanced lines at clean boundaries.
-  Returns (line1, line2, max_line_w, fits_at_cur_fs) or None if no clean split exists."""
-  s = str(text or "").strip()
-  if len(s) < 6: return None
-  cands = []
-  seen = set()
-  def _add(l1, l2, prio):
-    l1, l2 = l1.strip(), l2.strip()
-    if len(l1) < 2 or len(l2) < 2: return
-    key = (l1, l2)
-    if key in seen: return
-    seen.add(key)
-    w1 = _measure_text_px(l1, font_size_px, font_family=font_family, bold=bold)
-    w2 = _measure_text_px(l2, font_size_px, font_family=font_family, bold=bold)
-    cands.append((l1, l2, w1, w2, max(w1, w2), prio))
-  for i, ch in enumerate(s):
-    if i >= 2 and ch in "([\uff08\u3010":
-      _add(s[:i], s[i:], 1)
-  for sep in (", ", "; ", ": ", " / ", " | ", " + ", " & ", " - ", " \u2013 ", " \u2014 "):
-    pos = 0
-    while True:
-      idx = s.find(sep, pos)
-      if idx < 0: break
-      cut = idx + len(sep)
-      _add(s[:cut], s[cut:], 2)
-      pos = idx + 1
-  for i, ch in enumerate(s):
-    if ch == " " and 2 <= i <= len(s) - 3:
-      _add(s[:i], s[i + 1:], 3)
-  if not cands and any(_is_wide_char(c) for c in s):
-    mid = len(s) // 2
-    for off in (0, -1, 1, -2, 2):
-      i = mid + off
-      if 2 <= i <= len(s) - 2:
-        if not (s[i - 1].isascii() and s[i - 1].isalnum() and s[i].isascii() and s[i].isalnum()):
-          _add(s[:i], s[i:], 4)
-  if not cands: return None
-  fitting = [c for c in cands if c[4] <= avail_w_target]
-  if fitting:
-    best = min(fitting, key=lambda c: (c[5], abs(c[2] - c[3]) / max(c[4], 1.0), c[4]))
-    return (best[0], best[1], best[4], True)
-  best = min(cands, key=lambda c: (c[4], c[5], abs(c[2] - c[3])))
-  return (best[0], best[1], best[4], False)
-
-def _can_wrap_vertically(els, tg, ebb, box_sw, pt, cur_fs, ind, ms, cr, skip_idxs=()):
+def _text_vertical_clearance(els, tg, pt, ebb, ms, ind):
   bx, by, bw, bh = ebb
-  pad_v = max(box_sw, 2.0) + 2.0
-  if bh < 2.6 * cur_fs + 2.0 * pad_v: return False
-  top_y = pt[1] - 1.35 * cur_fs
-  bot_y = pt[1] + 0.95 * cur_fs
-  if top_y < by + pad_v or bot_y > by + bh - pad_v: return False
-  sk = set(skip_idxs) | set([tg["index"]])
-  for oe in els:
-    ox_ix = oe["index"]
-    if ox_ix in ind or ox_ix in sk or oe["tag"] != "text" or not oe["text"]: continue
-    opt = _text_anchor_pt(els, oe, ms)
-    if bx <= opt[0] <= bx + bw and by <= opt[1] <= by + bh and abs(opt[0] - pt[0]) < 0.85 * bw:
-      ofs = _parse_font_px(_eff_css_inh(els, oe, "font-size", cr)) or 9.0
-      if opt[1] < pt[1] and (top_y - (opt[1] + 0.25 * ofs)) < 1.5: return False
-      if opt[1] > pt[1] and ((opt[1] - 0.85 * ofs) - bot_y) < 1.5: return False
-  return True
+  top_room, bot_room = pt[1] - by, (by + bh) - pt[1]
+  skip = _desc(els, tg["index"])
+  if tg["parent"] is not None and els[tg["parent"]]["tag"] == "text":
+    skip = skip | _desc(els, tg["parent"])
+  for el in els:
+    ix = el["index"]
+    if ix in ind or ix in skip or el["tag"] != "text" or not el.get("text"): continue
+    spt = _text_anchor_pt(els, el, ms)
+    if bx <= spt[0] <= bx + bw and by <= spt[1] <= by + bh:
+      dy = spt[1] - pt[1]
+      if dy < -1.0: top_room = min(top_room, abs(dy))
+      elif dy > 1.0: bot_room = min(bot_room, dy)
+  return top_room, bot_room, bh
 
-def svg_index_summary(data, name=None, max_items=56):
-  """Build compact deterministic SVG INDEX lines including avail=Wpx(~Nch) capacity hints."""
-  raw = data.encode("utf-8") if isinstance(data, str) else bytes(data)
-  _, els = prepare_svg_bytes(raw)
-  if not els: return "SVG INDEX: (empty)"
-  cr, ind, ms = parse_svg_css(els), _in_defs(els), element_transforms(els)
-  phs = _poly_heads(els, ms, ind, cr); api = set(p["index"] for p in phs); pa = _page_area(els)
-  lfacts = line_facts(els)
-  ra = els[0]["attrs"]
-  vb = ra.get("viewBox") or ("0 0 %s %s" % (ra.get("width") or "?", ra.get("height") or "?"))
-  lines = ["### SVG INDEX: %s (%d DOM nodes; viewBox=%s)" % (name or "svg", len(els), vb)]
-  entries = []
-  for e in els:
-    ix = e["index"]
-    if ix in ind: continue
-    if e["tag"] == "text" and e["text"]:
-      lbl = e["attrs"].get("id")
-      if not lbl and e["parent"] is not None:
-        par = els[e["parent"]]
-        if par["tag"] == "g" and par["attrs"].get("id"):
-          tc = [c for c in par["children"] if els[c]["tag"] == "text"]
-          if len(tc) == 1: lbl = par["attrs"]["id"]
-      lbl = lbl or ("idx:%d" % ix)
-      fs = _parse_font_px(_eff_css_inh(els, e, "font-size", cr))
-      ff = str(_eff_css_inh(els, e, "font-family", cr) or "")
-      fw_s = str(_eff_css_inh(els, e, "font-weight", cr) or "").lower()
-      is_b = ("bold" in fw_s) or (fw_s.isdigit() and int(fw_s) >= 600)
-      binfo = _enclosing_box_info(els, e, ms, ind, api, pa, cr)
-      parts = ['  %s <text> "%s"' % (lbl, e["text"][:64])]
-      if binfo is not None:
-        _, ebb, bsw, bid = binfo
-        aw = round(max(1.0, ebb[2] - 2.0 * max(bsw, 2.0)), 1)
-        ov = bool(fs and _measure_text_px(e["text"], fs, font_family=ff, bold=is_b) > max(16.0, aw - 6.0))
-        parts.append(format_avail_hint(aw, fs, container_id=bid, overflow_risk=ov, font_family=ff, bold=is_b))
-      if fs is not None:
-        parts.append("font=%spx" % _fnum(fs))
-      entries.append((0, ix, " ".join(parts)))
-    elif ix in lfacts and not _is_closed_path(e):
-      lbl = e["attrs"].get("id") or (els[e["parent"]]["attrs"].get("id") if (e["parent"] is not None and els[e["parent"]]["tag"] == "g" and els[e["parent"]]["attrs"].get("id")) else ("idx:%d" % ix))
-      entries.append((1, ix, "  %s <%s> %s" % (lbl, e["tag"], lfacts[ix])))
-  entries.sort(key=lambda t: (t[0], t[1]))
-  cap = max(1, int(max_items or 56))
-  for _, _, ln in sorted(entries[:cap], key=lambda t: t[1]):
-    lines.append(ln)
-  if len(entries) > cap:
-    lines.append("  ... (+%d more items)" % (len(entries) - cap))
-  return "\n".join(lines)
+def _neighbor_horiz_avail(els, tg, pt, cur_fs, anchor, ms, ind):
+  ra = els[0]["attrs"]; vb = number_list(ra.get("viewBox"))
+  if len(vb) >= 4 and vb[2] > 0:
+    vx0, vx1 = vb[0], vb[0] + vb[2]
+  else:
+    rw = _fn(ra.get("width"))
+    if rw <= 0: return None
+    vx0, vx1 = 0.0, rw
+  left_lim, right_lim = vx0 + 4.0, vx1 - 4.0
+  skip = _desc(els, tg["index"])
+  if tg["parent"] is not None and els[tg["parent"]]["tag"] == "text":
+    skip = skip | _desc(els, tg["parent"])
+  for el in els:
+    ix = el["index"]
+    if ix in ind or ix in skip or el["tag"] != "text" or not el.get("text"): continue
+    spt = _text_anchor_pt(els, el, ms)
+    if abs(spt[1] - pt[1]) <= max(10.0, 1.2 * cur_fs):
+      if spt[0] < pt[0] - 4.0: left_lim = max(left_lim, spt[0] + 6.0)
+      elif spt[0] > pt[0] + 4.0: right_lim = min(right_lim, spt[0] - 6.0)
+  anc = str(anchor or "start").strip().lower()
+  if anc == "middle": avail = 2.0 * min(pt[0] - left_lim, right_lim - pt[0])
+  elif anc == "end": avail = pt[0] - left_lim
+  else: avail = right_lim - pt[0]
+  return avail if avail > 20.0 else None
 
 
 # -- byte-preserving CAS patch_svg
@@ -1549,19 +1329,12 @@ def patch_svg(data, ops, file_key=None):
 
   patches, chgs, probs = [], [], []
   mk_touch, ptouch, prev_s, cloned_mk, rw_chk = {}, {}, set(), {}, []
-  sed, ted, sc_ins, tat = {}, {}, {}, set()
+  sed, sc_ins, tat = {}, {}, set()
 
   def est(el):
     ix = el["index"]
     if ix not in sed: sed[ix] = {"el": el, "bp": parse_style(el["attrs"].get("style")), "up": [], "er": None, "ec": 0}
     return sed[ix]
-
-  def est_tf(el):
-    ix = el["index"]
-    if ix not in ted:
-      orig = el["attrs"].get("transform") or ""
-      ted[ix] = {"el": el, "base": orig, "mdx": 0.0, "mdy": 0.0, "moved": False, "val": orig}
-    return ted[ix]
 
   def qxml(el, an, av, oid, lbl):
     k = (el["index"], an)
@@ -1613,12 +1386,11 @@ def patch_svg(data, ops, file_key=None):
       if tg["tag"] == "g":
         tg = _descend_group_text(els, tg, old=old)
       if tg["tag"] not in _TEXT_TAGS: probs.append("%s: set_text invalid tag <%s>" % (oid, tg["tag"])); continue
-      orig_tspans = []
-      sole_tspan_parent, sole_tspan_child = None, None
+      orig_tspans, host_text, single_span = [], None, None
       if tg["children"]:
         inn = [els[i] for i in tg["children"] if els[i]["tag"] in ("tspan", "flowSpan")]
         if len(tg["children"]) == 1 and len(inn) == 1 and not inn[0]["children"] and not (tg.get("direct_text") or "").strip():
-          sole_tspan_parent, sole_tspan_child = tg, inn[0]
+          host_text, single_span = tg, inn[0]
           tg = inn[0]
         elif (len(inn) == len(tg["children"]) and all(not c["children"] for c in inn)
               and (("\n" in str(op.get("to") if op.get("to") is not None else (op.get("new") or "")))
@@ -1634,79 +1406,65 @@ def patch_svg(data, ops, file_key=None):
       ee = _raw_ent_err(oid, tt)
       if ee: probs.append(ee); continue
       tt_norm = tt.replace("\r\n", "\n").replace("\r", "\n")
-      auto_fit, fit_new_fs = None, None
-      if ("\n" not in tt_norm) and (len(tt_norm) > 10) and not op.get("no_autofit"):
-        binfo = _enclosing_box_info(els, tg, ms, ind, api, page_area, cr)
-        if binfo is not None:
-          _, ebb, box_sw, _ = binfo
-          avail_w = max(1.0, ebb[2] - 2.0 * max(box_sw, 2.0))
-          avail_w_target = max(16.0, avail_w - 6.0)
-          cur_fs = None
-          if tg["index"] in sed:
-            for sk, sv in reversed(sed[tg["index"]]["up"]):
-              if sk == "font-size": cur_fs = _parse_font_px(sv); break
-          if cur_fs is None:
-            cur_fs = _parse_font_px(_eff_css_inh(els, tg, "font-size", cr)) or 9.0
-          ff_t = str(_eff_css_inh(els, tg, "font-family", cr) or "")
-          fw_s = str(_eff_css_inh(els, tg, "font-weight", cr) or "").lower()
-          is_b = ("bold" in fw_s) or (fw_s.isdigit() and int(fw_s) >= 600)
-          single_w = _measure_text_px(tt_norm, cur_fs, font_family=ff_t, bold=is_b)
-          if single_w > avail_w_target:
-            can_wrap = (tg["tag"] == "text") or (sole_tspan_parent is not None)
-            pt = _text_anchor_pt(els, tg, ms)
-            skip_ixs = set([tg["index"]])
-            if sole_tspan_parent is not None: skip_ixs.add(sole_tspan_parent["index"])
-            vert_ok = can_wrap and _can_wrap_vertically(els, sole_tspan_parent or tg, ebb, box_sw, pt, cur_fs, ind, ms, cr, skip_idxs=skip_ixs)
-            min_fs = round(6.5 * _svg_units_per_pt(els), 2)
-            split_res = _split_balanced_2lines(tt_norm, cur_fs, avail_w_target, font_family=ff_t, bold=is_b) if vert_ok else None
-            if split_res is not None and split_res[3]:
-              tt_norm = split_res[0] + "\n" + split_res[1]
-              if sole_tspan_parent is not None:
-                tg = sole_tspan_parent
-                orig_tspans = [sole_tspan_child]
-              auto_fit = "wrapped_2line"
-            else:
-              fs_1 = cur_fs * avail_w_target / single_w
-              if split_res is not None and split_res[2] < single_w * 0.85 and fs_1 < min_fs:
-                tt_norm = split_res[0] + "\n" + split_res[1]
-                if sole_tspan_parent is not None:
-                  tg = sole_tspan_parent
-                  orig_tspans = [sole_tspan_child]
-                new_fs = max(min_fs, round(cur_fs * avail_w_target / split_res[2], 2))
-                if new_fs < cur_fs - 0.1 and (tg["index"], "font-size") not in tat:
-                  fit_new_fs = new_fs
-                  auto_fit = "scaled_font"
-                else:
-                  auto_fit = "wrapped_2line"
-              else:
-                new_fs = max(min_fs, round(fs_1, 2))
-                if new_fs < cur_fs - 0.1 and (tg["index"], "font-size") not in tat:
-                  fit_new_fs = new_fs
-                  auto_fit = "scaled_font"
+      wrap_lns, auto_dy0, shrink_fs = None, None, None
+      if ("\n" not in tt_norm) and not op.get("no_autofit"):
+        cur_fs = _parse_font_px(_eff_text_prop(els, tg, "font-size", cr)) or 9.0
+        fw_s = str(_eff_text_prop(els, tg, "font-weight", cr) or "").lower()
+        is_b = ("bold" in fw_s) or (fw_s.isdigit() and int(fw_s) >= 600)
+        anc_s = str(_eff_text_prop(els, tg, "text-anchor", cr) or "start").strip().lower()
+        est_w = _est_text_width(tt_norm, cur_fs, is_b)
+        old_w = _est_text_width(cur_txt, cur_fs, is_b)
+        if est_w > old_w + 0.5:
+          pt_t = _text_anchor_pt(els, tg, ms, orig_tspans=orig_tspans)
+          ebb = _enclosing_box_for_text(els, tg, ms, ind, api, page_area, orig_tspans=orig_tspans)
+          avail_w, can_wrap2 = None, False
+          if ebb is not None:
+            bx_, by_, bw_, bh_ = ebb
+            if anc_s == "middle": avail_w = max(24.0, min(bw_ - 10.0, 2.0 * min(pt_t[0] - bx_, bx_ + bw_ - pt_t[0]) - 8.0))
+            elif anc_s == "end": avail_w = max(24.0, min(bw_ - 10.0, (pt_t[0] - bx_) - 6.0))
+            elif pt_t[0] < bx_ + 0.4 * bw_: avail_w = max(24.0, min(bw_ - 10.0, (bx_ + bw_ - pt_t[0]) - 6.0))
+            else: avail_w = max(24.0, bw_ - 10.0)
+            top_r, bot_r, box_h = _text_vertical_clearance(els, tg, pt_t, ebb, ms, ind)
+            can_wrap2 = (box_h >= 2.05 * cur_fs + 3.0) and ((top_r + bot_r) >= 2.35 * cur_fs) and (top_r >= 1.05 * cur_fs) and (bot_r >= 1.05 * cur_fs)
+            if can_wrap2:
+              auto_dy0 = "-0.55em" if top_r > bot_r + 4.0 else ("-0.25em" if bot_r > top_r + 4.0 else "-0.45em")
+          else:
+            nav = _neighbor_horiz_avail(els, tg, pt_t, cur_fs, anc_s, ms, ind)
+            if nav is not None and est_w > max(old_w * 1.15, nav):
+              avail_w, can_wrap2, auto_dy0 = nav, True, "-0.45em"
+          if avail_w is not None and est_w > avail_w:
+            pt_per_u = _svg_pt_per_unit(els)
+            min_fs_65 = 6.5 / max(pt_per_u, 1e-6)
+            floor_fs = min(cur_fs, min_fs_65)
+            sp2 = _split_balanced_2lines(tt_norm, avail_w, cur_fs, is_b) if (can_wrap2 and len(tt_norm) >= 14) else None
+            if sp2 is not None and sp2[2] <= avail_w:
+              wrap_lns = [sp2[0], sp2[1]]
+            elif sp2 is not None and sp2[2] < est_w * 0.88:
+              wrap_lns = [sp2[0], sp2[1]]
+              if cur_fs > floor_fs + 0.15:
+                cand_fs = max(floor_fs, round(cur_fs * max(16.0, avail_w - 2.0) / sp2[2], 2))
+                if cand_fs < cur_fs - 0.15: shrink_fs = cand_fs
+            elif cur_fs > floor_fs + 0.15:
+              cand_fs = max(floor_fs, round(cur_fs * max(20.0, avail_w - 4.0) / est_w, 2))
+              if cand_fs < cur_fs - 0.15: shrink_fs = cand_fs
+      if wrap_lns is not None and host_text is not None and single_span is not None and not single_span["attrs"].get("id"):
+        tg, orig_tspans = host_text, [single_span]
       t_extra = ""
       if orig_tspans:
         fa = orig_tspans[0]["attrs"]
-        te_parts = []
-        for k in ("style", "class", "fill", "font-size", "font-family", "font-weight", "text-anchor"):
-          if fa.get(k) in (None, "") or k in tg["attrs"]: continue
-          if fit_new_fs is not None and k == "font-size": continue
-          v_copy = fa[k]
-          if fit_new_fs is not None and k == "style":
-            v_copy = format_style([(sk, sv) for sk, sv in parse_style(v_copy) if sk != "font-size"], [])
-            if not v_copy: continue
-          te_parts.append(' %s="%s"' % (k, xml_attr(v_copy)))
-        t_extra = "".join(te_parts)
-      if "\n" in tt_norm:
+        t_extra = "".join(' %s="%s"' % (k, xml_attr(fa[k])) for k in ("style", "class", "fill", "font-size", "font-family", "font-weight", "text-anchor") if fa.get(k) not in (None, "") and k not in tg["attrs"])
+      if ("\n" in tt_norm) or (wrap_lns is not None):
         ox = tg["attrs"].get("x")
         if ox in (None, "") and orig_tspans: ox = next((c["attrs"].get("x") for c in orig_tspans if c["attrs"].get("x") not in (None, "")), None)
         if ox in (None, "") and tg["parent"] is not None: ox = els[tg["parent"]]["attrs"].get("x")
         x_attr = (' x="%s"' % xml_attr(str(ox))) if ox not in (None, "") else ' x="0"'
         oy = orig_tspans[0]["attrs"].get("y") if (orig_tspans and tg["attrs"].get("y") in (None, "")) else None
-        lns = tt_norm.split("\n")
-        dy0 = "0" if oy not in (None, "") else ("%gem" % round(-0.5 * (len(lns) - 1), 2))
+        lns = wrap_lns if wrap_lns is not None else tt_norm.split("\n")
+        dy0 = "0" if oy not in (None, "") else (auto_dy0 if auto_dy0 is not None else ("%gem" % round(-0.5 * (len(lns) - 1), 2)))
+        dy1 = "1.18em" if wrap_lns is not None else "1.2em"
         inner = "".join('<tspan%s%s dy="%s"%s>%s</tspan>' % (
           x_attr, (' y="%s"' % xml_attr(str(oy))) if (i == 0 and oy not in (None, "")) else "",
-          dy0 if i == 0 else "1.2em", t_extra, xml_text(ln)) for i, ln in enumerate(lns))
+          dy0 if i == 0 else dy1, t_extra, xml_text(ln)) for i, ln in enumerate(lns))
       elif orig_tspans and (t_extra or (tg["attrs"].get("x") in (None, "") and orig_tspans[0]["attrs"].get("x") not in (None, "")) or (tg["attrs"].get("y") in (None, "") and orig_tspans[0]["attrs"].get("y") not in (None, ""))):
         fa = orig_tspans[0]["attrs"]
         xy_a = (''.join(' %s="%s"' % (k, xml_attr(fa[k])) for k in ("x", "y") if fa.get(k) not in (None, "") and tg["attrs"].get(k) in (None, "")))
@@ -1715,13 +1473,12 @@ def patch_svg(data, ops, file_key=None):
       if tg["end_begin"] == tg["start_end"] and wd[tg["start_end"]-2:tg["start_end"]] == b"/>":
         patches.append((tg["start_end"]-2, tg["start_end"], (">" + inner + "</" + (tg.get("raw_tag") or tg["tag"]) + ">").encode("utf-8")))
       else: patches.append((tg["start_end"], tg["end_begin"], inner.encode("utf-8")))
-      if fit_new_fs is not None:
+      if shrink_fs is not None:
         imap_t, cm_t = style_dict(tg["attrs"].get("style")), css_meta_for(tg, cr, els)
-        qcss(tg, "font-size", "%.2fpx" % fit_new_fs, oid, lbl, imap_t, cm_t, False, fstyle=True)
-      if auto_fit:
-        rchg(_el_lbl(tg), "text", cur_txt, tt_norm, why, auto_fit=auto_fit)
-      else:
-        rchg(_el_lbl(tg), "text", cur_txt, tt, why)
+        qcss(tg, "font-size", "%.2fpx" % shrink_fs, oid, lbl, imap_t, cm_t, False, fstyle=True)
+      ckw = {}
+      if wrap_lns is not None: ckw["wrapped_lines"] = len(wrap_lns)
+      rchg(_el_lbl(tg), "text", cur_txt, tt, why, **ckw)
 
     elif do in ("set_attr", "set_style", "resize_canvas"):
       if do == "set_style":
@@ -1750,18 +1507,6 @@ def patch_svg(data, ops, file_key=None):
           st["bp"], st["up"], st["er"] = parse_style(vs), [], vs
           if effective_markers(tg, cr, els) or ("marker-" in vs.lower()): rmk(tg["index"], oid, fm)
           rchg(_el_lbl(tg), "attribute style", cur, vs, why); continue
-        if nl == "transform" and do != "set_style":
-          cur_tf = ted[tg["index"]]["val"] if tg["index"] in ted else tg["attrs"].get(ns)
-          orig_tf = tg["attrs"].get(ns)
-          if old is not None and len(sets) == 1:
-            ok_tf = (str(old) == str(cur_tf)) or (cur_tf is None and str(old) == "") or (str(old) == str(orig_tf)) or (orig_tf is None and str(old) == "")
-            if not ok_tf: probs.append("%s: %s of %r is %r, not the expected old value %r" % (oid, ns, lbl, cur_tf, old)); continue
-          if tg["index"] in api: ptouch[tg["index"]] = oid
-          st_t = est_tf(tg)
-          st_t["base"] = vs.strip()
-          nv = _compose_transform_move(st_t["base"], st_t["mdx"], st_t["mdy"]) if st_t["moved"] else st_t["base"]
-          st_t["val"] = nv
-          rchg(_el_lbl(tg), "attribute transform", cur_tf, nv, why); continue
         icp = nl in CSS_PRESENTATION_PROPS
         ef = (_eff_mk(tg, nl, cmeta=cm) or tg["attrs"].get(ns)) if nl in ("marker-start", "marker-mid", "marker-end") else (_eff_css(tg, ns, imap, cm) if icp else tg["attrs"].get(ns))
         if old is not None and len(sets) == 1:
@@ -1780,13 +1525,8 @@ def patch_svg(data, ops, file_key=None):
       try: dx, dy = float(op.get("dx", 0)), float(op.get("dy", 0))
       except (TypeError, ValueError): probs.append("%s: invalid dx/dy" % oid); continue
       if not (math.isfinite(dx) and math.isfinite(dy)): probs.append("%s: invalid dx/dy" % oid); continue
-      st_t = est_tf(tg)
-      cur = st_t["val"] or None
-      st_t["mdx"] += dx
-      st_t["mdy"] += dy
-      st_t["moved"] = True
-      val = _compose_transform_move(st_t["base"], st_t["mdx"], st_t["mdy"])
-      st_t["val"] = val
+      cur = tg["attrs"].get("transform"); val = ("translate(%g %g)" % (dx, dy)) + ((" " + cur) if cur else "")
+      if not qxml(tg, "transform", val, oid, lbl): continue
       if tg["index"] in api: ptouch[tg["index"]] = oid
       rchg(_el_lbl(tg), "moved", cur, val, why)
 
@@ -1923,13 +1663,6 @@ def patch_svg(data, ops, file_key=None):
     else:
       cl = el["start_end"] - (2 if wd[el["start_end"]-2:el["start_end"]] == b"/>" else 1)
       patches.append((cl, cl, (' style="%s"' % xml_attr(ns)).encode("utf-8")))
-  for ix in sorted(ted):
-    st_t = ted[ix]; el = st_t["el"]; nv = st_t["val"]
-    sp = attr_range(wd, el, "transform")
-    if sp: patches.append((sp[0], sp[1], xml_attr(nv).encode("utf-8")))
-    elif nv != "":
-      cl = el["start_end"] - (2 if wd[el["start_end"]-2:el["start_end"]] == b"/>" else 1)
-      patches.append((cl, cl, (' transform="%s"' % xml_attr(nv)).encode("utf-8")))
   for ix, frs in sc_ins.items():
     el = els[ix]; rt = el.get("raw_tag") or el["tag"]
     patches.append((el["start_end"]-2, el["start_end"], b">" + b"".join(frs) + ("</%s>" % rt).encode("utf-8")))
@@ -2034,8 +1767,204 @@ def patch_svg(data, ops, file_key=None):
           return data, [], ["%s: rewired line crosses unrelated box %r" % (oid, bn)]
 
   unch = sum(len(s) for s in kept)
-  for ch in chgs: ch["bytes_unchanged"], ch["bytes_total"] = unch, len(wd)
+  pratio = round(max(0.0, min(1.0, unch / float(len(wd)))), 4) if len(wd) else 1.0
+  for ch in chgs:
+    ch["bytes_unchanged"], ch["bytes_total"], ch["preservation_ratio"] = unch, len(wd), pratio
   return new, chgs, []
+
+
+# -- outside-edit-bbox XML + optional Pillow raster preservation metrics (HB-09)
+
+def _read_svg_bytes_arg(val):
+  if val is None: return None
+  if isinstance(val, (bytes, bytearray)): return bytes(val)
+  if isinstance(val, str):
+    if "<svg" not in val and os.path.isfile(val):
+      with open(val, "rb") as fh: return fh.read()
+    return val.encode("utf-8")
+  return None
+
+def _svg_viewbox(els):
+  if not els: return None
+  ra = els[0]["attrs"]; vb = number_list(ra.get("viewBox"))
+  if len(vb) >= 4 and vb[2] > 0 and vb[3] > 0: return (vb[0], vb[1], vb[2], vb[3])
+  rw, rh = _fn(ra.get("width")), _fn(ra.get("height"))
+  if rw > 0 and rh > 0:
+    rws, rhs = str(ra.get("width") or "").lower(), str(ra.get("height") or "").lower()
+    if rws.endswith("mm"): rw *= 96.0 / 25.4
+    elif rws.endswith("pt"): rw *= 96.0 / 72.0
+    if rhs.endswith("mm"): rh *= 96.0 / 25.4
+    elif rhs.endswith("pt"): rh *= 96.0 / 72.0
+    return (0.0, 0.0, rw, rh)
+  return None
+
+def _elem_edit_bbox(els, el, ms, cr, api):
+  tg = el["tag"]
+  if tg in _TEXT_TAGS:
+    pt = _text_anchor_pt(els, el, ms)
+    fs = _parse_font_px(_eff_text_prop(els, el, "font-size", cr)) or 10.0
+    fw_s = str(_eff_text_prop(els, el, "font-weight", cr) or "").lower()
+    is_b = ("bold" in fw_s) or (fw_s.isdigit() and int(fw_s) >= 600)
+    anc = str(_eff_text_prop(els, el, "text-anchor", cr) or "start").strip().lower()
+    txt = _el_norm_text(els, el) or el.get("text") or ""
+    n_lines = max(1, len([c for c in el["children"] if els[c]["tag"] in ("tspan", "flowSpan") and els[c]["attrs"].get("dy") not in (None, "", "0")]))
+    w_est = max(24.0, _est_text_width(txt, fs, is_b) / (1.0 if n_lines <= 1 else 1.35)) + 8.0
+    h_est = fs * (1.5 if n_lines <= 1 else (1.25 * n_lines + 0.6))
+    x0 = (pt[0] - 0.5 * w_est) if anc == "middle" else ((pt[0] - w_est) if anc == "end" else (pt[0] - 4.0))
+    y0 = pt[1] - (1.1 * fs if n_lines <= 1 else 1.4 * fs)
+    return (x0, y0, w_est, h_est)
+  if tg in ("line", "polyline", "path", "polygon"):
+    pts = line_points(el, ms[el["index"]])
+    if pts:
+      xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+      return (min(xs) - 8.0, min(ys) - 8.0, (max(xs) - min(xs)) + 16.0, (max(ys) - min(ys)) + 16.0)
+  gbb = _el_gbb(els, el, ms, api)
+  if gbb: return (gbb[0] - 4.0, gbb[1] - 4.0, gbb[2] + 8.0, gbb[3] + 8.0)
+  return None
+
+def _infer_edit_bboxes_svg(svg_bytes, changes):
+  if not svg_bytes or not changes: return [], None
+  try: _, els = prepare_svg_bytes(svg_bytes)
+  except Exception: return [], None
+  vb = _svg_viewbox(els)
+  cr, ind, ms = parse_svg_css(els), _in_defs(els), element_transforms(els)
+  api = set(p["index"] for p in _poly_heads(els, ms, ind, cr))
+  boxes = []
+  for ch in changes:
+    if not isinstance(ch, dict): continue
+    ek = ch.get("element")
+    if not ek: continue
+    el = None
+    if isinstance(ek, str) and ek.startswith("idx:"):
+      try:
+        ix = int(ek[4:])
+        if 0 <= ix < len(els): el = els[ix]
+      except ValueError: pass
+    else:
+      el = next((e for e in els if e["attrs"].get("id") == ek), None)
+    if el is not None:
+      bb = _elem_edit_bbox(els, el, ms, cr, api)
+      if bb: boxes.append(bb)
+  return boxes, vb
+
+def compute_edit_preservation_metrics(before_svg=None, after_svg=None, changes=None, before_png=None, after_png=None, edit_boxes=None, halo_px=6, channel_tol=4):
+  """Compute XML byte preservation_ratio and optional non-blocking Pillow outside-edit-bbox pixel fidelity."""
+  b_bytes = _read_svg_bytes_arg(before_svg)
+  a_bytes = _read_svg_bytes_arg(after_svg)
+  b_sha = hashlib.sha256(b_bytes).hexdigest() if b_bytes is not None else None
+  a_sha = hashlib.sha256(a_bytes).hexdigest() if a_bytes is not None else None
+  pratio = None
+  if changes and isinstance(changes, list):
+    c0 = next((c for c in changes if isinstance(c, dict) and c.get("bytes_total")), None)
+    if c0 and float(c0["bytes_total"]) > 0:
+      pratio = round(max(0.0, min(1.0, float(c0.get("bytes_unchanged") or 0) / float(c0["bytes_total"]))), 4)
+  if pratio is None and b_bytes is not None and a_bytes is not None:
+    if b_bytes == a_bytes: pratio = 1.0
+    elif len(b_bytes) > 0:
+      sm = difflib.SequenceMatcher(None, b_bytes, a_bytes, autojunk=False)
+      matched = sum(blk.size for blk in sm.get_matching_blocks())
+      pratio = round(max(0.0, min(1.0, float(matched) / float(len(b_bytes)))), 4)
+
+  svg_boxes, vb = [], None
+  if edit_boxes:
+    svg_boxes = [tuple(float(v) for v in b) for b in edit_boxes if isinstance(b, (list, tuple)) and len(b) == 4]
+  else:
+    for sb in (b_bytes, a_bytes):
+      bs, vb_ = _infer_edit_bboxes_svg(sb, changes)
+      svg_boxes.extend(bs)
+      if vb is None and vb_ is not None: vb = vb_
+  if vb is None and b_bytes is not None:
+    try: vb = _svg_viewbox(prepare_svg_bytes(b_bytes)[1])
+    except Exception: vb = None
+
+  res = {
+    "preservation_ratio": pratio,
+    "base_svg_sha256": b_sha,
+    "edited_svg_sha256": a_sha,
+    "raster_status": "skipped_no_png",
+    "outside_mask_match_pct": None,
+    "outside_mask_drift_pct": None,
+    "inside_mask_changed_pct": None,
+    "max_outside_channel_delta": None,
+    "edit_mask_boxes": [[round(v, 2) for v in b] for b in svg_boxes],
+    "canvas_expanded": False,
+    "passed": True,
+  }
+  if before_png is None or after_png is None:
+    return res
+  try:
+    from PIL import Image, ImageChops, ImageDraw
+  except ImportError:
+    res["raster_status"] = "skipped_no_pillow"
+    return res
+  try:
+    def _open_rgb(src):
+      im = src if hasattr(src, "convert") else (Image.open(src) if (isinstance(src, str) and os.path.isfile(src)) else None)
+      if im is None: return None
+      if im.mode in ("RGBA", "LA"):
+        bg = Image.new("RGB", im.size, (255, 255, 255))
+        bg.paste(im, mask=im.split()[-1])
+        return bg
+      return im.convert("RGB")
+    im1, im2 = _open_rgb(before_png), _open_rgb(after_png)
+    if im1 is None or im2 is None:
+      res["raster_status"] = "skipped_no_png"
+      return res
+    w1, h1 = im1.size; w2, h2 = im2.size
+    res["canvas_expanded"] = bool((w1, h1) != (w2, h2))
+    cw, ch_ = min(w1, w2), min(h1, h2)
+    if cw <= 0 or ch_ <= 0: return res
+    if im1.size != (cw, ch_): im1 = im1.crop((0, 0, cw, ch_))
+    if im2.size != (cw, ch_): im2 = im2.crop((0, 0, cw, ch_))
+    diff = ImageChops.difference(im1, im2)
+    r_, g_, b_ = diff.split()
+    dmax = ImageChops.lighter(ImageChops.lighter(r_, g_), b_)
+    tol_i = max(0, int(channel_tol))
+    changed = dmax.point(lambda v: 255 if v > tol_i else 0)
+
+    mask = Image.new("L", (cw, ch_), 0)
+    drw = ImageDraw.Draw(mask)
+    px_boxes = []
+    if edit_boxes and vb is None:
+      sx, sy, ox, oy = 1.0, 1.0, 0.0, 0.0
+    elif vb is not None and vb[2] > 0 and vb[3] > 0:
+      ox, oy, sx, sy = vb[0], vb[1], float(cw) / vb[2], float(ch_) / vb[3]
+    else:
+      ox, oy, sx, sy = 0.0, 0.0, 1.0, 1.0
+    hp = max(0, int(halo_px))
+    for bx, by, bw, bh in svg_boxes:
+      x0 = max(0, int(math.floor((bx - ox) * sx)) - hp)
+      y0 = max(0, int(math.floor((by - oy) * sy)) - hp)
+      x1 = min(cw - 1, int(math.ceil((bx + bw - ox) * sx)) + hp)
+      y1 = min(ch_ - 1, int(math.ceil((by + bh - oy) * sy)) + hp)
+      if x1 >= x0 and y1 >= y0:
+        drw.rectangle([x0, y0, x1, y1], fill=255)
+        px_boxes.append([x0, y0, x1, y1])
+    out_mask = ImageChops.invert(mask)
+    out_diff = ImageChops.darker(changed, out_mask)
+    in_diff = ImageChops.darker(changed, mask)
+    out_px = out_mask.histogram()[255]
+    out_dpx = out_diff.histogram()[255]
+    in_px = mask.histogram()[255]
+    in_dpx = in_diff.histogram()[255]
+    match_pct = round(100.0 * float(out_px - out_dpx) / float(out_px), 4) if out_px > 0 else 100.0
+    drift_pct = round(100.0 - match_pct, 4)
+    in_pct = round(100.0 * float(in_dpx) / float(in_px), 4) if in_px > 0 else 0.0
+    oh = ImageChops.darker(dmax, out_mask).histogram()
+    max_od = max([i for i, cnt in enumerate(oh) if cnt > 0] or [0])
+    ok_r = (match_pct >= 99.5)
+    res.update({
+      "raster_status": "verified" if ok_r else "advisory_warn",
+      "outside_mask_match_pct": match_pct,
+      "outside_mask_drift_pct": drift_pct,
+      "inside_mask_changed_pct": in_pct,
+      "max_outside_channel_delta": max_od,
+      "edit_mask_boxes": px_boxes,
+      "passed": ok_r,
+    })
+  except Exception:
+    res["raster_status"] = "skipped_error"
+  return res
 
 
 # -- file & adoption helpers

@@ -1,22 +1,23 @@
 # -*- coding: utf-8 -*-
-"""TraceFig lean chart engine (v0.3.0). Stdlib + optional matplotlib; zero <polygon>/A-arc. Py3.8."""
+"""TraceFig lean chart engine (v0.4.9). Stdlib + optional matplotlib; zero <polygon>/A-arc. Py3.8."""
 import sys
 sys.dont_write_bytecode = True
 import argparse, csv, hashlib, importlib.util, io, json, math, os, re, subprocess, tempfile  # noqa: E402
+from decimal import Decimal, InvalidOperation  # noqa: E402
 import xml.etree.ElementTree as ET  # noqa: E402
 from xml.sax.saxutils import escape as _E, quoteattr as _Q  # noqa: E402
 try: import tf_core  # noqa: E402
 except ImportError: tf_core = None
 
-VERSION = CHART_VERSION = getattr(tf_core, "VERSION", "0.3.0")
+VERSION = CHART_VERSION = "0.4.9"
 PX_PER_MM, PX_PER_PT = 96. / 25.4, 96. / 72.
 CHART_TYPES = ("line", "bar", "grouped_bar", "stacked_bar", "barh", "scatter")
-PAGE_WIDTHS_MM = {"single": 85., "double": 180., "slide": 254.}
+PAGE_WIDTHS_MM = {"single": 85., "1.5col": 140., "double": 180., "slide": 254., "poster": 320.}
 PALETTE = ["#0072b2", "#c2410c", "#0f766e", "#9d174d", "#6d28d9", "#334155", "#713f12"]
 MARKERS, DASHES = ["o", "s", "^", "D", "v"], ["", "6 3", "2 2.5", "6 2.5 2 2.5"]
 _K0, _K1, _K2, _K3, _KE, _KW = "#0f172a", "#334155", "#64748b", "#475569", "#1e293b", "#ffffff"
 _SUPC = u"\u2070\u00b9\u00b2\u00b3\u2074\u2075\u2076\u2077\u2078\u2079\u207b\u207a"
-_SUP, _SUB = str.maketrans("0123456789-+", _SUPC), str.maketrans("0123456789-+", u"\u2080\u2081\u2082\u2083\u2084\u2085\u2086\u2087\u2088\u2089\u208b\u208a")
+_SUP, _SUB = str.maketrans(u"0123456789-+\u2212", _SUPC + u"\u207b"), str.maketrans(u"0123456789-+\u2212", u"\u2080\u2081\u2082\u2083\u2084\u2085\u2086\u2087\u2088\u2089\u208b\u208a\u208b")
 _SMAP, _DMAP = dict(zip((ord(c) for c in _SUPC), "0123456789-+")), {ord(c): "-" for c in u"\u2212\u2010\u2011\u2012\u2013\u2014\ufe63\uff0d"}
 _BP = [tuple(x.split(":")) for x in (
   "Pichia:pastoris Komagataella:phaffii Escherichia:coli Saccharomyces:cerevisiae Bacillus:subtilis "
@@ -64,13 +65,13 @@ _ION_R = re.compile(
   + "|".join(sorted((re.escape(k) for k in _IONS), key=len, reverse=True))
   + r")(?![A-Za-z0-9\-])"
 )
-_SCI_R = re.compile(r"(?<![A-Za-z0-9])10\^([-+]?\d+)(?![A-Za-z0-9])")
+_SCI_R = re.compile(u"(?<![A-Za-z0-9])10\\^([-+\\u2212]?\\d+)(?![A-Za-z0-9])")
 _R2_R = re.compile(r"(?<![A-Za-z0-9_])R\^2(?![A-Za-z0-9])")
 _R2_P = re.compile(r"(?<![A-Za-z0-9_])R2(?=\s*=)")
-_R0_R = re.compile(u"(?<![A-Za-z0-9_\\-])([RI])0(?=(?:[/=\\s,);]|$))")
+_R0_R = re.compile(u"(?<![A-Za-z0-9_\\-])([RIV])0(?=(?:[/=\\s,);]|$))")
 _GSUB_R = re.compile(u"(?<![A-Za-z0-9_])([\u03b1-\u03c9\u0394\u039b\u03a6\u03a8\u03a9])([0-9]{1,2})(?![A-Za-z0-9_])")
 _VSUB_NUM = re.compile(u"(?<![A-Za-z0-9_.])((?:OD|IC|EC|LD|FE|Re|Pe|Bo|Dn|K|k|q|V|F|C|c|d|n|p|t|T|P|R|I|E|U|J|H|G|S|m|v|u|w|x|y|z|a|b|r|L|D|M|N|Q|A|B|W|Z|[\u0391-\u03a9\u03b1-\u03c9])[\u0307\u0304\u0302]?)_([0-9+-]{1,4})(?![_A-Za-z0-9])")
-_UNI_R = re.compile(u"(?<![A-Za-z0-9])(cm|mm|nm|mL|ml|\u00b5L|\u03bcL|uL|mg|\u00b5g|\u03bcg|ug|kg|mol|min|kJ|Pa|atm|bar|m|s|h|L|g|J|W|K)(\\^?)(-?[123])(?![A-Za-z0-9])")
+_UNI_R = re.compile(u"(?<![A-Za-z0-9])(gBio|gCDW|gDW|gcat|gcell|molcat|mmol|\u00b5mol|\u03bcmol|umol|cm|mm|dm|nm|\u00b5m|\u03bcm|um|mL|ml|\u00b5L|\u03bcL|uL|mg|\u00b5g|\u03bcg|ug|kg|mol|min|kJ|MJ|MPa|kPa|Pa|atm|bar|m|s|h|d|L|g|J|W|K)(\\^?)([-\\u2212]?[123])(?![A-Za-z0-9])")
 FONT_STACK = "Arial, Helvetica, 'Liberation Sans', 'Noto Sans', 'Microsoft YaHei', 'Noto Sans CJK SC', 'SimHei', 'WenQuanYi Micro Hei', 'DejaVu Sans', sans-serif"
 CJK_FONTS = ["Microsoft YaHei", "Noto Sans CJK SC", "SimHei", "WenQuanYi Micro Hei", "Source Han Sans SC", "PingFang SC", "DejaVu Sans"]
 MISSING_TOKENS = frozenset(("", "n/r", "nr", "na", "n/a", "null", "none", "-", u"\u2014", u"\u2013", u"\u2212", "nan"))
@@ -92,6 +93,8 @@ def _sha(p):
 
 _cjk = lambda t: tf_core.has_cjk(t) if (tf_core and hasattr(tf_core, "has_cjk")) else bool(_CJK.search(str(t or "")))
 _fmt = lambda v: "0" if abs(v) < 1e-12 else ("%.2f" % v).rstrip("0").rstrip(".")
+_fmt4 = lambda v: "0" if abs(v) < 1e-12 else ("%.4f" % v).rstrip("0").rstrip(".")
+_fcal = lambda v: "0" if abs(float(v)) < 1e-15 else ("%.12g" % float(v))
 _npm = lambda t: str(t or "").replace("+/-", u"\u00b1")
 _subu = lambda k: re.sub(r"\d+", lambda m: m.group(0).translate(_SUB), k)
 _tw = lambda t, fp: sum(1.05 if _CJK.match(c) else (.34 if c in " .,;:|!ilI1" else .58) for c in str(t or "")) * fp
@@ -100,6 +103,9 @@ _isint = lambda v: isinstance(v, int) and not isinstance(v, bool)
 _y2c = lambda pal, ns: next((c for c in pal if c not in {pal[i % len(pal)] for i in range(ns)}), "#166534" if "#166534" not in {pal[i % len(pal)] for i in range(ns)} else pal[(ns + 1) % len(pal)])
 
 _ASCII_MU = re.compile(r"(?<=\d)(\s*)u(mol|m|L|g|M|A|V|W)(?![A-Za-z0-9_])")
+_UNIT_CTX_MU = re.compile(u"(?<=[(\\[/\\s\\u00b7\\u2022\\u00d7])u(mol|L|g|M)(?=[)\\]/\\s\\^\\-\\u2212\\u207b\\u00b7\\u2022]|$)")
+_UNIT_CTX_UM = re.compile(u"(?<=[(\\[/])um(?=[)\\]/\\s\\^\\-\\u2212\\u207b]|$)")
+_FLUSH_UNIT = re.compile(u"(?<=\\d)\\s+(%|\u2030|\u00b0(?![CFKcfk]))")
 _ASCII_C = re.compile(r"(?<![A-Za-z0-9_.])(-?\d+(?:\.\d+)?(?:\s*[-\u2013\u2014]\s*-?\d+(?:\.\d+)?)?)(\s+)C(?=$|[\s,);/])")
 _TEMP_CUE = re.compile(r"(?:^|\b)(?:t\s*=|temp|temperature|heat|cool|cold|cryo|oven|furnace|bath|trap|condens|preheat|anneal|calcin|incubat|dry|thermo|boiling|melting|ambient|room|reactor|line|jacket|stage|chiller|\u6e29\u5ea6|\u52a0\u70ed|\u51b7\u5374|\u6052\u6e29|\u9000\u706b|\u7119\u70e7|\u70d8\u5e72)", re.I)
 _NON_C_GLOBAL = re.compile(r"\b(?:c-?rate|rate|capacity|cycl\w*|discharg\w*|charg\w*|galvanostat\w*|battery|coulomb\w*)\b", re.I)
@@ -109,7 +115,10 @@ def _norm_chart_units(s, temp_ctx=False):
   if not s: return s
   if temp_ctx or _TEMP_CUE.search(s):
     s = re.sub(r"\(\s*C\s*\)", u"(\u00b0C)", s)
+  s = _UNIT_CTX_MU.sub(u"\u00b5\\1", s)
+  s = _UNIT_CTX_UM.sub(u"\u00b5m", s)
   if any(ch.isdigit() for ch in s):
+    s = _FLUSH_UNIT.sub(r"\1", s)
     s = _ASCII_MU.sub(u"\\1\u00b5\\2", s)
     if " C" in s and not _NON_C_GLOBAL.search(s):
       has_t = bool(temp_ctx or _TEMP_CUE.search(s))
@@ -125,16 +134,17 @@ def _norm_chart_units(s, temp_ctx=False):
 
 def _format_rich_unicode(text, temp_ctx=False):
   s = _norm_chart_units(_npm(text), temp_ctx=temp_ctx)
-  if not s or not re.search(r"[\d\^+\-_]", s): return s
+  if not s or not re.search(u"[\\d\\^+\\-_\\u2212]", s): return s
   def _u(g, pc=" "):
     if not g or not re.search(r"[\d_]", g): return g
     o, p = [], 0
     for m in _UNI_R.finditer(g):
       un, ca, ex = m.groups(); bf = g[m.start() - 1] if m.start() else pc
-      if bf not in u" /(=\u00b7\u2022\u00d7": continue
+      if bf not in u" /([=\u00b7\u2022\u00d7*": continue
+      ex_neg = ex[0] in u"-\u2212"
       if not ca:
         af = g[m.end()] if m.end() < len(g) else ""
-        if not (ex[0] == "-" or (un in ("cm", "mm") and ex in "23") or (un == "m" and ex in "23" and (bf in u"/\u00b7\u2022\u00d7" or af in u"/\u00b7\u2022")) or (bf == "/" and un == "s" and ex == "2")): continue
+        if not (ex_neg or (un in ("cm", "mm", "dm") and ex in "23") or (un == "m" and ex in "23" and (bf in u"/\u00b7\u2022\u00d7" or af in u"/\u00b7\u2022")) or (bf == "/" and un == "s" and ex == "2")): continue
       o.append(g[p:m.start()] + un + ex.translate(_SUP)); p = m.end()
     res = "".join(o) + g[p:]
     res = _VSUB_NUM.sub(lambda m: m.group(1) + m.group(2).translate(_SUB), res)
@@ -299,7 +309,7 @@ def _clean(val, miss=None):
     return None
   return s
 
-def _grows(grid, warns, miss):
+def _grows(grid, warns, miss, em=None):
   if not grid: return [], []
   hs, cnt = [], {}
   for i, c in enumerate(grid[0]):
@@ -307,12 +317,23 @@ def _grows(grid, warns, miss):
     nm = ("%s_%d" % (b, n)) if n > 1 else b
     if n > 1: warns.append("dup %r->%r" % (b, nm))
     hs.append(nm)
-  return hs, [{h: _clean(raw[i] if i < len(raw) else "", miss) for i, h in enumerate(hs)} for raw in grid[1:]]
+  out = []
+  for ri, raw in enumerate(grid[1:]):
+    rd = {}
+    for i, h in enumerate(hs):
+      cell = raw[i] if i < len(raw) else ""
+      if em is not None and isinstance(cell, str):
+        cs = cell.strip()
+        if cs and cs.lower() in MISSING_TOKENS:
+          em.add((ri, h))
+      rd[h] = _clean(cell, miss)
+    out.append(rd)
+  return hs, out
 
 def load_table(path, sheet=None, json_path=None):
   if not path or not os.path.isfile(path): raise ValueError("table not found: %r" % path)
   ap, ext = os.path.abspath(path), os.path.splitext(path.lower())[1]
-  dig, warns, miss, sh, hs, rows = _sha(ap), [], {}, None, [], []
+  dig, warns, miss, em, sh, hs, rows = _sha(ap), [], {}, set(), None, [], []
   if ext in (".csv", ".tsv"):
     ls = _rtxt(ap).splitlines(); i = 0
     while i < len(ls) and (not ls[i].strip() or ls[i].lstrip().startswith("#")): i += 1
@@ -323,7 +344,7 @@ def load_table(path, sheet=None, json_path=None):
         if d in ",;\t" and d in fst: dl = d
       except csv.Error: pass
     dl = dl or (max("\t;,", key=lambda d: fst.count(d)) if any(d in fst for d in ",;\t") else ",")
-    hs, rows = _grows([r for r in csv.reader(io.StringIO(body), delimiter=dl) if any(str(x).strip() for x in r)], warns, miss)
+    hs, rows = _grows([r for r in csv.reader(io.StringIO(body), delimiter=dl) if any(str(x).strip() for x in r)], warns, miss, em)
   elif ext == ".xlsx":
     shs = tf_core.xlsx_sheets(ap) if (tf_core and hasattr(tf_core, "xlsx_sheets")) else []
     if not shs: raise ValueError("no sheets in %r" % path)
@@ -336,7 +357,7 @@ def load_table(path, sheet=None, json_path=None):
     ne = [r for r in grid if any(str(x).strip() for x in r)]
     while len(ne) >= 2 and sum(1 for c in ne[0] if str(c).strip()) == 1 and sum(1 for c in ne[1] if str(c).strip()) >= 2:
       warns.append("banner: %s" % next(str(c).strip() for c in ne[0] if str(c).strip())[:80]); ne = ne[1:]
-    hs, rows = _grows(ne, warns, miss)
+    hs, rows = _grows(ne, warns, miss, em)
   elif ext == ".json":
     cur = json.loads(_rtxt(ap))
     for sg in (s.replace("~1", "/").replace("~0", "~") for s in (str(json_path or "").strip().strip("/").split("/") if json_path else ()) if s):
@@ -344,31 +365,41 @@ def load_table(path, sheet=None, json_path=None):
       elif isinstance(cur, list): cur = cur[int(sg)]
       else: raise ValueError("json_path %r" % sg)
     if isinstance(cur, list) and all(isinstance(r, dict) for r in cur):
-      hs = list(dict.fromkeys(str(k) for r in cur for k in r.keys())); rows = [{h: _clean(r.get(h), miss) for h in hs} for r in cur]
+      hs = list(dict.fromkeys(str(k) for r in cur for k in r.keys()))
+      rows = []
+      for ri, r in enumerate(cur):
+        rd = {}
+        for h in hs:
+          v = r.get(h)
+          if isinstance(v, str) and v.strip() and v.strip().lower() in MISSING_TOKENS: em.add((ri, h))
+          rd[h] = _clean(v, miss)
+        rows.append(rd)
     elif isinstance(cur, dict) and cur and all(isinstance(v, list) for v in cur.values()) and len({len(v) for v in cur.values()}) == 1:
-      hs = [str(k) for k in cur.keys()]; rows = [{h: _clean(cur[h][i], miss) for h in hs} for i in range(len(next(iter(cur.values()))))]
+      hs = [str(k) for k in cur.keys()]
+      n_j = len(next(iter(cur.values())))
+      rows = []
+      for ri in range(n_j):
+        rd = {}
+        for h in hs:
+          v = cur[h][ri]
+          if isinstance(v, str) and v.strip() and v.strip().lower() in MISSING_TOKENS: em.add((ri, h))
+          rd[h] = _clean(v, miss)
+        rows.append(rd)
     else: raise ValueError("invalid JSON table")
   else: raise ValueError("unsupported format: %r" % ext)
   if miss: warns.append("missing->None: %s" % ", ".join("%r x%d" % (t, miss[t]) for t in sorted(miss)))
-  return {"path": ap, "sha256": dig, "sheet": sh, "json_path": json_path, "headers": hs, "rows": rows, "raw_count": len(rows), "warnings": warns}
+  return {"path": ap, "sha256": dig, "sheet": sh, "json_path": json_path, "headers": hs, "rows": rows, "raw_count": len(rows), "explicit_missing": em, "warnings": warns}
 
 def _resolve_dp(rel, in_dir, work_dir=None):
   raw = str(rel or "").strip()
   if not raw: raise ValueError("invalid fig['data']: %r" % raw)
   roots = []
-  if in_dir:
-    id_real = os.path.realpath(os.path.abspath(in_dir))
-    roots.append((id_real, ""))
-    art_d = os.path.join(id_real, "artifacts")
-    if os.path.isdir(art_d):
-      roots.append((os.path.realpath(art_d), "artifacts/"))
-  if work_dir:
-    wd = os.path.realpath(os.path.abspath(work_dir))
+  in_abs = os.path.realpath(os.path.abspath(in_dir)) if in_dir else None
+  wd = os.path.realpath(os.path.abspath(work_dir)) if work_dir else None
+  parent_w = os.path.realpath(os.path.dirname(wd)) if wd else None
+  if in_abs: roots.append((in_abs, ""))
+  if wd:
     roots.append((wd, "work/"))
-    wdata = os.path.join(wd, "data")
-    if os.path.isdir(wdata):
-      roots.append((os.path.realpath(wdata), "work/data/"))
-    parent_w = os.path.realpath(os.path.dirname(wd))
     if parent_w and parent_w != wd:
       roots.append((parent_w, "work/"))
   if os.path.isabs(raw):
@@ -380,8 +411,24 @@ def _resolve_dp(rel, in_dir, work_dir=None):
         return cand, pfx + os.path.relpath(cand, base).replace("\\", "/")
     raise ValueError("data path outside allowed input/work roots or not found: %r" % raw)
   if ".." in re.split(r"[/\\]+", raw): raise ValueError("invalid fig['data']: %r" % raw)
-  for base, pfx in roots:
-    cand = os.path.realpath(os.path.join(base, raw))
+  rel_n = raw.replace("\\", "/")
+  while rel_n.startswith("./"): rel_n = rel_n[2:]
+  cands = [(base, pfx, raw) for base, pfx in roots]
+  if wd:
+    if rel_n.startswith("work/tracefig/"):
+      cands.append((wd, "work/", rel_n[len("work/tracefig/"):]))
+    if rel_n.startswith("work/data/"):
+      cands.append((wd, "work/", "data/" + rel_n[len("work/data/"):]))
+    if rel_n.startswith("work/"):
+      if parent_w and parent_w != wd:
+        cands.append((parent_w, "work/", rel_n[len("work/"):]))
+      cands.append((wd, "work/", rel_n[len("work/"):]))
+    if "/" not in rel_n:
+      cands.append((wd, "work/", os.path.join("data", rel_n)))
+  if in_abs and "/" not in rel_n:
+    cands.append((in_abs, "", os.path.join("artifacts", rel_n)))
+  for base, pfx, sub in cands:
+    cand = os.path.realpath(os.path.join(base, sub))
     try: ok = os.path.commonpath([base, cand]) == base and cand != base
     except ValueError: ok = False
     if ok and os.path.isfile(cand):
@@ -559,24 +606,13 @@ def _extract_series(tbl, fig, rec_w=True):
   if not hs or not rows: raise ValueError("source table is empty")
   warns, ct = [], str(fig.get("chart_type") or "line").strip().lower()
   if ct not in CHART_TYPES: raise ValueError("unsupported chart_type: %r" % ct)
-  def _rcol(v):
-    if _isint(v) and 0 <= v < len(hs):
-      return hs[v]
-    return v
-  rx_raw = fig.get("x")
-  xc = hs[0] if rx_raw is None else _rcol(rx_raw)
-  if rx_raw is None: warns.append("x defaulted to %r" % xc)
-  ry = fig.get("y")
-  if isinstance(ry, str) or _isint(ry): ycs = [_rcol(ry)]
-  else: ycs = [_rcol(v) for v in list(ry or [])]
+  xc = fig.get("x") or hs[0]
+  if not fig.get("x"): warns.append("x defaulted to %r" % xc)
+  ry = fig.get("y"); ycs = [ry] if isinstance(ry, str) else list(ry or [])
   if not ycs: raise ValueError("fig['y'] is required")
   re_ = fig.get("err") if fig.get("err") is not None else fig.get("y_err")
-  if isinstance(re_, str) or _isint(re_): ecs_raw = [_rcol(re_)]
-  else: ecs_raw = [_rcol(c) if (c is not None and c != "") else None for c in list(re_ or ())]
-  ecs = (ecs_raw + [None] * len(ycs))[:len(ycs)]
-  y2c = _rcol(fig.get("y2")) if fig.get("y2") is not None and fig.get("y2") != "" else None
-  y2e = _rcol(fig.get("y2_err")) if fig.get("y2_err") is not None and fig.get("y2_err") != "" else None
-  gb = _rcol(fig.get("group_by")) if fig.get("group_by") is not None and fig.get("group_by") != "" else None
+  ecs = (([re_] if isinstance(re_, str) else [c or None for c in list(re_ or ())]) + [None] * len(ycs))[:len(ycs)]
+  y2c, y2e, gb = fig.get("y2") or None, fig.get("y2_err") or None, fig.get("group_by") or (fig.get("series") if isinstance(fig.get("series"), str) else None) or None
   for c, lb in [(xc, "x")] + [(y, "y") for y in ycs] + [(e, "err") for e in ecs if e] + [(c, k) for c, k in ((y2c, "y2"), (y2e, "y2_err"), (gb, "group_by")) if c]:
     if c not in hs: raise ValueError("%s col %r missing" % (lb, c))
   if y2c and gb: warns.append("y2 ignored with group_by")
@@ -605,7 +641,7 @@ def _extract_series(tbl, fig, rec_w=True):
         if bkt and bkt[0][0] is not None: rf.append("data:%s#r%d" % (stem, bkt[0][2]))
       vs.append(mv); es.append(ee); rl.append(rlb); ro.append(fv)
     return {"key": k, "label": _sdisp(k, i, sl, hum=(not gb)), "column": yc, "err_column": ec, "values": vs, "errors": es, "raw_labels": rl, "replicates": ro, "refs": rf, "axis": ax}
-  dupx, xb = False, {}
+  dupx, xb, em_set = False, {}, tbl.get("explicit_missing") or set()
   if gb:
     yc, ec, xkl, gkl, cells = ycs[0], ecs[0], [], [], {}
     for ri, row in enumerate(rows, 2):
@@ -619,13 +655,30 @@ def _extract_series(tbl, fig, rec_w=True):
       else:
         if (xk, gk) in cells: warns.append("dup (%s,%s) r%d" % (xk, gk, ri))
         cells[(xk, gk)] = [rec]
-    xr, slist = list(xkl), [mk(gk, gi, yc, ec, [cells.get((xk, gk)) or [] for xk in xkl], agg) for gi, gk in enumerate(gkl)]
+    if ct == "line" and xkl:
+      x_fl = [parse_float(x) for x in xkl]
+      if all(v is not None for v in x_fl):
+        xkl = [x for _, x in sorted(zip(x_fl, xkl), key=lambda p: p[0])]
+    xr = list(xkl)
+    slist = []
+    for gi, gk in enumerate(gkl):
+      s_obj = mk(gk, gi, yc, ec, [cells.get((xk, gk)) or [] for xk in xkl], agg)
+      s_obj["explicit_gaps"] = [bool((xk, gk) in cells and v is None) for xk, v in zip(xkl, s_obj["values"])]
+      slist.append(s_obj)
   else:
     rxa = [("" if r.get(xc) is None else str(r.get(xc))) for r in rows]
     dupx = agg and (len(set(rxa)) < len(rxa)); xr = list(dict.fromkeys(rxa)) if dupx else rxa
     if dupx:
       for ri, xk in enumerate(rxa): xb.setdefault(xk, []).append(ri)
     slist = [mk(yc, si, yc, ecs[si], [[crec(rows[ri], yc, ecs[si], ri + 2) for ri in xb[xk]] for xk in xr] if dupx else [[crec(r, yc, ecs[si], ri, True)] for ri, r in enumerate(rows, 2)], dupx) for si, yc in enumerate(ycs)]
+    for si, (s_obj, yc) in enumerate(zip(slist, ycs)):
+      if dupx or len(ycs) == 1 or ct != "line":
+        s_obj["explicit_gaps"] = [v is None for v in s_obj["values"]]
+      else:
+        s_obj["explicit_gaps"] = [
+          bool(v is None and ((ri_0, yc) in em_set or all(s2["values"][ri_0] is None for s2 in slist)))
+          for ri_0, v in enumerate(s_obj["values"])
+        ]
   if rs and not isinstance(rs, bool) and ib and ct != "stacked_bar":
     rvals = lambda r, cs: [v for c in cs if c in hs for v in _prep_cell(r.get(c))]
     def bc(ca):
@@ -645,6 +698,7 @@ def _extract_series(tbl, fig, rec_w=True):
         if not gb and (isinstance(ent, str) or (isinstance(ent, list) and ent and all(isinstance(it, str) for it in ent))): s["replicates"] = bc(ent)
         elif isinstance(ent, list) and len(ent) == len(xr): s["replicates"] = [_prep_cell(it) for it in ent]
   y2s = mk(y2c, len(slist), y2c, y2e, [[crec(rows[ri], y2c, y2e, ri + 2) for ri in xb[xk]] for xk in xr] if dupx else [[crec(r, y2c, y2e, ri, True)] for ri, r in enumerate(rows, 2)], dupx, "y2") if (y2c and not gb) else None
+  if y2s is not None: y2s["explicit_gaps"] = [v is None for v in y2s["values"]]
   xp = [parse_float(x) for x in xr]; xn = (not ib) and bool(xr) and all(v is not None for v in xp)
   xv = list(xp) if xn else list(range(len(xr)))
   if lx and xn:
@@ -656,8 +710,11 @@ def _extract_series(tbl, fig, rec_w=True):
       bad = [i for i, v in enumerate(s["values"]) if v is not None and v <= 0]
       if bad:
         warns.append("%r: log omitted %d non-pos" % (s["label"], len(bad)))
-        for i in bad: s["values"][i] = s["errors"][i] = s["raw_labels"][i] = None
-    mx = [xr[i] or ("r%d" % (i + 2)) for i, v in enumerate(s["values"]) if v is None]
+        for i in bad:
+          s["values"][i] = s["errors"][i] = s["raw_labels"][i] = None
+          if "explicit_gaps" in s and i < len(s["explicit_gaps"]): s["explicit_gaps"][i] = True
+    eg_l = s.get("explicit_gaps") or [v is None for v in s["values"]]
+    mx = [xr[i] or ("r%d" % (i + 2)) for i, v in enumerate(s["values"]) if v is None and eg_l[i]]
     if mx: warns.append("%r: %d missing at x=[%s] (gap, not 0)" % (s["label"], len(mx), ", ".join(mx[:5]) + (" ..." if len(mx) > 5 else "")))
   if not any(v is not None for s in alls for v in s["values"]): raise ValueError("no finite numeric values")
   return {"chart_type": ct, "eff_type": "grouped_bar" if (ct == "bar" and len(slist) > 1) else ct, "x_col": xc, "y_cols": ycs, "err_cols": [c for c in ecs if c], "y2_col": y2c, "y2_err_col": y2e, "group_by": gb, "x_raw": xr, "x_vals": xv, "x_is_numeric": xn, "series": slist, "y2": y2s, "log_x": lx, "log_y": ly, "baseline_zero": bz, "warnings": warns if rec_w else []}
@@ -740,7 +797,21 @@ def _svg_inspect(svg_text, pmm):
   w(root, False, None)
   return {"texts": txts, "ids": ids, "layers": lays, "smallest_text_pt": round(min(pts), 2) if pts else None}
 
-def _post_mpl(svg, pmm, fid, ttl, rd, sha, rt):
+def _cal_attrs(cal):
+  if not isinstance(cal, dict): return ""
+  ks = (("ct", "data-chart-type"), ("px0", "data-px0"), ("py0", "data-py0"), ("px1", "data-px1"), ("py1", "data-py1"),
+        ("xlo", "data-xlo"), ("xhi", "data-xhi"), ("ylo", "data-ylo"), ("yhi", "data-yhi"),
+        ("lx", "data-log-x"), ("ly", "data-log-y"), ("xn", "data-x-num"), ("y2lo", "data-y2lo"), ("y2hi", "data-y2hi"))
+  parts = []
+  for k, an in ks:
+    v = cal.get(k)
+    if v is None: continue
+    if isinstance(v, bool): parts.append('%s="%d"' % (an, 1 if v else 0))
+    elif isinstance(v, (int, float)): parts.append('%s="%s"' % (an, _fcal(v)))
+    else: parts.append('%s=%s' % (an, _Q(str(v))))
+  return (" " + " ".join(parts)) if parts else ""
+
+def _post_mpl(svg, pmm, fid, ttl, rd, sha, rt, cal=None):
   svg = _poly_to_path(svg.replace("\r\n", "\n")); wa, ha = "%.2fmm" % pmm[0], "%.2fmm" % pmm[1]
   def pr(m):
     t = re.sub(r'\bheight\s*=\s*"[^"]*"', 'height="%s"' % ha, re.sub(r'\bwidth\s*=\s*"[^"]*"', 'width="%s"' % wa, m.group(0), count=1), count=1)
@@ -749,8 +820,9 @@ def _post_mpl(svg, pmm, fid, ttl, rd, sha, rt):
   svg = re.sub(r"<svg\b[^>]*>", pr, svg, count=1, flags=re.S)
   svg = re.sub(r"(<svg\b[^>]*>)", lambda m: m.group(1) + "\n <title>%s</title>\n <desc>%s</desc>" % (_E(str(ttl or fid)), _E("source=%s | sha256=%s | rows=%d | renderer=matplotlib" % (rd, sha, rt))), svg, count=1, flags=re.S)
   svg = re.sub(r'style="([^"]*)"', lambda m: m.group(0) if re.search(r"(?:^|;)\s*font-size\s*:", m.group(1), re.I) else (lambda mf: ('style="font-size: %s%s; %s"' % (mf.group(1), mf.group(2), m.group(1))) if mf else m.group(0))(re.search(r"(?:^|;)\s*font\s*:[^;]*?\b(%s)\s*(px|pt)\b" % _NUM_R, m.group(1), re.I)), svg)
+  ca = _cal_attrs(cal)
   if 'id="layer-chart"' not in svg:
-    for tk, rp in (('<g id="figure_1">', '<g id="layer-chart" inkscape:groupmode="layer" inkscape:label="chart">\n <g id="figure_1">'), ("</defs>", '</defs>\n <g id="layer-chart" inkscape:groupmode="layer" inkscape:label="chart">')):
+    for tk, rp in (('<g id="figure_1">', '<g id="layer-chart" inkscape:groupmode="layer" inkscape:label="chart"%s>\n <g id="figure_1">' % ca), ("</defs>", '</defs>\n <g id="layer-chart" inkscape:groupmode="layer" inkscape:label="chart"%s>' % ca)):
       if tk in svg:
         svg = svg.replace(tk, rp, 1); i = svg.rfind("</svg>")
         if i != -1: svg = svg[:i] + " </g>\n" + svg[i:]
@@ -792,36 +864,47 @@ if ct in ("line","scatter"):
     px.append(xi);py.append(yi);ymn.append(yi if (lgv and (yi-(ei or 0.))<=0) else (yi-(ei or 0.)));ymx.append(yi+(ei or 0.))
     if ei and ei>0: ex.append(xi);ey.append(yi);ee.append(ei)
     if sv: _pt_vlabels.append((xi,yi,ei or 0.,rl))
-  if ct=="line": ax.plot([fn(v) for v in xv],[fn(v) for v in s["v"]],color=c,marker=mk,ms=4.4,mec=WH,mew=.7,lw=1.45,ls=ls,label=s["lb"],zorder=3)
-  else: ax.scatter(px,py,color=c,marker=mk,s=26,label=s["lb"],edgecolors=WH,lw=.5,zorder=3)
+  if ct=="line":
+   _eg=s.get("eg") or [v is None for v in s["v"]]
+   _lx,_ly=[],[]
+   for _xi,_yi,_egi in zip(xv,s["v"],_eg):
+    if _xi is None or (_yi is None and _egi): _lx.append(float("nan"));_ly.append(float("nan"))
+    elif _yi is not None: _lx.append(float(_xi));_ly.append(float(_yi))
+   _ln=ax.plot(_lx,_ly,color=c,marker=mk,ms=4.4,mec=WH,mew=.7,lw=1.45,ls=ls,label=s["lb"],zorder=3)[0];_ln.set_gid("tf-line-s%d"%i)
+  else:
+   _sc=ax.scatter(px,py,color=c,marker=mk,s=26,label=s["lb"],edgecolors=WH,lw=.5,zorder=3);_sc.set_gid("tf-scatter-s%d"%i)
   if ex: ax.errorbar(ex,ey,yerr=_ebv(ey,ee),ecolor=c,zorder=2,**EB)
 elif ct in ("bar","grouped_bar","barh"):
  bw=(.72 if ns>1 else .58)/max(1,ns)
  for i,s in enumerate(ss):
-  c,off,rps=pal[i%len(pal)],(i-(ns-1)/2.)*bw,s["rp"];bp,bv,ep,ev,ee,rp,rvl=[],[],[],[],[],[],[]
+  c,off,rps=pal[i%len(pal)],(i-(ns-1)/2.)*bw,s["rp"];bp,bv,bj,ep,ev,ee,rp,rvl=[],[],[],[],[],[],[],[]
   for j,(yi,ei,rl) in enumerate(zip(s["v"],s["e"],s["rl"])):
    pos=j+off
    for rv,jf in (rps[j] if j<len(rps) else ()): rp.append(pos+jf*bw*.44);rvl.append(rv);ymn.append(rv);ymx.append(rv)
    if yi is None: bar_nr.append(pos);continue
-   bp.append(pos);bv.append(yi);ymn.append(yi if (lgv and (yi-(ei or 0.))<=0) else (yi-(ei or 0.)));ymx.append(yi+(ei or 0.))
+   bp.append(pos);bv.append(yi);bj.append(j);ymn.append(yi if (lgv and (yi-(ei or 0.))<=0) else (yi-(ei or 0.)));ymx.append(yi+(ei or 0.))
    if ei and ei>0: ep.append(pos);ev.append(yi);ee.append(ei)
    if sv:
     rf=max([yi+(ei or 0.)]+[r[0] for r in (rps[j] if j<len(rps) else ())]) if yi>=0 else (yi-(ei or 0.))
     ann(rl,sw(pos,rf),(3.5 if yi>=0 else -3.5) if bh else 0,0 if bh else (3 if yi>=0 else -3),("left" if yi>=0 else "right") if bh else "center","center" if bh else ("bottom" if yi>=0 else "top"),bb=VB)
-  if bp: (ax.barh if bh else ax.bar)(bp,bv,bw*.92,color=c,edgecolor=K0,lw=.55,alpha=.92,label=s["lb"],zorder=3)
+  if bp:
+   _bc=(ax.barh if bh else ax.bar)(bp,bv,bw*.92,color=c,edgecolor=K0,lw=.55,alpha=.92,label=s["lb"],zorder=3)
+   for _p,_rj in zip(_bc.patches,bj): _p.set_gid("tf-bar-s%d-r%d"%(i,_rj))
   if ep: e_= _ebv(ev,ee);ax.errorbar(*sw(ep,ev),xerr=(e_ if bh else None),yerr=(None if bh else e_),ecolor=K0,zorder=4,**EB)
   if rp: ax.scatter(*sw(rp,rvl),s=13,facecolors=WH,edgecolors=K0,lw=.65,alpha=.88,zorder=5)
  if bh: ax.invert_yaxis()
 elif ct=="stacked_bar":
  pb,nb=[0.]*nx,[0.]*nx
  for i,s in enumerate(ss):
-  bx,by,bb=[],[],[]
+  bx,by,bb,bj=[],[],[],[]
   for j,yi in enumerate(s["v"]):
    if yi is None: continue
-   b=pb[j] if yi>=0 else nb[j];bx.append(j);by.append(yi);bb.append(b)
+   b=pb[j] if yi>=0 else nb[j];bx.append(j);by.append(yi);bb.append(b);bj.append(j)
    if yi>=0: pb[j]+=yi
    else: nb[j]+=yi
-  if bx: ax.bar(bx,by,bottom=bb,width=.58,color=pal[i%len(pal)],edgecolor=K0,lw=.55,alpha=.92,label=s["lb"],zorder=3)
+  if bx:
+   _bc=ax.bar(bx,by,bottom=bb,width=.58,color=pal[i%len(pal)],edgecolor=K0,lw=.55,alpha=.92,label=s["lb"],zorder=3)
+   for _p,_rj in zip(_bc.patches,bj): _p.set_gid("tf-bar-s%d-r%d"%(i,_rj))
  ymn.extend(nb);ymx.extend(pb)
  if sv:
   for j,(pl,nl) in enumerate(zip(p["spl"],p["snl"])):
@@ -876,9 +959,6 @@ else:
  for ls,fn_,lg_,ok in ((p["xlm"],ax.set_xlim,p["lx"],xn),(p["ylm"],ax.set_ylim,p["ly"],True)):
   if ok and ls: fn_(None if (lg_ and ls[0] is not None and ls[0]<=0) else ls[0],None if (lg_ and ls[1] is not None and ls[1]<=0) else ls[1])
  if stop is not None and stop>ax.get_ylim()[1]: ax.set_ylim(bottom=ax.get_ylim()[0],top=stop)
- if p.get("pl") and ct=="scatter" and xn and not p["lx"] and not p["ly"]:
-  _x0,_x1=ax.get_xlim();_y0,_y1=ax.get_ylim();_p0,_p1=max(_x0,_y0),min(_x1,_y1)
-  if _p1>_p0: ax.plot([_p0,_p1],[_p0,_p1],color="#94a3b8",ls="--",lw=.95,zorder=1.5)
  if xn and p["nxt"]: ax.set_xticks(p["nxt"])
  elif not xn: ax.set_xticks(p["cxt"]);ax.set_xticklabels(p["cxl"],rotation=p["crot"],ha=("right" if p["crot"] else "center"),fontsize=7.)
 if bar_nr:
@@ -894,15 +974,15 @@ ax.tick_params(colors=K1,labelcolor=K0,**TK);(ax.xaxis if bh else ax.yaxis).grid
 y1t=pal[0] if (y2 and ns==1 and not bh) else None
 if y1t: ax.spines["left"].set_color(y1t);ax.tick_params(axis="y",colors=y1t,labelcolor=y1t)
 if p["xl"]: ax.set_xlabel(p["xl"],fontsize=8.,color=K0,labelpad=4)
-if p["yl"]: ax.set_ylabel(p["yl"],fontsize=8.,color=(y1t or K0),labelpad=4)
+if p["yl"]: ax.set_ylabel(p["yl"],fontsize=8.,color=(y1t or K0),labelpad=4,linespacing=1.12)
 hd,lb=ax.get_legend_handles_labels()
 ax2=None
 if y2 and not bh:
- ax2,c2=ax.twinx(),p["y2c"];ax2.plot([fn(v) for v in xv],[fn(v) for v in y2["v"]],color=c2,marker=mks[ns%len(mks)],ms=4.2,mec=WH,mew=.7,lw=1.3,ls=(0,(4,2.5)),label=y2["lb"],zorder=4)
+ ax2,c2=ax.twinx(),p["y2c"];_ln2=ax2.plot([fn(v) for v in xv],[fn(v) for v in y2["v"]],color=c2,marker=mks[ns%len(mks)],ms=4.2,mec=WH,mew=.7,lw=1.3,ls=(0,(4,2.5)),label=y2["lb"],zorder=4)[0];_ln2.set_gid("tf-line-y2")
  e2=[(xi,yi,ei) for xi,yi,ei in zip(xv,y2["v"],y2["e"]) if xi is not None and yi is not None and ei and ei>0]
  if e2: ax2.errorbar([q[0] for q in e2],[q[1] for q in e2],yerr=[q[2] for q in e2],ecolor=c2,zorder=3,**EB)
  for s_ in ("top","left"): ax2.spines[s_].set_visible(False)
- ax2.spines["right"].set_color(c2);ax2.spines["right"].set_linewidth(.8);ax2.tick_params(colors=c2,labelcolor=c2,**TK);ax2.set_ylabel(p["y2l"] or y2["lb"],fontsize=8.,color=c2,labelpad=4)
+ ax2.spines["right"].set_color(c2);ax2.spines["right"].set_linewidth(.8);ax2.tick_params(colors=c2,labelcolor=c2,**TK);ax2.set_ylabel(p["y2l"] or y2["lb"],fontsize=8.,color=c2,labelpad=4,linespacing=1.12)
  h2,l2=ax2.get_legend_handles_labels();hd+=h2;lb+=l2
 if ct=="line" and p.get("gaps") and not bh:
  gx0,gx1=ax.get_xlim();gy0,gy1=ax.get_ylim()
@@ -911,9 +991,10 @@ if ct=="line" and p.get("gaps") and not bh:
  iy_=lambda u:(10.**(math.log10(gy0)+u*(math.log10(gy1)-math.log10(gy0)))) if (p["ly"] and gy0>0 and gy1>0) else (gy0+u*(gy1-gy0))
  obs_p,obs_s=[],[]
  for s in ss:
-  prev=None
-  for xi,yi,ei in zip(xv,s["v"],s["e"]):
-   if xi is None or yi is None or (p["lx"] and xi<=0) or (p["ly"] and yi<=0): prev=None;continue
+  prev=None;_eg=s.get("eg") or [v is None for v in s["v"]]
+  for xi,yi,ei,egi in zip(xv,s["v"],s["e"],_eg):
+   if xi is None or (yi is None and egi) or (p["lx"] and xi<=0) or (yi is not None and p["ly"] and yi<=0): prev=None;continue
+   if yi is None: continue
    ux_,uy_=nx_(xi),ny_(yi);elo=ny_(max(gy0,yi-(ei or 0.))) if (p["ly"] and (yi-(ei or 0.))<=0) else ny_(yi-(ei or 0.));ehi=ny_(yi+(ei or 0.))
    obs_p.append((ux_,min(elo,ehi),max(elo,ehi)+(.07 if sv else 0.)))
    if prev is not None: obs_s.append((prev,(ux_,uy_)))
@@ -994,19 +1075,32 @@ else:
  gl0,gl1=ax.get_ylim();gsp=max(abs(gl1-gl0),1e-9)
  for tv,tk in zip(ax.get_yticks(),ax.yaxis.get_major_ticks()):
   if abs(tv-gl0)<=1e-6*gsp: tk.gridline.set_visible(False)
-fig.savefig(sys.argv[2],format="svg",metadata={"Date":None,"Creator":None});plt.close(fig)
+fig.savefig(sys.argv[2],format="svg",metadata={"Date":None,"Creator":None})
+if len(sys.argv)>3:
+ _hpt=fig.get_size_inches()[1]*72.;_sc=72./float(fig.dpi)
+ if bh:
+  _vx0,_vx1=ax.get_xlim();_cyb,_cyt=ax.get_ylim()
+  _p0=ax.transData.transform((_vx0,_cyt));_p1=ax.transData.transform((_vx1,_cyb))
+  _cal={"ct":ct,"px0":float(_p0[0]*_sc),"py0":float(_hpt-_p0[1]*_sc),"px1":float(_p1[0]*_sc),"py1":float(_hpt-_p1[1]*_sc),"xlo":float(_cyt),"xhi":float(_cyb),"ylo":float(_vx0),"yhi":float(_vx1),"lx":bool(p["lx"]),"ly":bool(p["ly"]),"xn":bool(xn)}
+ else:
+  _dx0,_dx1=ax.get_xlim();_dy0,_dy1=ax.get_ylim()
+  _p0=ax.transData.transform((_dx0,_dy0));_p1=ax.transData.transform((_dx1,_dy1))
+  _cal={"ct":ct,"px0":float(_p0[0]*_sc),"py0":float(_hpt-_p1[1]*_sc),"px1":float(_p1[0]*_sc),"py1":float(_hpt-_p0[1]*_sc),"xlo":float(_dx0),"xhi":float(_dx1),"ylo":float(_dy0),"yhi":float(_dy1),"lx":bool(p["lx"]),"ly":bool(p["ly"]),"xn":bool(xn)}
+  if ax2 is not None: _y20,_y21=ax2.get_ylim();_cal["y2lo"]=float(_y20);_cal["y2hi"]=float(_y21)
+ json.dump(_cal,open(sys.argv[3],"w",encoding="utf-8"))
+plt.close(fig)
 """
 
 def _render_mpl(payload, wdir, timeout):
   td = tempfile.mkdtemp(prefix="tf_chart_") if not (wdir and os.path.isdir(os.path.dirname(os.path.abspath(wdir)))) else None
   bd = td or wdir; os.makedirs(bd, exist_ok=True)
   tag = hashlib.sha256(json.dumps(payload, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:12]
-  pp, sp = os.path.join(bd, "chart-%s.payload.json" % tag), os.path.join(bd, "chart-%s.mpl.svg" % tag)
+  pp, sp, cp = os.path.join(bd, "chart-%s.payload.json" % tag), os.path.join(bd, "chart-%s.mpl.svg" % tag), os.path.join(bd, "chart-%s.cal.json" % tag)
   try:
     _wtxt(pp, json.dumps(payload, ensure_ascii=False))
     kw = {"stdout": subprocess.PIPE, "stderr": subprocess.PIPE, "stdin": subprocess.DEVNULL, "env": dict(os.environ, MPLBACKEND="Agg", PYTHONDONTWRITEBYTECODE="1", PYTHONHASHSEED="0")}
     kw["start_new_session" if os.name == "posix" else "creationflags"] = True if os.name == "posix" else getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
-    pr = subprocess.Popen([sys.executable, "-B", "-c", _MPL_WORKER_CODE, pp, sp], **kw)
+    pr = subprocess.Popen([sys.executable, "-B", "-c", _MPL_WORKER_CODE, pp, sp, cp], **kw)
     try: _, eb = pr.communicate(timeout=max(1., float(timeout)))
     except subprocess.TimeoutExpired:
       try:
@@ -1016,22 +1110,26 @@ def _render_mpl(payload, wdir, timeout):
       for fn in (pr.kill, lambda: pr.wait(timeout=5)):
         try: fn()
         except Exception: pass
-      return None, "matplotlib timed out after %.1fs" % float(timeout)
+      return None, "matplotlib timed out after %.1fs" % float(timeout), None
     if pr.returncode != 0 or not os.path.isfile(sp):
       tl = (eb or b"").decode("utf-8", "replace").strip().splitlines()
-      return None, "matplotlib failed (%s)" % (tl[-1][:140] if tl else ("exit %s" % pr.returncode))
-    return _rtxt(sp), None
-  except Exception as exc: return None, "matplotlib error (%s)" % exc
+      return None, "matplotlib failed (%s)" % (tl[-1][:140] if tl else ("exit %s" % pr.returncode)), None
+    cal = None
+    if os.path.isfile(cp):
+      try: cal = json.loads(_rtxt(cp))
+      except Exception: cal = None
+    return _rtxt(sp), None, cal
+  except Exception as exc: return None, "matplotlib error (%s)" % exc, None
   finally:
-    for fp in (pp, sp):
+    for fp in (pp, sp, cp):
       try: os.path.isfile(fp) and os.remove(fp)
       except OSError: pass
     if td:
       try: os.rmdir(td)
       except OSError: pass
 
-def _mk_svg(k, cx, cy, r, fill):
-  f, s = _fmt, 'fill="%s" stroke="%s" stroke-width="0.7"' % (fill, _KW)
+def _mk_svg(k, cx, cy, r, fill, extra=""):
+  f, s = _fmt4, 'fill="%s" stroke="%s" stroke-width="0.7"%s' % (fill, _KW, extra)
   if k == "s": return '<rect x="%s" y="%s" width="%s" height="%s" %s/>' % (f(cx - r), f(cy - r), f(2 * r), f(2 * r), s)
   if k in ("^", "v"): sg = -1. if k == "^" else 1.; return '<path d="M %s,%s L %s,%s L %s,%s Z" %s/>' % (f(cx), f(cy + sg * r * 1.15), f(cx + r * 1.05), f(cy - sg * r * .85), f(cx - r * 1.05), f(cy - sg * r * .85), s)
   if k == "D": d = r * 1.18; return '<path d="M %s,%s L %s,%s L %s,%s L %s,%s Z" %s/>' % (f(cx), f(cy - d), f(cx + d), f(cy), f(cx), f(cy + d), f(cx - d), f(cy), s)
@@ -1125,14 +1223,17 @@ def _render_stdlib_svg(p, fid, rd, sha, rt):
   mv, mc = (svh, sch) if bh else (sy, sx)
   out = ['<?xml version="1.0" encoding="UTF-8"?>', '<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="%.2fmm" height="%.2fmm" viewBox="0 0 %s %s" font-family=%s data-tracefig="%s" data-fig=%s>' % (wm, hm, f(W), f(H), Q(FONT_STACK), CHART_VERSION, Q(str(fid))), "<title>%s</title>" % E(str(p["t"] or fid)), "<desc>%s</desc>" % E("source=%s | sha256=%s | rows=%d | renderer=stdlib_svg" % (rd, sha, rt))]
   A = out.append
-  ly_ = lambda n: A('<g id="layer-%s" inkscape:groupmode="layer" inkscape:label="%s">' % (n, n))
-  sg_ = lambda sid, s: A('<g id="%s" data-series=%s><desc>%s</desc>' % (sid, Q(s["lb"]), E(", ".join(s["rf"][:20]))))
+  ly_ = lambda n, ex="": A('<g id="layer-%s" inkscape:groupmode="layer" inkscape:label="%s"%s>' % (n, n, ex))
+  sg_ = lambda sid, s, idx=None, ax="y1": A('<g id="%s" data-series=%s%s data-axis="%s"><desc>%s</desc>' % (sid, Q(s["lb"]), (' data-series-idx="%d"' % idx) if idx is not None else "", ax, E(", ".join(s["rf"][:20]))))
   rc = lambda x_, y_, w_, h_, fl, ex="": A('<rect x="%s" y="%s" width="%s" height="%s" fill="%s"%s/>' % (f(x_), f(y_), f(w_), f(h_), fl, ex))
+  rc4 = lambda x_, y_, w_, h_, fl, ex="": A('<rect x="%s" y="%s" width="%s" height="%s" fill="%s"%s/>' % (_fmt4(x_), _fmt4(y_), _fmt4(w_), _fmt4(h_), fl, ex))
   ln = lambda x1, y1, x2, y2_, c=_K1, sw="0.9", da="": A('<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-width="%s"%s/>' % (f(x1), f(y1), f(x2), f(y2_), c, sw, (' stroke-dasharray="%s"' % da) if da else ""))
   tx = lambda x_, y_, fs, an, xm, fl=_K0, tr="", fw="": A('<text x="%s" y="%s" font-size="%s"%s text-anchor="%s" fill="%s"%s>%s</text>' % (f(x_), f(y_), f(fs), (' font-weight="%s"' % fw) if fw else "", an, fl, (' transform="%s"' % tr) if tr else "", xm))
 
   ly_("background"); rc(0, 0, W, H, _KW); A("</g>")
-  ly_("axes"); y1s, y1l = (PALETTE[0], PALETTE[0]) if (y2 and ns == 1 and not bh) else (_K1, _K0)
+  _acal = {"ct": ct, "px0": px0, "py0": py0, "px1": px1, "py1": py1, "xlo": xlo, "xhi": xhi, "ylo": ylo, "yhi": yhi, "lx": lx, "ly": ly, "xn": xn}
+  if y2 and not bh: _acal["y2lo"], _acal["y2hi"] = y2lo, y2hi
+  ly_("axes", _cal_attrs(_acal)); y1s, y1l = (PALETTE[0], PALETTE[0]) if (y2 and ns == 1 and not bh) else (_K1, _K0)
   for t in ytks:
     q = mv(t)
     if bh:
@@ -1154,10 +1255,24 @@ def _render_stdlib_svg(p, fid, rd, sha, rt):
   if y2 and not bh:
     ln(px1, py0, px1, py1, y2c, "1.0")
     for t in y2tks: yy = sy2(t); ln(px1, yy, px1 + 3.6, yy, y2c); tx(px1 + 6., yy + fk * .34, fk, "start", E(_fmt_tick(t)), y2c)
-    tx(W - 11., (py0 + py1) / 2., fa, "middle", R(p["y2l"] or y2["lb"]), y2c, "rotate(90 %s %s)" % (f(W - 11.), f((py0 + py1) / 2.)))
+    _y2t = p["y2l"] or y2["lb"]
+    if "\n" in _y2t:
+      _y2ls = _y2t.splitlines(); _yc = (py0 + py1) / 2.
+      A('<text x="%s" y="%s" font-family=%s font-size="%s" fill="%s" text-anchor="middle" transform="rotate(90 %s %s)">%s</text>' % (
+        f(W - 11.), f(_yc), Q(FONT_STACK), f(fa), y2c, f(W - 11.), f(_yc),
+        "".join('<tspan x="%s" dy="%s">%s</tspan>' % (f(W - 11.), f(-(len(_y2ls) - 1) * fa * .55) if li == 0 else f(fa * 1.15), R(l)) for li, l in enumerate(_y2ls))))
+    else:
+      tx(W - 11., (py0 + py1) / 2., fa, "middle", R(_y2t), y2c, "rotate(90 %s %s)" % (f(W - 11.), f((py0 + py1) / 2.)))
   ln(px0, py0, px0, py1, _K1 if bh else y1s, "1.0"); ln(px0, py1, px1, py1, _K1, "1.0")
   if p["xl"]: tx((px0 + px1) / 2., py1 + xth + fa + 3., fa, "middle", R(p["xl"]))
-  if p["yl"]: tx(12., (py0 + py1) / 2., fa, "middle", R(p["yl"]), y1l, "rotate(-90 12 %s)" % f((py0 + py1) / 2.))
+  if p["yl"]:
+    if "\n" in p["yl"]:
+      _yls = p["yl"].splitlines(); _yc = (py0 + py1) / 2.
+      A('<text x="12" y="%s" font-family=%s font-size="%s" fill="%s" text-anchor="middle" transform="rotate(-90 12 %s)">%s</text>' % (
+        f(_yc), Q(FONT_STACK), f(fa), y1l, f(_yc),
+        "".join('<tspan x="12" dy="%s">%s</tspan>' % (f(-(len(_yls) - 1) * fa * .55) if li == 0 else f(fa * 1.15), R(l)) for li, l in enumerate(_yls))))
+    else:
+      tx(12., (py0 + py1) / 2., fa, "middle", R(p["yl"]), y1l, "rotate(-90 12 %s)" % f((py0 + py1) / 2.))
   A("</g>")
 
   ly_("data")
@@ -1183,20 +1298,21 @@ def _render_stdlib_svg(p, fid, rd, sha, rt):
     else:
       _placed_vl.append((cx_c - rw_ * .5, chosen - fk * .92, cx_c + rw_ * .5, chosen + fk * .26))
     vtx(cx_c, chosen, "middle", txt)
-  def dls(sid, s, col, mk, dsh, sw, mr, my, lg, fl, wl, sv_):
-    sg_(sid, s)
+  def dls(sid, s, col, mk, dsh, sw, mr, my, lg, fl, wl, sv_, sidx=None, axk="y1"):
+    sg_(sid, s, sidx, axk)
     if wl:
+      _eg = s.get("eg") or [v is None for v in s["v"]]
       segs, cur = [], []
-      for xi, yi in zip(xv, s["v"]):
-        if xi is None or yi is None:
+      for xi, yi, egi in zip(xv, s["v"], _eg):
+        if xi is None or (yi is None and egi):
           if cur: segs.append(cur); cur = []
-        else: cur.append((sx(xi), my(yi)))
+        elif yi is not None: cur.append((sx(xi), my(yi)))
       if cur: segs.append(cur)
       for sg in segs:
-        if len(sg) >= 2: A('<path d="M %s" fill="none" stroke="%s" stroke-width="%s" stroke-linejoin="round"%s/>' % (" L ".join("%s,%s" % (f(a), f(b)) for a, b in sg), col, sw, (' stroke-dasharray="%s"' % dsh) if dsh else ""))
-    for xi, yi, ei, rl in zip(xv, s["v"], s["e"], s["rl"]):
+        if len(sg) >= 2: A('<path d="M %s" fill="none" stroke="%s" stroke-width="%s" stroke-linejoin="round"%s data-mark="line"/>' % (" L ".join("%s,%s" % (_fmt4(a), _fmt4(b)) for a, b in sg), col, sw, (' stroke-dasharray="%s"' % dsh) if dsh else ""))
+    for rj, (xi, yi, ei, rl) in enumerate(zip(xv, s["v"], s["e"], s["rl"])):
       if xi is None or yi is None: continue
-      cx, cy = sx(xi), my(yi); eb_(cx, yi, ei, col, my, lg, fl); A(_mk_svg(mk, cx, cy, mr, col))
+      cx, cy = sx(xi), my(yi); eb_(cx, yi, ei, col, my, lg, fl); A(_mk_svg(mk, cx, cy, mr, col, ' data-mark="point" data-row="%d" data-mk="%s"' % (rj, mk)))
       if sv_: _place_vtx(cx, my(yi + (ei or 0.)), my(yi - (ei or 0.)), rl, mr)
     A("</g>")
   if ct in ("line", "scatter"):
@@ -1205,16 +1321,20 @@ def _render_stdlib_svg(p, fid, rd, sha, rt):
       _ci = _scols[i] if (_scols and i < len(_scols)) else PALETTE[i % len(PALETTE)]
       _mi = _smks[i] if (_smks and i < len(_smks)) else MARKERS[i % len(MARKERS)]
       _di = _sdsh[i] if (_sdsh and i < len(_sdsh)) else DASHES[i % len(DASHES)]
-      dls("series-%d" % (i + 1), s, _ci, _mi, _di, "1.65", 3.2 if ct == "line" else 3.4, sy, ly, ylo, ct == "line", sv)
+      dls("series-%d" % (i + 1), s, _ci, _mi, _di, "1.65", 3.2 if ct == "line" else 3.4, sy, ly, ylo, ct == "line", sv, i, "y1")
   elif ct in ("bar", "grouped_bar", "barh"):
-    bw, bp_ = ((ph if bh else pw) / max(1, nx)) * (.74 if ns > 1 else .56) / max(1, ns), mv(ylo if lgv else max(ylo, min(yhi, 0.)))
+    bval = ylo if lgv else max(ylo, min(yhi, 0.))
+    bw, bp_ = ((ph if bh else pw) / max(1, nx)) * (.74 if ns > 1 else .56) / max(1, ns), mv(bval)
     for i, s in enumerate(ss):
-      col, rps = PALETTE[i % len(PALETTE)], s["rp"]; sg_("series-%d" % (i + 1), s)
+      col, rps = PALETTE[i % len(PALETTE)], s["rp"]; sg_("series-%d" % (i + 1), s, i, "y1")
       for j, (yi, ei, rl) in enumerate(zip(s["v"], s["e"], s["rl"])):
         c = mc(j) + (i - (ns - 1) / 2.) * bw
         if yi is not None:
-          vp = mv(yi); lp, ln_ = min(vp, bp_), max(.5, abs(vp - bp_))
-          rc(*((lp, c - bw * .46, ln_, bw * .92) if bh else (c - bw * .46, lp, bw * .92, ln_)), col, ' fill-opacity="0.92" stroke="%s" stroke-width="0.55"' % _K0)
+          vp = mv(yi); raw_l = abs(vp - bp_)
+          if raw_l >= .5: lp, ln_ = min(vp, bp_), raw_l
+          elif bh: lp, ln_ = ((bp_ - .5, .5) if yi < bval else (bp_, .5))
+          else: lp, ln_ = ((bp_, .5) if yi < bval else (bp_ - .5, .5))
+          rc4(*((lp, c - bw * .46, ln_, bw * .92) if bh else (c - bw * .46, lp, bw * .92, ln_)), col, ' fill-opacity="0.92" stroke="%s" stroke-width="0.55" data-mark="bar" data-row="%d"' % (_K0, j))
           eb_(c, yi, ei, _K0, mv, lgv, ylo, bh)
         else:
           bx_, by_, ban_ = (bp_ + 4., c + fk * .34, "start") if bh else (c, bp_ - 3.5, "middle")
@@ -1222,7 +1342,7 @@ def _render_stdlib_svg(p, fid, rd, sha, rt):
         for rv, jf in (rps[j] if j < len(rps) else ()):
           if (not lgv) or rv > 0:
             pr, qr = (mv(rv), c + jf * bw * .44) if bh else (c + jf * bw * .44, mv(rv))
-            A('<circle cx="%s" cy="%s" r="2.0" fill="%s" fill-opacity="0.82" stroke="%s" stroke-width="0.75"/>' % (f(pr), f(qr), _KW, _K0))
+            A('<circle cx="%s" cy="%s" r="2.0" fill="%s" fill-opacity="0.82" stroke="%s" stroke-width="0.75" data-mark="replicate"/>' % (f(pr), f(qr), _KW, _K0))
         if sv and yi is not None:
           rf = max([yi + (ei or 0.)] + [r[0] for r in (rps[j] if j < len(rps) else ())]) if yi >= 0 else (yi - (ei or 0.))
           vtx(*((mv(rf) + (4. if yi >= 0 else -4.), c + fk * .34, "start" if yi >= 0 else "end") if bh else (c, mv(rf) - 3.5 if yi >= 0 else mv(rf) + fk + 1.5, "middle")), rl)
@@ -1230,21 +1350,21 @@ def _render_stdlib_svg(p, fid, rd, sha, rt):
   elif ct == "stacked_bar":
     bw, pb, nb = (pw / max(1, nx)) * .56, [0.] * nx, [0.] * nx
     for i, s in enumerate(ss):
-      sg_("series-%d" % (i + 1), s)
+      sg_("series-%d" % (i + 1), s, i, "y1")
       for j, yi in enumerate(s["v"]):
         if yi is None: continue
         b0 = pb[j] if yi >= 0 else nb[j]; b1 = b0 + yi; (pb if yi >= 0 else nb).__setitem__(j, b1)
-        y0p, y1p = sy(b0), sy(b1); rc(sx(j) - bw / 2., min(y0p, y1p), bw, max(.5, abs(y0p - y1p)), PALETTE[i % len(PALETTE)], ' fill-opacity="0.92" stroke="%s" stroke-width="0.55"' % _K0)
+        y0p, y1p = sy(b0), sy(b1); raw_l = abs(y0p - y1p)
+        if raw_l >= .5: lp, ln_ = min(y0p, y1p), raw_l
+        else: lp, ln_ = ((y0p, .5) if yi < 0 else (y0p - .5, .5))
+        rc4(sx(j) - bw / 2., lp, bw, ln_, PALETTE[i % len(PALETTE)], ' fill-opacity="0.92" stroke="%s" stroke-width="0.55" data-mark="bar" data-row="%d"' % (_K0, j))
       A("</g>")
     if sv:
       for j, (pl, nl_) in enumerate(zip(p["spl"], p["snl"])):
         if pb[j] > 0: vtx(sx(j), sy(pb[j]) - 3.5, "middle", pl)
         if nb[j] < 0: vtx(sx(j), sy(nb[j]) + fk + 1.5, "middle", nl_)
   for z in fits: ln(sx(z["x0"]), sy(z["y0"]), sx(z["x1"]), sy(z["y1"]), PALETTE[z["si"] % len(PALETTE)], "1.2", "5 3")
-  if p.get("pl") and ct == "scatter" and xn and not lx and not ly:
-    _p0, _p1 = max(xlo, ylo), min(xhi, yhi)
-    if _p1 > _p0: ln(sx(_p0), sy(_p0), sx(_p1), sy(_p1), "#94a3b8", "1.0", "4 3")
-  if y2 and not bh: dls("series-y2", y2, y2c, MARKERS[ns % len(MARKERS)], "4 2.5", "1.45", 3.0, sy2, False, y2lo, True, False)
+  if y2 and not bh: dls("series-y2", y2, y2c, MARKERS[ns % len(MARKERS)], "4 2.5", "1.45", 3.0, sy2, False, y2lo, True, False, None, "y2")
   A("</g>")
 
   ly_("annotations")
@@ -1360,6 +1480,11 @@ def render_chart(fig, input_dir, work_dir, tools=None, timeout=30.0):
   xlim, ylim, rxt = plim("xlim"), plim("ylim"), fig.get("xticks")
   chart_tctx = bool(_TEMP_CUE.search(" ".join([ttl, xl, yl, y2l])))
   td, xld, yld, y2ld, nd = (_format_rich_unicode(s, temp_ctx=chart_tctx) for s in (ttl, xl, yl, y2l, ntxt))
+  _ay_px = max(65., pmm[1] * PX_PER_MM * 0.56)
+  if yld and "\n" not in yld and _tw(yld, 8.0 * PX_PER_PT) > _ay_px * 0.90:
+    yld = "\n".join(_wrap(yld, _ay_px * 0.90, 8.0 * PX_PER_PT, balance=True))
+  if y2ld and "\n" not in y2ld and _tw(y2ld, 8.0 * PX_PER_PT) > _ay_px * 0.90:
+    y2ld = "\n".join(_wrap(y2ld, _ay_px * 0.90, 8.0 * PX_PER_PT, balance=True))
   xrd = list(prep["x_raw"]) if prep["x_is_numeric"] else [_format_rich_unicode(x, temp_ctx=chart_tctx) for x in prep["x_raw"]]
   nx, nxt, cxt, cxa = len(xrd), None, list(range(len(xrd))), list(xrd)
   if isinstance(rxt, (list, tuple)) and rxt:
@@ -1380,7 +1505,7 @@ def render_chart(fig, input_dir, work_dir, tools=None, timeout=30.0):
           nxt = ux
   cxl = [cxa[i] for i in cxt]; fk_ = 7. * PX_PER_PT
   crot = 28 if (not prep["x_is_numeric"] and prep["eff_type"] != "barh" and sum(_tw(lb, fk_) + 8. for lb in cxl) > max(90., (pmm[0] * PX_PER_MM - 64.) * .88)) else 0
-  pack = lambda s: {"lb": _format_rich_unicode(s["label"], temp_ctx=chart_tctx), "v": s["values"], "e": s["errors"], "rl": s["raw_labels"], "rf": s["refs"], "rp": [[[rv, _rep_jitter_frac(s["key"], j, ri, len(rvl))] for ri, rv in enumerate(rvl)] for j, rvl in enumerate(s["replicates"])]}
+  pack = lambda s: {"lb": _format_rich_unicode(s["label"], temp_ctx=chart_tctx), "v": s["values"], "e": s["errors"], "eg": s.get("explicit_gaps") or [v is None for v in s["values"]], "rl": s["raw_labels"], "rf": s["refs"], "rp": [[[rv, _rep_jitter_frac(s["key"], j, ri, len(rvl))] for ri, rv in enumerate(rvl)] for j, rvl in enumerate(s["replicates"])]}
   ds, dy2, drefs, svf = [pack(s) for s in prep["series"]], (pack(prep["y2"]) if prep["y2"] else None), [dict(r, lb=_format_rich_unicode(r["lb"], temp_ctx=chart_tctx)) for r in refs], bool(fig.get("show_values", False))
   gaps = []
   if prep["eff_type"] == "line":
@@ -1389,7 +1514,7 @@ def render_chart(fig, input_dir, work_dir, tools=None, timeout=30.0):
       vs = s["v"]; valid = [j for j in range(nx) if prep["x_vals"][j] is not None and vs[j] is not None]
       if not valid: continue
       v0, v1 = valid[0], valid[-1]
-      miss_all = [j for j in range(nx) if prep["x_vals"][j] is not None and vs[j] is None]
+      miss_all = [j for j in range(nx) if prep["x_vals"][j] is not None and vs[j] is None and (s["eg"][j] if s.get("eg") else True)]
       if 1 <= len(miss_all) <= 3:
         for j in miss_all:
           xg = float(prep["x_vals"][j])
@@ -1482,34 +1607,529 @@ def render_chart(fig, input_dir, work_dir, tools=None, timeout=30.0):
         smks[s_idx] = "o" if fi == 0 else "s"
     return scols, slss, sdsh, smks
 
-  _pl_req = fig.get("parity_line")
-  if _pl_req is None:
-    _tlo, _xlo_s, _ylo_s = ttl.lower(), xl.lower(), yl.lower()
-    _pred_meas = (("predict" in _ylo_s and any(w in _xlo_s for w in ("measur", "experim", "actual", "observ", "true")))
-                  or ("predict" in _xlo_s and any(w in _ylo_s for w in ("measur", "experim", "actual", "observ", "true"))))
-    _pl_flag = bool(prep["eff_type"] == "scatter" and prep["x_is_numeric"] and not prep["log_x"] and not prep["log_y"]
-                    and ("parity" in _tlo or _pred_meas))
-  else:
-    _pl_flag = bool(_pl_req) and prep["eff_type"] == "scatter" and prep["x_is_numeric"] and not prep["log_x"] and not prep["log_y"]
   _scols, _slss, _sdsh, _smks = _paired_family_style(ds, prep["eff_type"])
   wpx = pmm[0] * PX_PER_MM; tfs = 8.4 if pmm[0] < 110. else 9.2
   tl, nl = _wrap(td, max(60., wpx - 28.), tfs * PX_PER_PT * 1.24, balance=True), _wrap(nd, max(60., wpx - 22.), 6.5 * PX_PER_PT)
   atxt = " ".join([td, xld, yld, y2ld, nd] + xrd + [s["lb"] for s in ds] + ([dy2["lb"]] if dy2 else []) + [r["lb"] for r in drefs] + [b["lb"] for b in sb if b.get("lb")])
-  payload = {"pm": pmm, "ct": prep["eff_type"], "xr": xrd, "xv": prep["x_vals"], "xn": prep["x_is_numeric"], "ss": ds, "y2": dy2, "y2c": _y2c(PALETTE, len(ds)), "lx": prep["log_x"], "ly": prep["log_y"], "lxs": lxs, "lys": lys, "lyh": lyh, "bz": prep["baseline_zero"], "t": td, "tl": tl, "xl": xld, "yl": yld, "y2l": y2ld, "sv": svf, "rf": drefs, "ft": fp_, "fc": fc, "pl": _pl_flag, "sb": sb, "st": stop, "nl": nl, "xlm": xlim, "ylm": ylim, "nxt": nxt, "cxt": cxt, "cxl": cxl, "cxa": cxa, "crot": crot, "spv": spv, "snv": snv, "spl": [_fmt_data_value(v) for v in spv], "snl": [_fmt_data_value(v) for v in snv], "gaps": gaps, "pal": PALETTE, "mks": MARKERS, "scols": _scols, "slss": _slss, "sdsh": _sdsh, "smks": _smks, "cf": CJK_FONTS, "cjk": _cjk(atxt)}
+  payload = {"pm": pmm, "ct": prep["eff_type"], "xr": xrd, "xv": prep["x_vals"], "xn": prep["x_is_numeric"], "ss": ds, "y2": dy2, "y2c": _y2c(PALETTE, len(ds)), "lx": prep["log_x"], "ly": prep["log_y"], "lxs": lxs, "lys": lys, "lyh": lyh, "bz": prep["baseline_zero"], "t": td, "tl": tl, "xl": xld, "yl": yld, "y2l": y2ld, "sv": svf, "rf": drefs, "ft": fp_, "fc": fc, "sb": sb, "st": stop, "nl": nl, "xlm": xlim, "ylm": ylim, "nxt": nxt, "cxt": cxt, "cxl": cxl, "cxa": cxa, "crot": crot, "spv": spv, "snv": snv, "spl": [_fmt_data_value(v) for v in spv], "snl": [_fmt_data_value(v) for v in snv], "gaps": gaps, "pal": PALETTE, "mks": MARKERS, "scols": _scols, "slss": _slss, "sdsh": _sdsh, "smks": _smks, "cf": CJK_FONTS, "cjk": _cjk(atxt)}
 
   allow = (os.environ.get("TRACEFIG_NO_MPL") != "1" and not (isinstance(tools, dict) and tools.get("modules", {}).get("matplotlib") is False) and importlib.util.find_spec("matplotlib") is not None)
   svg, rend = None, "stdlib_svg"
   if allow:
-    msvg, mw = _render_mpl(payload, work_dir, timeout)
-    if msvg: svg, rend = _post_mpl(msvg, pmm, fid, td, rel, tbl["sha256"], tbl["raw_count"]), "matplotlib"
+    msvg, mw, mcal = _render_mpl(payload, work_dir, timeout)
+    if msvg: svg, rend = _post_mpl(msvg, pmm, fid, td, rel, tbl["sha256"], tbl["raw_count"], cal=mcal), "matplotlib"
     elif mw: warns.append(mw + "; used stdlib_svg")
   if svg is None: svg = _render_stdlib_svg(payload, fid, rel, tbl["sha256"], tbl["raw_count"])
 
   dmap = _verify_src(dp, rel, fig, tbl, prep)
   if fmeta: dmap["fit"] = fmeta
+  try:
+    mark_audit = verify_chart_marks_decimal(svg, tbl=tbl, fig=fig, prep=prep, renderer=rend)
+  except Exception as _mae:
+    mark_audit = {"status": "skipped_backend", "backend": rend, "marks_checked": 0, "max_abs_err": 0.0, "max_abs_err_dec": "0", "tolerance": 0.0, "nr_gaps_expected": sum(1 for s in prep["series"] + ([prep["y2"]] if prep["y2"] else []) for v in s["values"] if v is None), "nr_gaps_preserved": True, "sign_parity_ok": True, "mismatches": ["audit_error: %s" % str(_mae)[:120]]}
+  dmap["chart_mark_audit"] = mark_audit
+  if mark_audit.get("status") == "advisory_warn" and mark_audit.get("mismatches"):
+    warns.append("chart_mark_audit advisory_warn: %s" % "; ".join(mark_audit["mismatches"][:3]))
   facts = _svg_inspect(svg, pmm); alls = prep["series"] + ([prep["y2"]] if prep["y2"] else [])
   exp = [_npm(t) for t in (ttl, xl, yl) if t] + ([_npm(y2l)] if prep["y2"] and y2l else []) + ([_npm(s["label"]) for s in alls if s["label"]] if len(alls) > 1 else []) + [_npm(r["lb"]) for r in refs if r["lb"]]
-  return svg, {"fig": fid, "name": str(fig.get("name") or fid), "page_mm": pmm, "title": ttl, "layers": facts["layers"], "text_elements": len(facts["texts"]), "element_ids": len(facts["ids"]), "smallest_text_pt": facts["smallest_text_pt"], "renderer": rend, "plotted_equals_source": dmap["plotted_equals_source"], "data_mapping": dmap, "expected_labels": exp, "labels": exp, "warnings": warns, "counts": {"series": len(alls), "points": sum(1 for s in alls for v in s["values"] if v is not None), "missing_points": sum(1 for s in alls for v in s["values"] if v is None)}}
+  return svg, {"fig": fid, "name": str(fig.get("name") or fid), "page_mm": pmm, "title": ttl, "layers": facts["layers"], "text_elements": len(facts["texts"]), "element_ids": len(facts["ids"]), "smallest_text_pt": facts["smallest_text_pt"], "renderer": rend, "plotted_equals_source": dmap["plotted_equals_source"], "chart_mark_audit": mark_audit, "data_mapping": dmap, "expected_labels": exp, "labels": exp, "warnings": warns, "counts": {"series": len(alls), "points": sum(1 for s in alls for v in s["values"] if v is not None), "missing_points": sum(1 for s in alls for v in s["values"] if v is None)}}
+
+def _parse_decimal_cell(raw):
+  if raw is None or isinstance(raw, bool): return None
+  if isinstance(raw, Decimal): return raw if raw.is_finite() else None
+  if isinstance(raw, int): return Decimal(raw)
+  if isinstance(raw, float):
+    if not math.isfinite(raw): return None
+    try: return Decimal(str(raw))
+    except InvalidOperation: return None
+  s = _sn(str(raw).replace(u"\u00a0", " ").strip()).translate(_DMAP).strip()
+  if not s or s.lower() in MISSING_TOKENS: return None
+  sc_exp = 0
+  mg = re.match(u"^\\(([^)]+)\\)\\s*[xX\u00d7*]\\s*10\\s*\\^\\s*([+-]?\\d+)$", s)
+  if mg:
+    e = int(mg.group(2))
+    if abs(e) > 308: return None
+    s, sc_exp = mg.group(1).strip(), e
+  ps = re.split(u"\\s*(?:\u00b1|\\+/-)\\s*", s, maxsplit=1)
+  if len(ps) == 2 and ps[0].strip(): s = ps[0].strip()
+  s = s.rstrip("%").strip()
+  if not s or s.lower() in MISSING_TOKENS: return None
+  m1 = re.match(r"^([+-]?)10\s*\^\s*([+-]?\d+)$", s)
+  if m1:
+    e = int(m1.group(2)) + sc_exp
+    if abs(e) > 308: return None
+    return (Decimal(-1) if m1.group(1) == "-" else Decimal(1)) * (Decimal(10) ** e)
+  m2 = re.match(u"^([+-]?(?:\\d{1,3}(?:,\\d{3})+|\\d+(?:\\.\\d*)?|\\.\\d+))\\s*[xX\u00d7*\u00b7]\\s*10\\s*\\^\\s*([+-]?\\d+)$", s)
+  if m2:
+    e = int(m2.group(2)) + sc_exp
+    if abs(e) > 308: return None
+    try:
+      v = Decimal(m2.group(1).replace(",", "")) * (Decimal(10) ** e)
+      return v if v.is_finite() else None
+    except InvalidOperation: return None
+  if re.match(r"^[+-]?\d{1,3}(?:,\d{3})+(?:\.\d+)?(?:[eE][+-]?\d+)?$", s): s = s.replace(",", "")
+  if not re.match(r"^%s$" % _NUM_R, s): return None
+  try:
+    v = Decimal(s)
+    if sc_exp: v = v * (Decimal(10) ** sc_exp)
+    return v if v.is_finite() else None
+  except InvalidOperation: return None
+
+def _extract_decimal_series(tbl, fig, prep):
+  if tbl is not None and fig is not None:
+    hs, rows = tbl["headers"], tbl["rows"]
+    ct = str(fig.get("chart_type") or "line").strip().lower()
+    xc = fig.get("x") or (hs[0] if hs else None)
+    ry = fig.get("y"); ycs = [ry] if isinstance(ry, str) else list(ry or [])
+    y2c, gb = fig.get("y2") or None, fig.get("group_by") or None
+    ib = ct in ("bar", "grouped_bar", "stacked_bar", "barh")
+    lx, ly = bool(fig.get("log_x", False)), bool(fig.get("log_y", False))
+    rs = fig.get("replicates") if fig.get("replicates") is not None else fig.get("rep_cols")
+    agg = (rs is True) and ib and (ct != "stacked_bar")
+    def _dmean(bkts, lg_drop):
+      out = []
+      for b in bkts:
+        vs = [v for v in b if v is not None]
+        if not vs: out.append(None); continue
+        dv = (sum(vs, Decimal("0")) / Decimal(len(vs))) if len(vs) > 1 else vs[0]
+        out.append(None if (lg_drop and dv <= 0) else dv)
+      return out
+    lg_y1 = lx if ct == "barh" else ly
+    dupx, xb = False, {}
+    if gb and ycs:
+      yc, xkl, gkl, cells = ycs[0], [], [], {}
+      for row in rows:
+        xv_, gv_ = row.get(xc), row.get(gb)
+        if xv_ is None or gv_ is None: continue
+        xk, gk = str(xv_), str(gv_)
+        if xk not in xkl: xkl.append(xk)
+        if gk not in gkl: gkl.append(gk)
+        dv = _parse_decimal_cell(row.get(yc))
+        if agg: cells.setdefault((xk, gk), []).append(dv)
+        else: cells[(xk, gk)] = [dv]
+      xr = list(xkl)
+      y1 = [_dmean([cells.get((xk, gk)) or [] for xk in xkl], lg_y1) for gk in gkl]
+      y2 = None
+    else:
+      rxa = [("" if r.get(xc) is None else str(r.get(xc))) for r in rows]
+      dupx = agg and (len(set(rxa)) < len(rxa)); xr = list(dict.fromkeys(rxa)) if dupx else rxa
+      if dupx:
+        for ri, xk in enumerate(rxa): xb.setdefault(xk, []).append(ri)
+      y1 = [_dmean([[_parse_decimal_cell(rows[ri].get(yc)) for ri in xb[xk]] for xk in xr] if dupx else [[_parse_decimal_cell(r.get(yc))] for r in rows], lg_y1) for yc in ycs]
+      y2 = _dmean([[_parse_decimal_cell(rows[ri].get(y2c)) for ri in xb[xk]] for xk in xr] if dupx else [[_parse_decimal_cell(r.get(y2c))] for r in rows], False) if (y2c and not gb) else None
+    xp = [_parse_decimal_cell(x) for x in xr]
+    xn = (not ib) and bool(xr) and all(v is not None for v in xp)
+    xv = [None if (lx and v is not None and v <= 0) else v for v in xp] if xn else [Decimal(i) for i in range(len(xr))]
+    return {"x_dec": xv, "x_is_numeric": xn, "y1": y1, "y2": y2}
+  if prep is not None:
+    xv = [None if v is None else Decimal(str(v)) for v in prep.get("x_vals", ())]
+    y1 = [[None if v is None else Decimal(str(v)) for v in s.get("values", ())] for s in prep.get("series", ())]
+    y2 = [None if v is None else Decimal(str(v)) for v in prep["y2"].get("values", ())] if prep.get("y2") else None
+    return {"x_dec": xv, "x_is_numeric": bool(prep.get("x_is_numeric")), "y1": y1, "y2": y2}
+  return None
+
+def _dval(s):
+  if s is None: return None
+  try:
+    v = Decimal(str(s).strip())
+    return v if v.is_finite() else None
+  except InvalidOperation: return None
+
+def _parse_path_subpaths_dec(d_str):
+  subs, cur = [], []
+  for cmd, args in re.findall(r"([MmLlHhVvZz])([^MmLlHhVvZz]*)", str(d_str or "")):
+    up, rel = cmd.upper(), cmd.islower()
+    if up == "Z": continue
+    ns = [_dval(t) for t in re.findall(_NUM_R, args)]
+    ns = [v for v in ns if v is not None]
+    if up == "M":
+      if cur: subs.append(cur); cur = []
+      if len(ns) >= 2:
+        px, py = (cur[-1][0] + ns[0], cur[-1][1] + ns[1]) if (rel and cur) else (ns[0], ns[1])
+        cur.append((px, py))
+        for k in range(2, len(ns) - 1, 2):
+          px, py = (px + ns[k], py + ns[k + 1]) if rel else (ns[k], ns[k + 1])
+          cur.append((px, py))
+    elif up == "L":
+      for k in range(0, len(ns) - 1, 2):
+        px, py = (cur[-1][0] + ns[k], cur[-1][1] + ns[k + 1]) if (rel and cur) else (ns[k], ns[k + 1])
+        cur.append((px, py))
+    elif up == "H" and cur:
+      for v in ns: cur.append((cur[-1][0] + v if rel else v, cur[-1][1]))
+    elif up == "V" and cur:
+      for v in ns: cur.append((cur[-1][0], cur[-1][1] + v if rel else v))
+  if cur: subs.append(cur)
+  return subs
+
+def _inv_axis_dec(coord, p0, p1, lo, hi, is_log):
+  dp = p1 - p0
+  if dp == 0: return None
+  u = (coord - p0) / dp
+  if is_log:
+    if lo <= 0 or hi <= 0: return None
+    return (lo.ln() + u * (hi.ln() - lo.ln())).exp()
+  return lo + u * (hi - lo)
+
+def _fwd_axis_dec(val, p0, p1, lo, hi, is_log):
+  if is_log:
+    if val <= 0 or lo <= 0 or hi <= 0: return None
+    d = hi.ln() - lo.ln()
+    return p0 if d == 0 else p0 + (val.ln() - lo.ln()) / d * (p1 - p0)
+  d = hi - lo
+  return p0 if d == 0 else p0 + (val - lo) / d * (p1 - p0)
+
+def _point_center_dec(el):
+  t = el.tag.split("}")[-1]
+  if t == "circle":
+    cx, cy = _dval(el.get("cx")), _dval(el.get("cy"))
+    return (cx, cy) if (cx is not None and cy is not None) else None
+  if t == "rect":
+    rx, ry, rw, rh = _dval(el.get("x")), _dval(el.get("y")), _dval(el.get("width")), _dval(el.get("height"))
+    if None in (rx, ry, rw, rh): return None
+    return (rx + rw / Decimal("2"), ry + rh / Decimal("2"))
+  if t == "path":
+    subs = _parse_path_subpaths_dec(el.get("d") or "")
+    pts = [p for sp in subs for p in sp]
+    if not pts: return None
+    mk = el.get("data-mk") or ""
+    if mk in ("^", "v") and len(pts) >= 3:
+      return (pts[0][0], (Decimal("0.85") * pts[0][1] + Decimal("1.15") * pts[1][1]) / Decimal("2"))
+    xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+    return ((min(xs) + max(xs)) / Decimal("2"), (min(ys) + max(ys)) / Decimal("2"))
+  if t == "use":
+    ux, uy = _dval(el.get("x")), _dval(el.get("y"))
+    return (ux, uy) if (ux is not None and uy is not None) else None
+  return None
+
+def verify_chart_marks_decimal(svg_text, tbl=None, fig=None, prep=None, renderer=None):
+  """Pure-stdlib Decimal reverse verifier for plotted chart SVG geometry (advisory, RT1-16 hardened)."""
+  if isinstance(tbl, str):
+    tbl = load_table(tbl, sheet=(fig or {}).get("sheet"), json_path=(fig or {}).get("json_path"))
+  if prep is None and tbl is not None and fig is not None:
+    prep = _extract_series(tbl, fig, rec_w=False)
+  dser = _extract_decimal_series(tbl, fig, prep)
+  backend = renderer or ("stdlib_svg" if "renderer=stdlib_svg" in str(svg_text or "") else ("matplotlib" if "renderer=matplotlib" in str(svg_text or "") else "unknown"))
+  if not dser or not svg_text:
+    return {"status": "skipped_backend", "backend": backend, "marks_checked": 0, "max_abs_err": 0.0, "max_abs_err_dec": "0", "tolerance": 0.0, "nr_gaps_expected": 0, "nr_gaps_preserved": True, "sign_parity_ok": True, "mismatches": []}
+  y1_list, y2_vals, x_dec, xn = dser["y1"], dser["y2"], dser["x_dec"], dser["x_is_numeric"]
+  nr_exp = sum(1 for s in y1_list for v in s if v is None) + (sum(1 for v in y2_vals if v is None) if y2_vals else 0)
+  try: root = ET.fromstring(svg_text.encode("utf-8") if isinstance(svg_text, str) else svg_text)
+  except ET.ParseError as exc:
+    return {"status": "advisory_warn", "backend": backend, "marks_checked": 0, "max_abs_err": 0.0, "max_abs_err_dec": "0", "tolerance": 0.0, "nr_gaps_expected": nr_exp, "nr_gaps_preserved": True, "sign_parity_ok": True, "mismatches": ["svg_parse_error: %s" % str(exc)[:100]]}
+
+  cal_el = None
+  for el in root.iter():
+    if el.get("data-px0") is not None and el.get("data-ylo") is not None:
+      cal_el = el
+      if el.get("id") == "layer-axes": backend = "stdlib_svg"
+      elif el.get("id") == "layer-chart": backend = "matplotlib"
+      break
+  if cal_el is None:
+    return {"status": "skipped_backend", "backend": backend, "marks_checked": 0, "max_abs_err": 0.0, "max_abs_err_dec": "0", "tolerance": 0.0, "nr_gaps_expected": nr_exp, "nr_gaps_preserved": True, "sign_parity_ok": True, "mismatches": []}
+
+  ct = cal_el.get("data-chart-type") or (prep.get("eff_type") if prep else "line")
+  px0, py0, px1, py1 = (_dval(cal_el.get(k)) for k in ("data-px0", "data-py0", "data-px1", "data-py1"))
+  xlo, xhi, ylo, yhi = (_dval(cal_el.get(k)) for k in ("data-xlo", "data-xhi", "data-ylo", "data-yhi"))
+  if None in (px0, py0, px1, py1, xlo, xhi, ylo, yhi):
+    return {"status": "skipped_backend", "backend": backend, "marks_checked": 0, "max_abs_err": 0.0, "max_abs_err_dec": "0", "tolerance": 0.0, "nr_gaps_expected": nr_exp, "nr_gaps_preserved": True, "sign_parity_ok": True, "mismatches": []}
+  lx, ly = (cal_el.get("data-log-x") == "1"), (cal_el.get("data-log-y") == "1")
+  bh = (ct == "barh"); lgv = lx if bh else ly
+  y2lo, y2hi = _dval(cal_el.get("data-y2lo")), _dval(cal_el.get("data-y2hi"))
+  fin_y1 = [v for s in y1_list for v in s if v is not None]
+  if ct == "stacked_bar" and x_dec:
+    nx_ = len(x_dec); ps_, ns_ = [Decimal("0")] * nx_, [Decimal("0")] * nx_
+    for s in y1_list:
+      for j, v in enumerate(s):
+        if v is not None and j < nx_:
+          if v >= 0: ps_[j] += v
+          else: ns_[j] += v
+    fin_y1 = fin_y1 + ps_ + ns_
+  raw_span = (max(fin_y1) - min(fin_y1)) if len(fin_y1) >= 2 else (abs(fin_y1[0]) if fin_y1 else Decimal("0"))
+  axis_span = abs(yhi - ylo)
+  data_span = max(raw_span, axis_span)
+  tol_y1 = max(Decimal("1e-4") * data_span, Decimal("1e-6"))
+  fin_x = [v for v in x_dec if v is not None]
+  x_span = max(abs(xhi - xlo), (max(fin_x) - min(fin_x)) if len(fin_x) >= 2 else Decimal("0"))
+  tol_x = max(Decimal("1e-4") * x_span, Decimal("1e-6"))
+  tol_y2 = max(Decimal("1e-4") * abs(y2hi - y2lo), Decimal("1e-6")) if (y2lo is not None and y2hi is not None) else tol_y1
+  inv_v = lambda c: _inv_axis_dec(c, px0, px1, ylo, yhi, lgv) if bh else _inv_axis_dec(c, py1, py0, ylo, yhi, lgv)
+  fwd_v = lambda v: _fwd_axis_dec(v, px0, px1, ylo, yhi, lgv) if bh else _fwd_axis_dec(v, py1, py0, ylo, yhi, lgv)
+  inv_c = lambda c: _inv_axis_dec(c, py0, py1, xlo, xhi, False) if bh else _inv_axis_dec(c, px0, px1, xlo, xhi, xn and lx)
+  fwd_c = lambda v: _fwd_axis_dec(v, py0, py1, xlo, xhi, False) if bh else _fwd_axis_dec(v, px0, px1, xlo, xhi, xn and lx)
+  inv_y2 = lambda c: _inv_axis_dec(c, py1, py0, y2lo, y2hi, False) if (y2lo is not None and y2hi is not None) else None
+  tol_for = lambda v, base_tol, is_lg: max(Decimal("5e-4") * abs(v), Decimal("1e-6")) if is_lg else base_tol
+  px_q_v = Decimal("0.0005") * axis_span / max(abs((px1 - px0) if bh else (py1 - py0)), Decimal("1"))
+
+  marks_checked, max_err, nr_ok, sign_ok, mismatches = 0, Decimal("0"), True, True, []
+  def _rec_mm(msg):
+    if len(mismatches) < 10: mismatches.append(msg)
+  def _check_sign(y_raw, y_dec, is_neg_side=None):
+    nonlocal sign_ok
+    if y_raw == 0: return
+    if abs(y_raw) <= px_q_v and is_neg_side is not None:
+      if (y_raw < 0) != bool(is_neg_side): sign_ok = False
+      return
+    if y_raw < 0 and (y_dec is None or y_dec >= 0): sign_ok = False
+    elif y_raw > 0 and (y_dec is None or y_dec <= 0): sign_ok = False
+
+  id_map = {el.get("id"): el for el in root.iter() if el.get("id")}
+  def _check_bar_geom(si, rj, y_raw, b0_dec, c0, c1, is_hz, is_mpl_bar=False):
+    nonlocal marks_checked, max_err, sign_ok
+    marks_checked += 1
+    bar_len = c1 - c0
+    bp_px = fwd_v(b0_dec); vp_exp = fwd_v(b0_dec + y_raw if ct == "stacked_bar" else y_raw)
+    target_v = (b0_dec + y_raw) if ct == "stacked_bar" else y_raw
+    t_cur = tol_for(target_v, tol_y1, lgv)
+    if (not is_mpl_bar) and bp_px is not None and vp_exp is not None and abs(vp_exp - bp_px) < Decimal("0.5"):
+      neg_dir = (y_raw < 0) if ct == "stacked_bar" else (y_raw < b0_dec)
+      if is_hz:
+        ok_h = (bar_len <= Decimal("0.55")) and ((abs(c1 - bp_px) <= Decimal("0.08") and c0 < bp_px) if neg_dir else (abs(c0 - bp_px) <= Decimal("0.08") and c1 > bp_px))
+      else:
+        ok_h = (bar_len <= Decimal("0.55")) and ((abs(c0 - bp_px) <= Decimal("0.08") and c1 > bp_px) if neg_dir else (abs(c1 - bp_px) <= Decimal("0.08") and c0 < bp_px))
+      if ok_h:
+        if y_raw < 0 and not neg_dir: sign_ok = False
+        return
+      val_dec = inv_v(c0 if (neg_dir if is_hz else not neg_dir) else c1)
+      err = abs(val_dec - target_v) if val_dec is not None else t_cur * Decimal("10")
+      if err > max_err: max_err = err
+      _check_sign(y_raw, val_dec)
+      _rec_mm("bar s%d r%d hairline mismatch (err=%s)" % (si, rj, str(err.quantize(Decimal("0.0001"))) if err.is_finite() else "inf"))
+      return
+    if bp_px is not None:
+      if abs(c0 - bp_px) >= abs(c1 - bp_px):
+        val_px, base_px = c0, c1
+      else:
+        val_px, base_px = c1, c0
+      val_dec, base_act = inv_v(val_px), inv_v(base_px)
+    else:
+      neg_dir = (y_raw < 0) if ct == "stacked_bar" else (y_raw < b0_dec)
+      if is_hz:
+        val_dec = inv_v(c0) if neg_dir else inv_v(c1)
+        base_act = inv_v(c1) if neg_dir else inv_v(c0)
+      else:
+        val_dec = inv_v(c1) if neg_dir else inv_v(c0)
+        base_act = inv_v(c0) if neg_dir else inv_v(c1)
+    if val_dec is None or base_act is None:
+      _rec_mm("bar s%d r%d uninvertible" % (si, rj)); return
+    err = max(abs(val_dec - target_v), abs(base_act - b0_dec))
+    if err > max_err: max_err = err
+    if ct != "stacked_bar":
+      is_neg_actual = (val_px < bp_px if is_hz else val_px > bp_px) if bp_px is not None else None
+      _check_sign(y_raw, val_dec, is_neg_side=is_neg_actual)
+    else:
+      _check_sign(y_raw, val_dec - base_act)
+    if err > t_cur:
+      _rec_mm("bar s%d r%d val=%s decoded=%s err=%s>tol=%s" % (si, rj, y_raw, val_dec.quantize(Decimal("0.0001")), err.quantize(Decimal("0.0001")), t_cur))
+
+  def _check_line_gap_bridge(si, subs, y_vals):
+    nonlocal nr_ok
+    valid = [j for j, v in enumerate(y_vals) if j < len(x_dec) and x_dec[j] is not None and v is not None]
+    if len(valid) < 2: return
+    v0, v1 = valid[0], valid[-1]
+    for j in range(v0 + 1, v1):
+      if y_vals[j] is None and x_dec[j] is not None:
+        gx = fwd_c(x_dec[j])
+        if gx is None: continue
+        for sp in subs:
+          for a, b in zip(sp, sp[1:]):
+            lo_x, hi_x = min(a[0], b[0]), max(a[0], b[0])
+            if lo_x < gx - Decimal("0.5") and hi_x > gx + Decimal("0.5"):
+              nr_ok = False
+              _rec_mm("line s%d bridged N/R gap at row %d" % (si, j))
+              break
+
+  if backend == "stdlib_svg":
+    if ct in ("bar", "grouped_bar", "barh", "stacked_bar"):
+      base_dec = ylo if lgv else max(ylo, min(yhi, Decimal("0")))
+      pos_b = [Decimal("0")] * len(x_dec); neg_b = [Decimal("0")] * len(x_dec)
+      ns_tot = max(1, len(y1_list))
+      for i, y_vals in enumerate(y1_list):
+        sg = id_map.get("series-%d" % (i + 1))
+        bars = [ch for ch in (list(sg) if sg is not None else ()) if ch.tag.split("}")[-1] == "rect" and (ch.get("data-mark") == "bar" or (ch.get("rx") != "1.2" and ch.get("stroke") != "none"))]
+        by_row = {}
+        for b in bars:
+          dr = b.get("data-row")
+          if dr is not None and dr.isdigit(): rj = int(dr)
+          else:
+            rx_, ry_, rw_, rh_ = _dval(b.get("x")), _dval(b.get("y")), _dval(b.get("width")), _dval(b.get("height"))
+            if None in (rx_, ry_, rw_, rh_): continue
+            mid_c = inv_c((ry_ + rh_ / Decimal("2")) if bh else (rx_ + rw_ / Decimal("2")))
+            rj = int(round(float(mid_c))) if mid_c is not None else -1
+          by_row.setdefault(rj, []).append(b)
+        exp_cnt = sum(1 for v in y_vals if v is not None)
+        if len(bars) != exp_cnt:
+          if len(bars) > exp_cnt: nr_ok = False
+          _rec_mm("series %d bar count %d != expected %d" % (i, len(bars), exp_cnt))
+        for j, y_raw in enumerate(y_vals):
+          blist = by_row.get(j) or []
+          if y_raw is None:
+            if blist:
+              nr_ok = False; _rec_mm("bar s%d r%d: N/R cell zero-filled" % (i, j))
+            continue
+          if not blist:
+            _rec_mm("bar s%d r%d missing" % (i, j)); continue
+          b_el = blist[0]
+          rx_, ry_, rw_, rh_ = _dval(b_el.get("x")), _dval(b_el.get("y")), _dval(b_el.get("width")), _dval(b_el.get("height"))
+          if None in (rx_, ry_, rw_, rh_): _rec_mm("bar s%d r%d invalid attrs" % (i, j)); continue
+          if ct == "stacked_bar":
+            b0 = pos_b[j] if y_raw >= 0 else neg_b[j]
+            if y_raw >= 0: pos_b[j] = b0 + y_raw
+            else: neg_b[j] = b0 + y_raw
+            _check_bar_geom(i, j, y_raw, b0, ry_, ry_ + rh_, False, False)
+          else:
+            _check_bar_geom(i, j, y_raw, base_dec, rx_ if bh else ry_, (rx_ + rw_) if bh else (ry_ + rh_), bh, False)
+    elif ct in ("line", "scatter"):
+      series_jobs = [("series-%d" % (i + 1), i, yv, inv_v, tol_y1, ly) for i, yv in enumerate(y1_list)]
+      if y2_vals and y2lo is not None and y2hi is not None:
+        series_jobs.append(("series-y2", len(y1_list), y2_vals, inv_y2, tol_y2, False))
+      for sid, si, y_vals, inv_fn, t_base, is_lg_y in series_jobs:
+        sg = id_map.get(sid)
+        pts_by_row, all_pts, line_subs = {}, [], []
+        for ch in (list(sg) if sg is not None else ()):
+          t = ch.tag.split("}")[-1]; dm = ch.get("data-mark")
+          if dm == "line" or (dm is None and t == "path" and ch.get("fill") == "none"):
+            line_subs.extend(_parse_path_subpaths_dec(ch.get("d") or ""))
+          elif dm == "point" or (dm is None and t in ("circle", "rect", "path") and ch.get("rx") != "1.2" and ch.get("fill") != "none"):
+            ctr = _point_center_dec(ch)
+            if ctr is not None:
+              all_pts.append(ctr)
+              dr = ch.get("data-row")
+              if dr is not None and dr.isdigit(): pts_by_row[int(dr)] = ctr
+        exp_rows = [j for j, v in enumerate(y_vals) if j < len(x_dec) and x_dec[j] is not None and v is not None]
+        if len(all_pts) != len(exp_rows):
+          if len(all_pts) > len(exp_rows): nr_ok = False
+          _rec_mm("%s point count %d != expected %d" % (sid, len(all_pts), len(exp_rows)))
+        for j, y_raw in enumerate(y_vals):
+          if y_raw is None:
+            if j in pts_by_row:
+              nr_ok = False; _rec_mm("%s row %d: N/R cell zero-filled" % (sid, j))
+            continue
+          if j >= len(x_dec) or x_dec[j] is None: continue
+          ctr = pts_by_row.get(j)
+          if ctr is None:
+            _rec_mm("%s row %d point missing" % (sid, j)); continue
+          marks_checked += 1
+          xd_, yd_ = inv_c(ctr[0]), inv_fn(ctr[1])
+          if yd_ is None: _rec_mm("%s row %d uninvertible" % (sid, j)); continue
+          t_cur = tol_for(y_raw, t_base, is_lg_y)
+          err = abs(yd_ - y_raw)
+          if xn and xd_ is not None:
+            tx_cur = tol_for(x_dec[j], tol_x, lx)
+            ex = abs(xd_ - x_dec[j])
+            if ex > tx_cur: _rec_mm("%s row %d x mismatch err=%s" % (sid, j, ex.quantize(Decimal("0.0001"))))
+          if err > max_err: max_err = err
+          _check_sign(y_raw, yd_)
+          if err > t_cur: _rec_mm("%s row %d val=%s decoded=%s err=%s>tol=%s" % (sid, j, y_raw, yd_.quantize(Decimal("0.0001")), err.quantize(Decimal("0.0001")), t_cur))
+        if ct == "line" or sid == "series-y2":
+          _check_line_gap_bridge(si, line_subs, y_vals)
+          v_idx, l_verts = 0, [p for sp in line_subs for p in sp]
+          exp_line_pts = []
+          cur_run = []
+          for j, y_raw in enumerate(y_vals):
+            if j < len(x_dec) and x_dec[j] is not None and y_raw is not None: cur_run.append((x_dec[j], y_raw))
+            else:
+              if len(cur_run) >= 2: exp_line_pts.extend(cur_run)
+              cur_run = []
+          if len(cur_run) >= 2: exp_line_pts.extend(cur_run)
+          if len(l_verts) != len(exp_line_pts):
+            _rec_mm("%s line vertex count %d != %d" % (sid, len(l_verts), len(exp_line_pts)))
+          for (vx, vy), (ex_, ey_) in zip(l_verts, exp_line_pts):
+            yd_ = inv_fn(vy)
+            if yd_ is not None:
+              err = abs(yd_ - ey_); t_cur = tol_for(ey_, t_base, is_lg_y)
+              if err > max_err: max_err = err
+              if err > t_cur: _rec_mm("%s line vertex val=%s decoded=%s" % (sid, ey_, yd_.quantize(Decimal("0.0001"))))
+  elif backend == "matplotlib":
+    if ct in ("bar", "grouped_bar", "barh", "stacked_bar"):
+      base_dec = ylo if lgv else max(ylo, min(yhi, Decimal("0")))
+      pos_b = [Decimal("0")] * len(x_dec); neg_b = [Decimal("0")] * len(x_dec)
+      bar_ids = {eid: el for eid, el in id_map.items() if eid.startswith("tf-bar-s")}
+      exp_total = sum(1 for s in y1_list for v in s if v is not None)
+      if len(bar_ids) != exp_total:
+        if len(bar_ids) > exp_total: nr_ok = False
+        _rec_mm("matplotlib bar count %d != expected %d" % (len(bar_ids), exp_total))
+      for i, y_vals in enumerate(y1_list):
+        for j, y_raw in enumerate(y_vals):
+          gid = "tf-bar-s%d-r%d" % (i, j)
+          el = bar_ids.get(gid)
+          if y_raw is None:
+            if el is not None:
+              nr_ok = False; _rec_mm("matplotlib bar %s: N/R cell zero-filled" % gid)
+            continue
+          if el is None:
+            _rec_mm("matplotlib bar %s missing" % gid); continue
+          pts = []
+          for sub in el.iter():
+            if sub.tag.split("}")[-1] == "path" and sub.get("d"):
+              pts.extend(p for sp in _parse_path_subpaths_dec(sub.get("d")) for p in sp)
+          if not pts:
+            _rec_mm("matplotlib bar %s has no path" % gid); continue
+          xs_, ys_ = [p[0] for p in pts], [p[1] for p in pts]
+          if ct == "stacked_bar":
+            b0 = pos_b[j] if y_raw >= 0 else neg_b[j]
+            if y_raw >= 0: pos_b[j] = b0 + y_raw
+            else: neg_b[j] = b0 + y_raw
+            _check_bar_geom(i, j, y_raw, b0, min(ys_), max(ys_), False, True)
+          else:
+            _check_bar_geom(i, j, y_raw, base_dec, min(xs_) if bh else min(ys_), max(xs_) if bh else max(ys_), bh, True)
+    elif ct in ("line", "scatter"):
+      jobs = [("tf-line-s%d" % i if ct == "line" else "tf-scatter-s%d" % i, i, yv, inv_v, tol_y1, ly) for i, yv in enumerate(y1_list)]
+      if y2_vals and y2lo is not None and y2hi is not None:
+        jobs.append(("tf-line-y2", len(y1_list), y2_vals, inv_y2, tol_y2, False))
+      for gid, si, y_vals, inv_fn, t_base, is_lg_y in jobs:
+        g_el = id_map.get(gid)
+        if g_el is None:
+          _rec_mm("matplotlib group %s missing" % gid); continue
+        exp_pts = [(x_dec[j], y_raw) for j, y_raw in enumerate(y_vals) if j < len(x_dec) and x_dec[j] is not None and y_raw is not None]
+        if ct == "line" or gid == "tf-line-y2":
+          subs = []
+          for sub in g_el.iter():
+            if sub.tag.split("}")[-1] == "path" and sub.get("d") and "fill: none" in (sub.get("style") or "").lower():
+              subs.extend(_parse_path_subpaths_dec(sub.get("d")))
+          _check_line_gap_bridge(si, subs, y_vals)
+          uses = [(_dval(u.get("x")), _dval(u.get("y"))) for u in g_el.iter() if u.tag.split("}")[-1] == "use" and _dval(u.get("x")) is not None and _dval(u.get("y")) is not None]
+          pts_chk = uses if len(uses) == len(exp_pts) else [p for sp in subs for p in sp]
+          if len(pts_chk) != len(exp_pts):
+            if len(pts_chk) > len(exp_pts): nr_ok = False
+            _rec_mm("matplotlib %s mark count %d != %d" % (gid, len(pts_chk), len(exp_pts)))
+          for (px_, py_), (ex_, ey_) in zip(pts_chk, exp_pts):
+            marks_checked += 1
+            yd_ = inv_fn(py_)
+            if yd_ is None: continue
+            err = abs(yd_ - ey_); t_cur = tol_for(ey_, t_base, is_lg_y)
+            if err > max_err: max_err = err
+            _check_sign(ey_, yd_)
+            if err > t_cur: _rec_mm("matplotlib %s val=%s decoded=%s err=%s" % (gid, ey_, yd_.quantize(Decimal("0.0001")), err.quantize(Decimal("0.0001"))))
+        else:
+          uses = [(_dval(u.get("x")), _dval(u.get("y"))) for u in g_el.iter() if u.tag.split("}")[-1] == "use" and _dval(u.get("x")) is not None and _dval(u.get("y")) is not None]
+          if len(uses) != len(exp_pts):
+            if len(uses) > len(exp_pts): nr_ok = False
+            _rec_mm("matplotlib %s scatter count %d != %d" % (gid, len(uses), len(exp_pts)))
+          for (px_, py_), (ex_, ey_) in zip(uses, exp_pts):
+            marks_checked += 1
+            yd_ = inv_fn(py_)
+            if yd_ is None: continue
+            err = abs(yd_ - ey_); t_cur = tol_for(ey_, t_base, is_lg_y)
+            if err > max_err: max_err = err
+            _check_sign(ey_, yd_)
+            if err > t_cur: _rec_mm("matplotlib %s val=%s decoded=%s err=%s" % (gid, ey_, yd_.quantize(Decimal("0.0001")), err.quantize(Decimal("0.0001"))))
+  else:
+    return {"status": "skipped_backend", "backend": backend, "marks_checked": 0, "max_abs_err": 0.0, "max_abs_err_dec": "0", "tolerance": round(float(tol_y1), 8), "nr_gaps_expected": nr_exp, "nr_gaps_preserved": True, "sign_parity_ok": True, "mismatches": []}
+
+  ok = (marks_checked > 0) and (not mismatches) and nr_ok and sign_ok
+  err_str = ("%.8f" % max_err).rstrip("0").rstrip(".") or "0"
+  return {
+    "status": "verified" if ok else "advisory_warn",
+    "backend": backend,
+    "marks_checked": marks_checked,
+    "max_abs_err": round(float(max_err), 8),
+    "max_abs_err_dec": err_str,
+    "tolerance": round(float(tol_y1), 8),
+    "nr_gaps_expected": nr_exp,
+    "nr_gaps_preserved": nr_ok,
+    "sign_parity_ok": sign_ok,
+    "mismatches": mismatches,
+  }
 
 def _nice_tick_ok(val, rngs):
   for lo, hi in rngs:

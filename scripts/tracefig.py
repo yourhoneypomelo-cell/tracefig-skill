@@ -24,45 +24,18 @@ import tf_core  # noqa: E402
 import tf_draw  # noqa: E402
 import tf_edit  # noqa: E402
 import tf_out  # noqa: E402
-try:
-  import tf_pdf_intel  # noqa: E402
-except Exception:
-  tf_pdf_intel = None
-try:
-  import tf_xlsx_intel  # noqa: E402
-except Exception:
-  tf_xlsx_intel = None
-try:
-  import tf_receipt  # noqa: E402
-except Exception:
-  tf_receipt = None
-try:
-  import tf_spec_v2  # noqa: E402
-except Exception:
-  tf_spec_v2 = None
-try:
-  import tf_visual_v2  # noqa: E402
-except Exception:
-  tf_visual_v2 = None
-
-
-def _load_spec_active(paths, units=None):
-  """Load spec through M4 tf_spec_v2 (facts.json, inline params, chain, patch, multi-fig isolation, auto-req)."""
-  if tf_spec_v2 is not None:
-    try:
-      return tf_spec_v2.load_spec_v2(paths, tf_core_mod=tf_core, units=units, auto_req=bool(units is not None))
-    except Exception:
-      pass
-  return tf_core.load_spec(paths)
 
 MAX_LINES = 60
 MAX_CHARS = 7800
 DIGEST_MAX_BYTES = 49152
+DIGEST_DATA_MAX_BYTES = 4096
+DIGEST_METHODS_SCARCITY_BYTES = 4096
+DIGEST_PROMOTE_BODY_BYTES = 20480
 COMMAND_SECONDS = float(os.environ.get("TRACEFIG_COMMAND_SECONDS") or 40.0)
-ANSWER_AFTER = 540
+ANSWER_AFTER = 600
 REQUEST_LIMIT = 64         # model requests the platform allows for one case
-ANSWER_REQUESTS = 36       # estimated requests from which a complete build says "answer now"
-STOP_REQUESTS = 44         # estimated requests from which every build says to stop and answer
+ANSWER_REQUESTS = 42       # estimated requests from which Late-Clock Parachute activates
+STOP_REQUESTS = 42         # estimated requests from which every build stops and answers (or undoes)
 
 CHECKLISTS = {
   "apparatus": "parts and their counts; interfaces (inlet, outlet, ports); what connects to what; flow direction; "
@@ -139,18 +112,29 @@ def _unique_name(base, used):
   return chosen
 
 
-def emit(lines, next_line):
-  """Print within the output limits; the NEXT line is always last."""
+def emit(lines, next_line, footer=None):
+  """Print within the output limits; optional footer and the NEXT line are always last."""
+  foot = []
+  foot_chars = 0
+  for fl in (footer or ()):
+    fl = str(fl).rstrip()
+    if len(fl) > 395:
+      fl = fl[:392] + "..."
+    foot.append(fl)
+    foot_chars += len(fl) + 1
+  max_body_lines = max(4, MAX_LINES - 2 - len(foot))
+  max_body_chars = max(600, MAX_CHARS - foot_chars)
   out, used = [], 0
   for line in lines:
     line = line.rstrip()
     if len(line) > 400:
       line = line[:397] + "..."
-    if len(out) >= MAX_LINES - 2 or used + len(line) > MAX_CHARS:
+    if len(out) >= max_body_lines or used + len(line) > max_body_chars:
       out.append("... (output cut; details are in %s)" % "the files named above")
       break
     out.append(line)
     used += len(line) + 1
+  out.extend(foot)
   out.append("NEXT: " + next_line)
   sys.stdout.write("\n".join(out) + "\n")
   sys.stdout.flush()
@@ -195,19 +179,25 @@ def spec_digest(paths):
   return digest.hexdigest()[:16]
 
 
-def count_call(paths, started):
-  """Count every distinct command invocation as one model request (no debounce undercounting)."""
+def count_call(paths, started, cmd=None):
+  """Count distinct LLM-turn invocations (2.5 s debounce on repeated show/help prevents bash for-loops from inflating calls)."""
   state = tf_core.load_state(paths)
   if not state:
     return
-  state["calls"] = state.get("calls", 0) + 1
-  tf_core.save_state(paths, state)
+  prev_end = float(state.get("last_call_end") or 0.0)
+  prev_cmd = state.get("last_call_cmd")
+  same_readonly = (cmd in ("show", "help") and prev_cmd == cmd and prev_end > 0.0 and (started - prev_end) < 2.5)
+  if not same_readonly:
+    state["calls"] = state.get("calls", 0) + 1
+    tf_core.save_state(paths, state)
 
 
-def end_call(paths):
+def end_call(paths, cmd=None):
   state = tf_core.load_state(paths)
   if state:
     state["last_call_end"] = time.time()
+    if cmd:
+      state["last_call_cmd"] = cmd
     tf_core.save_state(paths, state)
 
 
@@ -216,15 +206,61 @@ def requests_used(paths, state):
   return state.get("calls", 0) + len(spec_names(paths)) + max(0, state.get("builds", 0) - 1) + 2
 
 
+def _is_self_generated_svg(paths, state, source_path, raw_bytes=None):
+  """True when source_path is a TraceFig-generated SVG (not a supplied /input SVG)."""
+  if not source_path:
+    return False
+  supplied = set(os.path.basename(str(s)) for s in (state.get("supplied_svg") or ()))
+  if os.path.basename(source_path) in supplied:
+    try:
+      if os.path.commonpath([os.path.realpath(paths.input), os.path.realpath(source_path)]) == os.path.realpath(paths.input):
+        return False
+    except ValueError:
+      pass
+  in_out = False
+  try:
+    in_out = os.path.commonpath([os.path.realpath(paths.out), os.path.realpath(source_path)]) == os.path.realpath(paths.out)
+  except ValueError:
+    in_out = False
+  has_marker = False
+  if raw_bytes is not None:
+    has_marker = (b"data-tracefig=" in raw_bytes[:2048])
+  elif os.path.isfile(source_path):
+    try:
+      with open(source_path, "rb") as _fh:
+        has_marker = (b"data-tracefig=" in _fh.read(2048))
+    except OSError:
+      has_marker = False
+  return bool(has_marker and (in_out or os.path.basename(source_path) not in supplied))
+
+
 def undo_target(paths, state, number=None):
-  """Latest complete build made by `build` whose spec differs from now (or build `number`)."""
+  """Latest earlier complete build made by `build` whose spec differs from now (or build `number`)."""
   snapshots, now = state.get("snapshots", {}), spec_digest(paths)
+  if number is not None:
+    for key in sorted(snapshots, key=int, reverse=True):
+      shot = snapshots[key]
+      if int(key) != number or shot.get("status") != "complete" or shot.get("by") != "build" or shot.get("spec") == now:
+        continue
+      if os.path.isdir(os.path.join(paths.stage, shot.get("stage", "-"), "spec")):
+        return int(key)
+    return None
+  cursor = state.get("undo_cursor")
+  if cursor is not None:
+    upper = int(cursor)
+  else:
+    matching = [
+      int(k) for k, s in snapshots.items()
+      if s.get("status") == "complete" and s.get("by") == "build" and s.get("spec") == now
+    ]
+    upper = max(matching) if matching else 10**9
   for key in sorted(snapshots, key=int, reverse=True):
+    ik = int(key)
     shot = snapshots[key]
-    if (number is not None and int(key) != number) or shot.get("status") != "complete" or shot.get("by") != "build" or shot.get("spec") == now:
+    if ik >= upper or shot.get("status") != "complete" or shot.get("by") != "build" or shot.get("spec") == now:
       continue
     if os.path.isdir(os.path.join(paths.stage, shot.get("stage", "-"), "spec")):
-      return int(key)
+      return ik
   return None
 
 
@@ -502,128 +538,185 @@ def _digest_task_keywords(units, non_ref_texts):
   return kept
 
 
-def _extract_pdf_figure_pages(paths, units, max_pages=4, dpi=220):
-  """M1 Zero-DoS PDF page map + adaptive-DPI rendering + 280 DPI overlapping L/R & figure crops."""
+def _extract_pdf_figure_pages(paths, units, max_pages=4, dpi=180):
+  """Passively render up to max_pages figure-bearing PDF pages (main + SI, >=180 DPI) for read_image visual checks.
+  Zero-cost no-op when no PDFs exist, no embedded figures exist, or PyMuPDF is absent; guards against vector DoS."""
   pdf_files = [e["path"] for e in (units.files or []) if e.get("kind") == "pdf"]
   if not pdf_files:
-    return [], None
-  if tf_pdf_intel is not None:
-    try:
-      bundle = tf_pdf_intel.extract_pdf_figure_bundle(
-        pdf_files, paths.input, paths.work, units=units,
-        max_pages=max_pages, dpi=dpi, tile_dpi=280, total_budget_s=1.8,
-      )
-      rendered = []
-      for item in (bundle.get("rendered") or ()):
-        rel = item.get("rel_path") or item.get("rel") or ""
-        pno = int(item.get("page_no") or item.get("page") or 1)
-        png = str(item.get("path") or item.get("png") or "").replace("\\", "/")
-        kind = str(item.get("kind") or "page")
-        cap = str(item.get("caption") or "")
-        tag = ("%s: %s" % (kind, cap)).strip(": ") if kind != "page" else cap
-        rendered.append((rel, pno, png, tag))
-      return rendered, bundle
-    except Exception:
-      pass
-  return [], None
-
-
-def _export_clean_xlsx_csvs(paths, units, max_sheets=6):
-  """M2 Pure-stdlib banner-stripped 2D block CSV export from input .xlsx workbooks."""
-  xlsx_files = [
-    e["path"] for e in (units.files or [])
-    if e.get("kind") == "data" and str(e.get("path", "")).lower().endswith(".xlsx")
-    and e.get("bytes", 0) < 30 * 1024 * 1024
-  ]
-  if not xlsx_files or tf_xlsx_intel is None:
-    return [], ""
-  atlas = ""
+    return []
   try:
-    atlas = tf_xlsx_intel.format_workbook_atlas(xlsx_files, input_dir=paths.input, max_bytes=5200)
+    fitz = tf_core._import_fitz()
   except Exception:
-    atlas = ""
-  t0 = time.monotonic()
-  data_dir = os.path.join(paths.work, "data")
-  os.makedirs(data_dir, exist_ok=True)
-  exported = []
-  for rel in xlsx_files[:3]:
-    if time.monotonic() - t0 > 1.8 or len(exported) >= max_sheets:
-      break
-    full = os.path.join(paths.input, rel)
-    if not os.path.isfile(full):
-      continue
-    try:
-      parsed = tf_xlsx_intel.parse_xlsx_blocks(full)
-      wb_stem = re.sub(r"[^A-Za-z0-9._-]+", "_", os.path.splitext(os.path.basename(rel))[0]).strip("_") or "data"
-      for sh in (parsed.get("sheets") or ()):
-        if len(exported) >= max_sheets or time.monotonic() - t0 > 1.8:
-          break
-        sh_name = sh.get("name") or "Sheet"
-        sh_tag = re.sub(r"[^A-Za-z0-9._-]+", "_", sh_name).strip("_") or "sheet"
-        for blk in (sh.get("blocks") or ())[:2]:
-          if len(exported) >= max_sheets:
-            break
-          bidx = int(blk.get("block_idx") or 1)
-          headers = list(blk.get("headers") or ())
-          nrows = int(blk.get("n_rows") or 0)
-          if len(headers) < 2 or nrows < 2:
-            continue
-          csv_name = "%s__%s_B%d.csv" % (wb_stem[:24], sh_tag[:24], bidx)
-          csv_path = os.path.join(data_dir, csv_name)
-          res = tf_xlsx_intel.export_block_csv(full, sheet=sh_name, block_idx=bidx, out_csv=csv_path, max_rows=2000)
-          if res and os.path.isfile(csv_path):
-            exported.append(("data/" + csv_name, sh_name, headers[:8], min(nrows, 2000)))
-    except Exception:
-      continue
-  return exported, atlas
-
-
-def _render_draft_svg_previews(paths, info, tools):
-  """Passively render preview PNGs for supplied edit-svg drafts into /app/work/tracefig/draft_preview/."""
-  svgs = list(info.get("supplied_svg") or ())[:2]
-  if not svgs:
     return []
   t0 = time.monotonic()
-  prev_dir = os.path.join(paths.work, "draft_preview")
-  os.makedirs(prev_dir, exist_ok=True)
-  previews = []
-  for rel in svgs:
-    if time.monotonic() - t0 > 2.5:
+  fig_re = re.compile(
+    r"\b(?:(?:supplementary|extended\s+data)\s+fig(?:ure)?\.?\s*s?\d+|fig(?:ure)?\.?\s*s?\d+|scheme\s*\d+|"
+    r"apparatus|schematic|setup|reactor|workflow|pathway)\b|\u56fe\s*s?\d+",
+    re.I,
+  )
+  hi_re = re.compile(r"\b(?:fig(?:ure)?\.?\s*s?1\b|apparatus|schematic|setup|experimental|workflow|pathway|mechanism)\b", re.I)
+  # Reuse already-indexed page text from units (zero duplicate PyMuPDF get_text passes)
+  page_texts = {}
+  for u in (units.items or ()):
+    if u.get("kind") == "pdf" and u.get("parent") is None:
+      pm = re.search(r"#p(\d+)\.", str(u.get("id") or ""))
+      if pm:
+        key = (u.get("file"), int(pm.group(1)) - 1)
+        page_texts.setdefault(key, []).append(u.get("text") or "")
+  cands, heavy_files = [], set()
+  for fidx, rel in enumerate(pdf_files[:4]):
+    if time.monotonic() - t0 > 1.5:
       break
     full = os.path.join(paths.input, rel)
     if not os.path.isfile(full):
       continue
-    stem = re.sub(r"[^A-Za-z0-9._-]+", "_", os.path.splitext(os.path.basename(rel))[0]).strip("_") or "draft"
-    out_png = os.path.join(prev_dir, "%s.png" % stem)
-    ok = False
+    is_si = (fidx > 0) or bool(re.search(r"(?:moesm|_si\b|\bsi\b|supp|supporting)", os.path.basename(rel), re.I))
     try:
-      fitz = tf_core._import_fitz()
+      doc = fitz.open(full)
+    except Exception:
+      continue
+    try:
+      for pi in range(min(len(doc), 32)):
+        if time.monotonic() - t0 > 1.5:
+          break
+        cached = page_texts.get((rel, pi))
+        txt = " ".join(cached) if cached is not None else (doc[pi].get_text("text") or "")
+        m = fig_re.search(txt)
+        if not m:
+          continue
+        page = doc[pi]
+        n_img = len(page.get_images(full=False) or ())
+        raw_len, max_xo, allow_drawings, allow_pixmap = tf_core.pdf_page_vector_guard(doc, page)
+        if not allow_pixmap:
+          heavy_files.add(rel)
+          continue
+        if n_img == 0:
+          if not allow_drawings:
+            n_drw = 200
+          elif raw_len >= 600:
+            n_drw = len(page.get_drawings() or ())
+          else:
+            n_drw = 0
+        else:
+          n_drw = 0
+        if n_img == 0 and n_drw < 25:
+          continue
+        score = (20 if hi_re.search(txt) else 0) + (10 if n_img > 0 else 4) + (5 if pi < 8 else 0)
+        cap = re.sub(r"\s+", " ", txt[max(0, m.start()):m.start() + 64]).strip()
+        cands.append((-score, pi, rel, full, cap, is_si, raw_len))
+    finally:
+      doc.close()
+  if not cands:
+    return []
+  cands.sort()
+  primary = [c for c in cands if not c[5]]
+  secondary = [c for c in cands if c[5]]
+  chosen = []
+  if primary and secondary and max_pages >= 2:
+    chosen.extend(primary[:max(1, max_pages - 1)])
+    chosen.extend(secondary[:1])
+    for c in cands:
+      if len(chosen) >= max_pages:
+        break
+      if c not in chosen:
+        chosen.append(c)
+  else:
+    chosen = cands[:max_pages]
+  out_dir = os.path.join(paths.work, "pdf_pages")
+  os.makedirs(out_dir, exist_ok=True)
+  rendered = []
+  by_file = {}
+  for _, pi, rel, full, cap, _, p_raw in chosen[:max_pages]:
+    by_file.setdefault((rel, full), []).append((pi, cap, p_raw))
+  for (rel, full), plist in by_file.items():
+    if time.monotonic() - t0 > 1.8:
+      break
+    is_hf = rel in heavy_files
+    use_list = plist[:1] if is_hf else plist
+    stem = re.sub(r"[^A-Za-z0-9._-]+", "_", os.path.splitext(os.path.basename(rel))[0]).strip("_") or "doc"
+    try:
       doc = fitz.open(full)
       try:
-        if len(doc) > 0:
-          doc[0].get_pixmap(dpi=160, alpha=False).save(out_png)
-          ok = os.path.isfile(out_png) and os.path.getsize(out_png) > 256
+        for pi, cap, p_raw in use_list:
+          if time.monotonic() - t0 > 1.8 and len(rendered) >= 1:
+            break
+          page_dpi = 110 if is_hf else (150 if p_raw > 250000 else dpi)
+          out_png = os.path.join(out_dir, "%s_p%d.png" % (stem, pi + 1))
+          doc[pi].get_pixmap(dpi=page_dpi, alpha=False).save(out_png)
+          rendered.append((rel, pi + 1, out_png.replace("\\", "/"), cap))
       finally:
         doc.close()
     except Exception:
-      ok = False
-    if not ok and (tools.get("commands") or {}).get("rsvg-convert"):
-      try:
-        import subprocess
-        subprocess.run([tools["commands"]["rsvg-convert"], "-d", "160", "-p", "160", "-b", "white", "-o", out_png, full],
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2.0, check=False)
-        ok = os.path.isfile(out_png) and os.path.getsize(out_png) > 256
-      except Exception:
-        ok = False
-    if ok:
-      previews.append((rel, out_png.replace("\\", "/")))
-  return previews
+      continue
+  rendered.sort(key=lambda x: (x[0], x[1]))
+  return rendered
 
 
-def write_source_digest(paths, units, info, quantities, cues, mode, prefix, child_counts=None, deliverable_names=None,
-                        pdf_fig_pages=None, pdf_bundle=None, clean_csvs=None, workbook_atlas="", draft_previews=None,
-                        input_manifest="", section_map_lines=None):
-  """Write <= 48 KB priority-partitioned source_digest.txt with M1-M3 intelligence blocks."""
+def _export_work_data_csvs(paths, units, max_files=64, max_seconds=1.0):
+  """Export input .csv/.tsv/.xlsx tables into <work>/data/*.csv so source_digest can cap inline rows cleanly."""
+  data_files = [e["path"] for e in (units.files or []) if e.get("kind") == "data"]
+  if not data_files:
+    return {}
+  import csv as _csv
+  data_dir = os.path.join(paths.work, "data")
+  try:
+    os.makedirs(data_dir, exist_ok=True)
+  except OSError:
+    return {}
+  t0 = time.monotonic()
+  exported, written = {}, 0
+  for rel in data_files:
+    if written >= max_files or (time.monotonic() - t0) > max_seconds:
+      break
+    full = os.path.join(paths.input, rel)
+    if not os.path.isfile(full):
+      continue
+    low = rel.lower()
+    stem = re.sub(r"[^A-Za-z0-9._-]+", "_", os.path.splitext(os.path.basename(rel))[0]).strip("_") or "table"
+    try:
+      if low.endswith(".csv"):
+        dst = os.path.join(data_dir, stem + ".csv")
+        shutil.copyfile(full, dst)
+        exported[rel] = [dst.replace("\\", "/")]
+        written += 1
+      elif low.endswith(".tsv"):
+        dst = os.path.join(data_dir, stem + ".csv")
+        with open(dst, "w", encoding="utf-8", newline="") as out_f:
+          w = _csv.writer(out_f)
+          for row in _csv.reader(io.StringIO(tf_core.read_text(full)), delimiter="\t"):
+            w.writerow(row)
+        exported[rel] = [dst.replace("\\", "/")]
+        written += 1
+      elif low.endswith(".xlsx"):
+        sheets = tf_core.xlsx_sheets(full)
+        out_list = []
+        for sname, rows in sheets:
+          if written >= max_files or (time.monotonic() - t0) > max_seconds:
+            break
+          stag = re.sub(r"[^A-Za-z0-9._-]+", "_", str(sname or "sheet")).strip("_") or "sheet"
+          dst = os.path.join(data_dir, "%s__%s.csv" % (stem, stag))
+          with open(dst, "w", encoding="utf-8", newline="") as out_f:
+            w = _csv.writer(out_f)
+            for row in rows:
+              w.writerow(row)
+          out_list.append(dst.replace("\\", "/"))
+          written += 1
+        if out_list:
+          exported[rel] = out_list
+    except Exception:
+      continue
+  return exported
+
+
+_PROMOTE_BODY_CUE_RE = re.compile(
+  r"\b(?:setup|set-up|apparatus|chamber|laser|beam|coil|lens|mirror|vacuum|oven|pump|reactor|cell|"
+  r"sensor|detector|spectrom\w*|microscop\w*|method|protocol|experiment\w*|fabricat\w*|measur\w*|operat\w*)\b",
+  re.IGNORECASE,
+)
+
+
+def write_source_digest(paths, units, info, quantities, cues, mode, prefix, child_counts=None, deliverable_names=None, pdf_fig_pages=None, data_exports=None):
+  """Write <= 48 KB priority-partitioned source_digest.txt so the Agent reads key sources in one read_file call."""
   dp = os.path.join(paths.work, "source_digest.txt")
   if child_counts is None:
     child_counts = {}
@@ -643,7 +736,7 @@ def write_source_digest(paths, units, info, quantities, cues, mode, prefix, chil
     used[0] += sz
     return True
 
-  # Tier 0: Header, INPUT TREE/RESOURCES, TASK, WORKORDER, SECTION/PDF/XLSX/SVG INTEL
+  # Tier 0: Header, TASK, WORKORDER, SUPPLIED ARTIFACTS, CANDIDATES
   add("# TRACEFIG SOURCE DIGEST (v%s)\ncase_id: %s\nmode: %s" % (tf_core.VERSION, info.get("case_id"), mode))
   if deliverable_names:
     add("deliverable_names: %s" % ", ".join(deliverable_names[:12]))
@@ -658,8 +751,6 @@ def write_source_digest(paths, units, info, quantities, cues, mode, prefix, chil
     add("status_words: %s" % "|".join(info["status_words"]))
   if info.get("problems"):
     add("problems: %s" % "; ".join(info["problems"][:6]))
-  if input_manifest:
-    add("\n" + input_manifest, cap=DIGEST_MAX_BYTES - 12000)
   for heading, kind, cap_d, hint in (("## TASK (task.md)", "task", 6000, "show task"),
                      ("## WORKORDER (%s)" % (info.get("workorder_file") or "case.json"), "workorder", 8000, "show --grep wo:")):
     rows = [u for u in units.items if u["kind"] == kind]
@@ -670,63 +761,80 @@ def write_source_digest(paths, units, info, quantities, cues, mode, prefix, chil
         if not add("[%s] %s" % (u["id"], u["text"]), cap=scap):
           add("... (%d more; %s %s)" % (len(rows) - idx, prefix, hint))
           break
-  if section_map_lines:
-    add("\n## SECTION MAP (use show --section NAME to read any full section)")
-    for sl in section_map_lines[:24]:
-      add(sl, cap=DIGEST_MAX_BYTES - 9000)
-  if pdf_bundle and tf_pdf_intel is not None:
-    try:
-      pm_lines = tf_pdf_intel.format_pdf_map_lines(pdf_bundle, max_lines=22)
-      if pm_lines:
-        add("\n## PDF PAGE MAP & RENDERED TILES")
-        for pl in pm_lines:
-          add(pl, cap=DIGEST_MAX_BYTES - 8000)
-    except Exception:
-      pass
-  if workbook_atlas:
-    add("\n## WORKBOOK ATLAS (100% sheets & 2D blocks; use show --table or chart series[])")
-    add(workbook_atlas, cap=DIGEST_MAX_BYTES - 7000)
   add("\n## SUPPLIED ARTIFACTS")
   art = []
   svg_blocks = []
   for e in units.files:
     rel, k = e["path"], e.get("kind")
     if k == "supplied-svg":
-      cnt = ""
-      rich_done = False
-      if tf_receipt is not None:
+      try:
+        raw_svg = open(os.path.join(paths.input, rel), "rb").read()
+        els = tf_edit.svg_elements(raw_svg)
+        cnt = "%d elements; " % len(els)
         try:
-          ridx = tf_receipt.build_rich_svg_index(os.path.join(paths.input, rel), max_items=56)
-          cnt = "%d elements; " % int(ridx.get("total_elements") or 0)
-          ridx_txt = tf_receipt.format_rich_svg_index(ridx)
-          if ("SVG INDEX: %s" % rel) not in ridx_txt:
-            ridx_txt = ("## SVG INDEX: %s\n" % rel) + ridx_txt
-          svg_blocks.append("\n" + ridx_txt)
-          rich_done = True
-        except Exception:
-          rich_done = False
-      if not rich_done:
-        try:
-          raw_svg = open(os.path.join(paths.input, rel), "rb").read()
-          els = tf_edit.svg_elements(raw_svg)
-          cnt = "%d elements; " % len(els)
-        except Exception:
-          cnt = ""
+          lfacts = tf_edit.line_facts(els)
+        except TypeError:
+          lfacts = tf_edit.line_facts(raw_svg)
+        in_defs = set()
+        for el in els:
+          if el["tag"] in ("defs", "marker", "symbol", "clipPath", "mask", "linearGradient", "radialGradient", "filter"):
+            in_defs.add(el["index"])
+            in_defs.update(el.get("children") or ())
+          elif el.get("parent") in in_defs:
+            in_defs.add(el["index"])
+        vis = [el for el in els if el["attrs"].get("id")
+             or (el["tag"] in ("text", "tspan") and el["text"])
+             or el["index"] in lfacts
+             or (el["index"] not in in_defs and el["tag"] in ("path", "polyline", "line", "polygon", "rect", "circle", "ellipse", "use"))]
+        s_lines = ["\n### SVG INDEX: %s (%d shown of %d; target by id, idx:N, or text+occurrence/near_id)" % (rel, min(len(vis), 48), len(els))]
+        if els and els[0].get("tag") == "svg":
+          ra = els[0].get("attrs") or {}
+          hdr_p = ["%s=%s" % (ak, ra[ak]) for ak in ("viewBox", "width", "height") if ra.get(ak)]
+          if hdr_p:
+            s_lines.append("  root <svg>: " + ", ".join(hdr_p))
+        css_chunks = [re.sub(r"\s+", " ", sm.group(1)).strip() for sm in re.finditer(r"<style\b[^>]*>(.*?)</style>", raw_svg.decode("utf-8", "replace"), flags=re.S | re.I)]
+        css_str = " ".join(c for c in css_chunks if c)
+        if css_str:
+          s_lines.append("  <style>: " + (css_str[:897] + "..." if len(css_str) > 900 else css_str))
+        for el in vis[:48]:
+          ks = ", ".join("%s=%s" % (ak, str(av)[:24]) for ak, av in el["attrs"].items()
+                   if ak in ("fill", "stroke", "style", "transform", "x", "y", "class", "marker-start", "marker-end", "points"))
+          stxt = (' "%s"' % el["text"][:80]) if (el["text"] and (el["tag"] in ("text", "tspan") or not el["children"])) else ""
+          g_hint = ""
+          if el["tag"] == "g" and el["attrs"].get("id") and el["children"]:
+            kids = [els[ci] for ci in el["children"]]
+            tkids = [k for k in kids if k["tag"] == "text" and k["text"]]
+            l_hit = next((lfacts[k["index"]] for k in kids if k["index"] in lfacts), None)
+            if len(tkids) == 1:
+              g_hint = ' -> text "%s"' % tkids[0]["text"][:72]
+            elif len(tkids) > 1:
+              g_hint = ' -> texts "%s"' % " | ".join(k["text"][:32] for k in tkids[:2])
+            elif l_hit:
+              g_hint = " -> arrow (%s)" % l_hit
+          s_lines.append("  %s <%s>%s%s%s%s" % (el["attrs"].get("id") or ("idx:%d" % el["index"]), el["tag"], stxt, g_hint,
+                            (" [" + ks + "]") if ks else "", (" " + lfacts[el["index"]]) if el["index"] in lfacts else ""))
+        if len(vis) > 48:
+          s_lines.append("  ... (%d more; use %s show --svg %s 48)" % (len(vis) - 48, prefix, rel))
+        svg_blocks.append("\n".join(s_lines))
+      except Exception:
+        cnt = ""
       art.append("- SVG: %s (%d B, %s%s)" % (rel, e.get("bytes", 0), cnt, e.get("note") or "indexed below"))
     elif k == "data":
-      art.append(_data_file_summary(rel, e, units))
+      dsum = _data_file_summary(rel, e, units)
+      exp_p = (data_exports or {}).get(rel) or []
+      if exp_p:
+        if len(exp_p) == 1:
+          dsum += " [csv: %s]" % exp_p[0]
+        else:
+          dsum += " [csv(%d): %s/data/*.csv]" % (len(exp_p), paths.work.replace("\\", "/"))
+      art.append(dsum)
     elif k == "supplied-raster":
       art.append("- RASTER: %s (%d B; view with read_image, cite art:%s)" % (rel, e.get("bytes", 0), rel))
     elif k in ("material", "text", "pdf"):
       art.append("- SOURCE (%s): %s (%d B, %d paras)" % (k, rel, e.get("bytes", 0), len([u for u in units.items if u.get("file") == rel and u["parent"] is None])))
-  for rel_p, pno, png_p, cap in (pdf_fig_pages or [])[:10]:
-    art.append("- PDF FIG (%s p.%d): %s (%s)" % (os.path.basename(rel_p), pno, png_p, cap[:48]))
-  if clean_csvs:
-    c_items = ["%s (%dr: %s)" % (rc, nr, "|".join(hdrs[:5])) for rc, _, hdrs, nr in clean_csvs[:6]]
-    art.append("- CLEAN CSVs (work/, for kind:\"chart\"): " + "; ".join(c_items))
-  for rel_s, png_s in (draft_previews or [])[:2]:
-    art.append("- DRAFT SVG PREVIEW (%s): %s (read_image)" % (os.path.basename(rel_s), png_s))
-  for line in (art or ["- (none)"])[:48]:
+  for rel_p, pno, png_p, cap in (pdf_fig_pages or [])[:4]:
+    art.append("- PDF FIGURE PAGE (%s p.%d): %s (view with read_image; %s)" % (rel_p, pno, png_p, cap[:56]))
+  for line in (art or ["- (none)"])[:40]:
     add(line, cap=DIGEST_MAX_BYTES - 6000)
   for blk in svg_blocks[:2]:
     add(blk, cap=DIGEST_MAX_BYTES - 5000)
@@ -744,37 +852,90 @@ def write_source_digest(paths, units, info, quantities, cues, mode, prefix, chil
         and not (u["parent"] is None and child_counts.get(u["id"], 0) > 0)]
   add("\n## SOURCE UNITS (%d leaf units; cite [UNIT_ID] in spec s/s2)" % len(leaves))
 
+  # Safeguard (b): cap inline .csv/.xlsx table rows to <= 4 KiB (headers + up to 8 sample rows/sheet round-robin)
+  # so giant data tables never evict scientific paper text; full tables live in <work>/data/*.csv.
+  data_tables, data_order = {}, []
+  for u in leaves:
+    if u["kind"] != "data":
+      continue
+    uid = u["id"]
+    sh = uid.split("#", 1)[1].split("!", 1)[0] if ("!" in uid and "#" in uid) else "default"
+    tk = (u.get("file"), sh)
+    if tk not in data_tables:
+      data_tables[tk] = [[], []]
+      data_order.append(tk)
+    if uid.endswith("header"):
+      data_tables[tk][0].append(u)
+    else:
+      data_tables[tk][1].append(u)
+  data_priority = []
+  for tk in data_order:
+    data_priority.extend(data_tables[tk][0])
+  for r_idx in range(8):
+    for tk in data_order:
+      rows_k = data_tables[tk][1]
+      if r_idx < len(rows_k):
+        data_priority.append(rows_k[r_idx])
+  kept_data_ids, data_used = set(), 0
+  for du in data_priority:
+    dtxt = re.sub(r"\s+", " ", str(du.get("text") or "")).strip()
+    dsz = len(("[%s] %s\n" % (du["id"], dtxt)).encode("utf-8"))
+    if data_used + dsz <= DIGEST_DATA_MAX_BYTES:
+      kept_data_ids.add(du["id"])
+      data_used += dsz
+  total_data_leaves = sum(len(data_tables[tk][0]) + len(data_tables[tk][1]) for tk in data_order)
+  data_omitted = max(0, total_data_leaves - len(kept_data_ids))
+
   # Classify leaves into strict tiers:
-  # Tier 1: Data/Art/Captions; Tier 2: Methods/Experimental/Materials (rank==0 ONLY);
-  # Tier 3: task-keyword-matched non-Methods (rank not in (0, 9)); Tier 4: Results/Abstract;
-  # Tier 5: Intro/Discussion/Other; Tier 9: References/Ack (omitted behind 1-line count summary).
+  # Tier 10: Capped Data/Art/Captions; Tier 20: Formal Methods/Experimental/Materials (rank==0 ONLY);
+  # Tier 25: Dynamic Intro/Body/Discussion promotion (<= 20 KiB) ONLY when formal Methods < 4 KiB;
+  # Tier 30: task-keyword-matched non-Methods; Tier 40: Results/Abstract;
+  # Tier 50: Remaining Intro/Discussion/Other; Tier 90+: References/Ack (omitted behind 1-line count summary).
   non_ref, ref_omitted = [], 0
   for idx, u in enumerate(leaves):
+    if u["kind"] == "data" and u["id"] not in kept_data_ids:
+      continue
     sec = u.get("section") or ((units.get(u["parent"]) or {}).get("section") if u.get("parent") else None) or ""
     txt = re.sub(r"\s+", " ", str(u.get("text") or "")).strip()
     rank = tf_core.section_rank({"section": sec})
     if rank >= 9:
       ref_omitted += 1
       continue
-    non_ref.append([idx, u, sec, txt, rank, 5])
+    non_ref.append([idx, u, sec, txt, rank, 50])
 
   kw_set = _digest_task_keywords(units, [item[3].lower() for item in non_ref])
+  methods_bytes = 0
   for item in non_ref:
     _, u, sec, txt, rank, _ = item
     if u["kind"] in ("data", "art") or tf_core.is_caption_section(sec) or tf_core.is_caption_text(txt):
-      item[5] = 1
+      item[5] = 10
     elif rank == 0:
-      item[5] = 2
+      item[5] = 20
+      methods_bytes += len(("[%s] %s\n" % (u["id"], txt)).encode("utf-8"))
     else:
       low_t = txt.lower()
       if kw_set and any(rx.search(low_t) for rx in kw_set):
-        item[5] = 3
+        item[5] = 30
       elif rank in (1, 2):
-        item[5] = 4
+        item[5] = 40
       else:
-        item[5] = 5
+        item[5] = 50
 
-  body_cap = DIGEST_MAX_BYTES - 360
+  # Safeguard (a): when formal Methods/Experimental < 4 KiB (e.g. letter/arXiv papers without Methods heading),
+  # promote Intro/Body/Discussion paragraphs up to 20 KiB strictly AFTER Tier 10/20 so recall never drops.
+  if methods_bytes < DIGEST_METHODS_SCARCITY_BYTES:
+    promo_used = 0
+    body_cands = [it for it in non_ref if it[5] >= 30 and it[4] in (3, 4)]
+    rich_cands = [it for it in body_cands if it[5] == 30 or tf_core.QUANTITY.search(it[3]) or _PROMOTE_BODY_CUE_RE.search(it[3])]
+    rest_cands = [it for it in body_cands if it not in rich_cands]
+    for it in rich_cands + rest_cands:
+      isz = len(("[%s] %s\n" % (it[1]["id"], it[3])).encode("utf-8"))
+      if promo_used + isz > DIGEST_PROMOTE_BODY_BYTES:
+        continue
+      it[5] = 25
+      promo_used += isz
+
+  body_cap = DIGEST_MAX_BYTES - (500 if data_omitted else 360)
   doc_bytes, prev_sec = 0, None
   for item in non_ref:
     sec, u, txt = item[2], item[1], item[3]
@@ -790,7 +951,7 @@ def write_source_digest(paths, units, info, quantities, cues, mode, prefix, chil
       non_ref,
       key=lambda it: (
         it[5],
-        0 if (it[5] == 1 and (it[1]["kind"] != "data" or it[1]["id"].endswith("header"))) else 1,
+        0 if (it[5] == 10 and (it[1]["kind"] != "data" or it[1]["id"].endswith("header"))) else 1,
         it[0],
       ),
     )
@@ -810,13 +971,16 @@ def write_source_digest(paths, units, info, quantities, cues, mode, prefix, chil
     add(line, cap=body_cap)
     shown += 1
 
+  if data_omitted:
+    add("[truncated: raw data table rows capped at <= 4 KiB in digest (%d/%d shown; %d omitted) — full CSVs at %s/data/*.csv or inspect with %s show --grep]" % (
+      len(kept_data_ids), total_data_leaves, data_omitted, paths.work.replace("\\", "/"), prefix), cap=DIGEST_MAX_BYTES)
   if ref_omitted:
     add("[omitted %d reference/acknowledgment units; inspect with %s show --grep if needed]" % (ref_omitted, prefix), cap=DIGEST_MAX_BYTES)
   if low_omitted:
     add("[truncated: omitted %d lower-priority units; use %s show --grep WORD or show UNIT_ID to inspect]" % (low_omitted, prefix), cap=DIGEST_MAX_BYTES)
   content = "".join(out)
   tf_core.write_text(dp, content)
-  return dp, len(content.encode("utf-8")), shown, len(leaves), ref_omitted + low_omitted
+  return dp, len(content.encode("utf-8")), shown, len(leaves), ref_omitted + low_omitted + data_omitted
 
 
 # ----------------------------------------------------------------------------------------------- start
@@ -856,21 +1020,11 @@ def cmd_start(paths, argv):
     out_ok = False
     state["problems"].append("output folder %s is not writable" % paths.out)
   tf_core.save_state(paths, state)
-  spec_loaded = _load_spec_active(paths, units=units)
+  spec_loaded = tf_core.load_spec(paths)
   ledger = tf_core.run_rules(spec_loaded, units) if spec_loaded.records else spec_loaded
   if out_ok and not state["published"].get("files"):
     res, _, _, _, _ = tf_out.build_result(paths, state, units, ledger, [], [], {}, "Inputs were indexed; no figure has been built yet.")
-    rj_stub = os.path.join(paths.out, "result.json")
-    tf_core.write_json(rj_stub, res)
-    if tf_receipt is not None:
-      try:
-        stub_sha = tf_receipt.file_sha256(rj_stub)
-        if stub_sha:
-          tf_core.write_text(os.path.join(paths.work, ".init_stub.sha256"), stub_sha + "\n")
-          state["init_stub_sha"] = stub_sha
-          tf_core.save_state(paths, state)
-      except Exception:
-        pass
+    tf_core.write_json(os.path.join(paths.out, "result.json"), res)
 
   prefix = command_prefix(state)
   wo_task = " ".join(u["text"] for u in units.items if u["kind"] in ("workorder", "task"))
@@ -912,30 +1066,12 @@ def cmd_start(paths, argv):
     mode = "generate (raster supplied: %s; view with read_image, cite as art: units)" % ", ".join(info["supplied_raster"][:3])
   else:
     mode = "generate: write spec JSON (<= 25 records/file), then build"
-  pdf_fig_pages, pdf_bundle = _extract_pdf_figure_pages(paths, units)
-  clean_csvs, workbook_atlas = _export_clean_xlsx_csvs(paths, units)
-  draft_previews = _render_draft_svg_previews(paths, info, state["tools"])
-  input_manifest = ""
-  if tf_receipt is not None:
-    try:
-      input_manifest = tf_receipt.format_input_and_resources_manifest(paths.input)
-    except Exception:
-      input_manifest = ""
-  section_map_lines = []
-  if tf_pdf_intel is not None:
-    try:
-      smap = tf_pdf_intel.build_section_map(units)
-      if isinstance(smap, dict):
-        section_map_lines = list(smap.get("lines") or ())[:24]
-      elif isinstance(smap, list):
-        section_map_lines = ["%s: %s..%s (%d units)" % (e["section"], e["first_id"], e["last_id"], e["count"]) for e in smap[:24]]
-    except Exception:
-      section_map_lines = []
+  pdf_fig_pages = _extract_pdf_figure_pages(paths, units)
+  data_exports = _export_work_data_csvs(paths, units)
   dp, dbytes, dshown, dtotal, domit = write_source_digest(
     paths, units, info, quantities, cues, mode, prefix, child_counts,
-    deliverable_names=deliverable_names, pdf_fig_pages=pdf_fig_pages, pdf_bundle=pdf_bundle,
-    clean_csvs=clean_csvs, workbook_atlas=workbook_atlas, draft_previews=draft_previews,
-    input_manifest=input_manifest, section_map_lines=section_map_lines)
+    deliverable_names=deliverable_names, pdf_fig_pages=pdf_fig_pages, data_exports=data_exports,
+  )
   dpos = dp.replace("\\", "/")
 
   lines = ["TRACEFIG %s start: case_id=%s, %d input files, %d source units" % (tf_core.VERSION, info["case_id"], len(units.files), len(units.items)),
@@ -982,27 +1118,14 @@ def cmd_start(paths, argv):
   for k in figure_kinds(units)[:2]:
     lines.append("READ FOR (%s): %s" % (k, CHECKLISTS[k]))
   if (not info["supplied_svg"] or extra_gen) and (re.search(r"\b(?:top|bottom|feed|reflux|coolant|inlet|outlet)\b", wo_task, re.I) or any(t in wo_task for t in (u"\u63a5\u53e3", u"\u5854\u9876", u"\u5854\u5e95", u"\u56de\u6d41", u"\u51b7\u5374\u6c34"))):
-    lines.append("PORTS: use explicit a_port/b_port on apparatus edges (left|right|top|bottom or feed|top|bottom|coolant_in|coolant_out|discharge|suction|signal); icons auto-assign from labels.")
+    lines.append("PORTS: name explicit a_port/b_port on apparatus edges — see help symbols")
   if quantities:
     lines.append("CANDIDATE values: " + ", ".join(quantities))
   if cues:
     lines.append("SENTENCES with a flow direction: " + ", ".join(cues))
-  if input_manifest:
-    for ml in input_manifest.splitlines():
-      if ml.startswith("RESOURCES:") or ml.startswith("INPUT TREE"):
-        lines.append(ml[:260])
-  if section_map_lines:
-    lines.append(("SECTIONS (show --section NAME): " + "; ".join(section_map_lines[:8]))[:320])
   if pdf_fig_pages:
-    p_desc = "; ".join("%s (%s p.%d)" % (png_p, os.path.basename(rel_p), pno) for rel_p, pno, png_p, _ in pdf_fig_pages[:8])
-    lines.append(("PDF FIGURE PAGES & TILES (220-280 DPI, read_image — no manual crop scripts; zoom via show --pdf-page FILE N --region L|R|T|B|TL|TR|BL|BR): " + p_desc)[:410])
-  if clean_csvs:
-    c_desc = "; ".join("%s [%s, %dr]" % (rc, ", ".join(hdrs[:4]), nr) for rc, _, hdrs, nr in clean_csvs[:4])
-    lines.append(("CLEAN DATA CSVs (work/, ready for kind:\"chart\"; full WORKBOOK ATLAS in digest; show --table FILE --sheet S): " + c_desc)[:395])
-  elif workbook_atlas:
-    lines.append(("WORKBOOK ATLAS (100% sheets in digest; use show --table FILE --sheet S or chart series[]): " + workbook_atlas.splitlines()[0])[:320])
-  if draft_previews:
-    lines.append("DRAFT SVG PREVIEW (view with read_image before editing): " + "; ".join(p for _, p in draft_previews[:2]))
+    p_desc = "; ".join("%s (%s p.%d)" % (png_p, os.path.basename(rel_p), pno) for rel_p, pno, png_p, _ in pdf_fig_pages[:4])
+    lines.append(("PDF FIGURE PAGES (180 DPI, only these pre-rendered; call show --pdf-page FILE N for others): " + p_desc)[:395])
   t = state["tools"]
   lines.append("TOOLS: python %s; playwright %s; pymupdf %s; pillow %s; matplotlib %s; chrome %s; fonts %s%s" % (
     t["python"], "yes" if t["modules"]["playwright"] else "no", "yes" if t["modules"]["fitz"] else "no",
@@ -1014,62 +1137,42 @@ def cmd_start(paths, argv):
   if info["supplied_svg"]:
     qref.append('QUICKREF (edit-svg): {"t":"fig","id":"F1","name":"...","edit":"FILE.svg","kind":"apparatus","s":"art:FILE.svg"}; '
           '{"t":"svgop","op_id":"X1","file":"FILE.svg","do":"set_text|set_attr|set_style|move|reverse_arrow|rewire|delete|insert","target":"id|idx:N|text","why":"..."} '
-          '(atomic; same op_id supersedes; SVG INDEX has bbox/avail_w).')
+          '(atomic: original idx:N never shifts; set_text checks B04).')
     qref.append('QUICKREF (edit-svg ops): set_text(to/new,old,occurrence,near_id; \\n for multiline), '
           'set_style(styles:{prop:val}|prop+to,important:true), set_attr(attr,to), move(dx,dy), '
-          'reverse_arrow, rewire(from_box/to_box,from_port/to_port), insert(after,svg).')
-  if want_chart or clean_csvs or workbook_atlas:
-    qref.append('QUICKREF (chart): {"t":"fig","id":"F2","name":"...","kind":"chart","chart_type":"line|bar|grouped_bar|stacked_bar|barh|scatter",'
-          '"data":"artifacts/f.xlsx|data/t.csv","x":"Col","y":"Col"|["c1","c2"],"err":"SD","series":[{"sheet":"S1","block":1,"x":0,"y":1,"label":"25 °C"}],'
-          '"series_labels":["..."],"xlabel":"...","ylabel":"...","s":"data:f#S1"} (N/R=gap).')
+          'reverse_arrow, rewire(to_box,to_port), insert(after,svg).')
+  if want_chart:
+    qref.append('QUICKREF (chart): {"t":"fig","id":"F1","name":"...","kind":"chart","chart_type":"line|bar|grouped_bar|stacked_bar|barh|scatter",'
+          '"data":"data/f.csv","x":"Col","y":"Col"|["c1","c2"],"group_by":"Grp","err":"SD","series_labels":["..."],"xlabel":"...","ylabel":"...","s":"data:f#header"} '
+          '(/input or data/*.csv; group_by=series; N/R gaps preserved).')
   if (not info["supplied_svg"]) or extra_gen:
     qref.append('QUICKREF (layout/records): layout=train(LR/LR)|bands(TB/LR)|columns(LR/TB)|lanes(TB/LR)|loop(LR/LR)|hub(LR/TB); '
-          'optional scene=layered_stack (planar BPM/MEA stacks); page=single(85)|double(180)|slide(254); '
-          'group.kind=zone|stage|compartment|container|lane|panel((a)/(b)); multi-fig: distinct prefixes (A01/B01); icons auto-assign (sym optional).')
-    qref.append('QUICKREF (compose): stitch 2-4 sub-figs (apparatus+chart or multi-chart): '
-          '{"t":"fig","id":"F3","name":"figure1","kind":"compose","panels":["F1","F2"],"labels":["(a)","(b)"],"layout":"col","title":"...","notes":"...","hide_sources":true} '
-          '(use layout="col" vertical full-width stack; avoid grid for charts—shrinks text <6pt).')
-    qref.append('QUICKREF (edges/params): edge.kind=material|energy|signal|physical|sequence|dependency|waste|recycle|activate|inhibit|catalyze|bind '
-          '(physical=undirected, bidir=2 opposite edges; signal=sensor/control/potentiostat; energy=heat/light/power; a_port/b_port); '
-          'rel.type=above|below|left_of|right_of|inside|adjacent; param omit u for pH/OD600.')
-  qref.append('QUICKREF (records): drop(id="N01" or "N01.k", cascade:true); patch(id,set); reset(fig="F1"); chain(ids,kind); note(text,at,s); decision(what,because); '
+          'page=single(85)|1.5col(140)|double(180)|slide(254)|poster(320); group.kind=zone|stage|compartment|container|lane|panel; '
+          'fig.legend={kind:label} customizes legend; multi-fig: distinct ID prefixes (A01/B01); icons auto-assign.')
+    icon_names = [k for k, _ in tf_core.SYMBOL_WORDS]
+    qref.append("QUICKREF (sym=<icon>, %d; n=step#): %s" % (len(icon_names), ", ".join(icon_names)))
+    qref.append('QUICKREF (compose): stitch 2-4 sub-figs (e.g. apparatus+chart) preserving <use> markers: '
+          '{"t":"fig","id":"F3","name":"figure1","kind":"compose","panels":["F1","F2"],"labels":["(a)","(b)"],"layout":"row|col|grid","title":"...","notes":"..."} (landscape row preferred when legible; hide_sources:true prunes sub-panels).')
+    qref.append('QUICKREF (edges/params): edge.kind=material(black)|energy(orange)|signal(blue)|physical(slate)|sequence|dependency|recycle(teal)|waste|activate|inhibit|catalyze|bind '
+          '(physical=undirected; bidirectional=physical or 2 opposite edges; a_port/b_port); '
+          'rel.type=above|below|left_of|right_of|inside|adjacent; omit u on pH/OD600.')
+  qref.append('QUICKREF (records): drop(id="N01" or "N01.k", optional cascade:true); note(text,at,s); decision(what,because); '
         'field(name,value); issue.type=missing_parameter|missing_data|conflicting_information|ambiguous|undecidable; '
-        'req.status=met|partial|not_applicable|blocked (auto-req).')
+        'req.status=met|partial|not_applicable|blocked.')
   lines.extend(qref)
-  lines.append("SPEC FOLDER: %s (one NEW file per response, up to 25 records/file)" % paths.spec.replace("\\", "/"))
-  multi_hint = " for ALL figs before build #1" if (len(deliverable_names) > 1 or extra_gen) else ""
+  lines.append("SPEC FOLDER: %s (incremental ONE file/turn, <= 20 records [16k cap]; write first 10-15 records in 01-a.json immediately; NEVER call help unless build ERROR asks; build unpiped)" % paths.spec.replace("\\", "/"))
   if info["supplied_svg"] and (extra_gen or want_chart):
-    nxt = ("read_file %s (1 call; SVG index), write svgop for %s + spec%s in %s/01-main.json, then bare: %s build"
-         % (dpos, info["supplied_svg"][0], multi_hint, paths.spec.replace("\\", "/"), prefix))
+    nxt = ("read_file %s (one call), write ONLY %s/01-main.json (ONE file/turn, <= 25 records), finish 02-... across turns, then unpiped: %s build"
+         % (dpos, paths.spec.replace("\\", "/"), prefix))
   elif info["supplied_svg"]:
-    nxt = "read_file %s (1 call; SVG index), write svgop in %s/01-main.json, then bare: %s build" % (dpos, paths.spec.replace("\\", "/"), prefix)
+    nxt = "read_file %s (one call), write svgop + req in %s/01-main.json (ONE file/turn), then unpiped: %s build" % (dpos, paths.spec.replace("\\", "/"), prefix)
   else:
-    nxt = "read_file %s (1 call), write deliverable specs%s in %s/01-main.json (<=25/file), then bare: %s build" % (dpos, multi_hint, paths.spec.replace("\\", "/"), prefix)
+    nxt = "read_file %s (one call), write first 10-15 records in %s/01-main.json immediately (ONE file/turn, <= 25 records), split remaining across 02-..., then unpiped: %s build" % (dpos, paths.spec.replace("\\", "/"), prefix)
   emit(lines, nxt)
   return 0
 
 
 # ----------------------------------------------------------------------------------------------- show
-
-def _resolve_input_file(paths, fname):
-  """Resolve a relative path OR bare filename anywhere under /input (or work/draw)."""
-  if not fname:
-    return None
-  hit = tf_edit.find_file(paths, fname)
-  if hit and os.path.isfile(hit):
-    return hit
-  base = os.path.basename(str(fname).replace("\\", "/"))
-  hit2 = tf_edit.find_file(paths, os.path.join("artifacts", base))
-  if hit2 and os.path.isfile(hit2):
-    return hit2
-  base_low = base.lower()
-  if os.path.isdir(paths.input):
-    for root_d, _, files in os.walk(paths.input):
-      for fn in sorted(files):
-        if fn.lower() == base_low:
-          return os.path.join(root_d, fn)
-  return None
-
 
 def cmd_show(paths, argv):
   state, units = load_all(paths)
@@ -1082,13 +1185,19 @@ def cmd_show(paths, argv):
   lines, budget = [], MAX_CHARS - 300
   if argv and argv[0] == "--svg":
     name = argv[1] if len(argv) > 1 else ((state.get("supplied_svg") or [None])[0])
-    target = _resolve_input_file(paths, name) if name else None
+    target = tf_edit.find_file(paths, name) if name else None
     if not target:
       emit(["No SVG named %s; supplied: %s" % (name, ", ".join(state.get("supplied_svg", [])) or "none")], "%s show --svg FILE" % prefix)
       return 0
     try:
       with open(target, "rb") as handle:
         raw_svg = handle.read()
+      if _is_self_generated_svg(paths, state, target, raw_svg):
+        emit(
+          ["REFUSED: %s is a TraceFig-generated SVG (not a supplied /input SVG). Do NOT run show --svg or svgop on your own generated figures — update the original fig/node/edge/legend spec records instead (use fig.legend={kind:label} for custom legend labels)." % os.path.basename(target)],
+          "edit spec records in %s (never svgop on /app/output/*.svg), then run unpiped: %s build" % (paths.spec.replace("\\", "/"), prefix),
+        )
+        return 0
       elements = tf_edit.svg_elements(raw_svg)
       try:
         facts = tf_edit.line_facts(elements)
@@ -1158,10 +1267,9 @@ def cmd_show(paths, argv):
         len(shown) - offset - 48, prefix, name, offset + 48))
     emit(lines, "write svgop records (help ops) in a new spec file, then: %s build" % prefix)
     return 0
-  if argv and argv[0] in ("--pdf-page", "--pdf-crop"):
-    is_crop_cmd = (argv[0] == "--pdf-crop")
+  if argv and argv[0] == "--pdf-page":
     pdf_name = argv[1] if len(argv) > 1 else None
-    target = _resolve_input_file(paths, pdf_name) if pdf_name else None
+    target = tf_edit.find_file(paths, pdf_name) if pdf_name else None
     if not target:
       emit(["No PDF named %s found." % (pdf_name or "?")], "%s show --pdf-page FILE 1" % prefix)
       return 0
@@ -1170,57 +1278,9 @@ def cmd_show(paths, argv):
     except ValueError:
       emit(["Page number must be a positive integer, got %r." % argv[2]], "%s show --pdf-page %s 1" % (prefix, pdf_name))
       return 0
-    region, req_dpi = ("full", 220)
-    extra = argv[3:]
-    if is_crop_cmd and extra and not extra[0].startswith("--"):
-      region = extra[0]
-      req_dpi = 300
-      extra = extra[1:]
-    ei = 0
-    while ei < len(extra):
-      tok = extra[ei]
-      if tok == "--region" and ei + 1 < len(extra):
-        region = extra[ei + 1]
-        req_dpi = 300
-        ei += 2
-      elif tok.startswith("--region="):
-        region = tok.split("=", 1)[1]
-        req_dpi = 300
-        ei += 1
-      elif tok == "--dpi" and ei + 1 < len(extra):
-        try:
-          req_dpi = max(100, min(400, int(extra[ei + 1])))
-        except ValueError:
-          pass
-        ei += 2
-      elif tok.startswith("--dpi="):
-        try:
-          req_dpi = max(100, min(400, int(tok.split("=", 1)[1])))
-        except ValueError:
-          pass
-        ei += 1
-      else:
-        ei += 1
-    reg_alias = {"L": "left", "R": "right", "T": "top", "B": "bottom", "TL": "q1", "TR": "q2", "BL": "q3", "BR": "q4"}
-    norm_reg = reg_alias.get(str(region).strip().upper(), str(region).strip().lower())
     pdir = os.path.join(paths.work, "pages")
     os.makedirs(pdir, exist_ok=True)
-    reg_slug = re.sub(r"[^a-zA-Z0-9._-]+", "_", norm_reg).strip("_") or "full"
-    out_png = os.path.join(pdir, "%s-p%d%s.png" % (
-      tf_edit.safe_name(os.path.splitext(os.path.basename(target))[0], "pdf"), pno,
-      "" if norm_reg == "full" else ("-" + reg_slug)))
-    if tf_pdf_intel is not None:
-      try:
-        cres = tf_pdf_intel.crop_pdf_page(target, pno, norm_reg, out_png, dpi=req_dpi)
-        if cres.get("ok") and os.path.isfile(out_png):
-          op = out_png.replace("\\", "/")
-          emit(["Rendered %s page %d region=%s (%s, %dx%d @ %d DPI): %s" % (
-            pdf_name, pno, norm_reg, cres.get("backend", "fitz"),
-            int(cres.get("width") or 0), int(cres.get("height") or 0), req_dpi, op)],
-            "view %s with read_image, then write spec in %s and run: %s build" % (op, paths.spec.replace("\\", "/"), prefix))
-          return 0
-      except Exception:
-        pass
+    out_png = os.path.join(pdir, "%s-p%d.png" % (tf_edit.safe_name(os.path.splitext(os.path.basename(target))[0], "pdf"), pno))
     tools, rend, tot, emsg = state.get("tools", {}), None, None, None
     if tools.get("modules", {}).get("fitz"):
       try:
@@ -1247,24 +1307,6 @@ def cmd_show(paths, argv):
     else:
       emit(["Could not render %s page %d: %s" % (pdf_name, pno, emsg or "no PDF renderer available")], "%s show --grep WORD" % prefix)
     return 0
-  if argv and argv[0] == "--section":
-    query = " ".join(argv[1:]).strip()
-    if tf_pdf_intel is not None and query:
-      hits = tf_pdf_intel.select_section_units(units, query, include_sentences=True)
-      lines.append("SECTION %r: %d unit(s):" % (query, len(hits)))
-      for row in hits:
-        text = "%s: %s" % (row["id"], row["text"])
-        if len(lines) >= MAX_LINES - 4 or budget - len(text) < 0:
-          lines.append("  ... (more units in section; narrow with show --grep WORD)")
-          break
-        lines.append(text if len(text) <= 400 else text[:397] + "...")
-        budget -= min(len(text), 400)
-      emit(lines, "%s build   (after writing a new spec file in %s)" % (prefix, paths.spec.replace("\\", "/")))
-      return 0
-    emit(["Provide a section name, e.g. %s show --section Methods" % prefix], "%s show --section Methods" % prefix)
-    return 0
-  if argv and argv[0] == "--table":
-    return cmd_table(paths, argv[1:])
   if argv and argv[0] == "--ocr":
     target = tf_edit.find_file(paths, argv[1]) if len(argv) > 1 else None
     text = None
@@ -1292,18 +1334,10 @@ def cmd_show(paths, argv):
       children_by_parent.setdefault(pid, []).append(u)
   wanted = []
   if argv and argv[0] == "--grep":
-    raw_q = " ".join(argv[1:]).strip()
-    if "|" in raw_q:
-      needles = [tf_core.norm(p) for p in raw_q.split("|") if tf_core.norm(p)]
-    else:
-      nd0 = tf_core.norm(raw_q)
-      needles = [nd0] if nd0 else []
-    wanted = [
-      u for u in units.items
-      if needles and u["id"] not in children_by_parent
-      and any((nd in tf_core.norm(u["text"]) or nd in u["id"].lower()) for nd in needles)
-    ]
-    lines.append("%d units match %r:" % (len(wanted), raw_q))
+    needle = tf_core.norm(" ".join(argv[1:]))
+    wanted = [u for u in units.items if needle and (needle in tf_core.norm(u["text"]) or needle in u["id"].lower())
+          and u["id"] not in children_by_parent]
+    lines.append("%d units match %r:" % (len(wanted), " ".join(argv[1:])))
   else:
     for token in argv:
       for part in re.split(r"[,\s]+", token):
@@ -1347,57 +1381,6 @@ def cmd_show(paths, argv):
   return 0
 
 
-def cmd_table(paths, argv):
-  """M2 Pure-stdlib .xlsx/.csv table inspector and clean block CSV exporter (eliminates openpyxl hacks)."""
-  state, _ = load_all(paths)
-  prefix = command_prefix(state)
-  if tf_xlsx_intel is None:
-    emit(["Table module unavailable."], "%s show --grep data:" % prefix)
-    return 0
-  fname, sheet, block_idx, head_n, export_rel = None, None, 1, 12, None
-  i = 0
-  while i < len(argv):
-    tok = argv[i]
-    if tok in ("--xlsx", "--file") and i + 1 < len(argv):
-      fname, i = argv[i + 1], i + 2
-    elif tok == "--sheet" and i + 1 < len(argv):
-      sheet, i = argv[i + 1], i + 2
-    elif tok == "--block" and i + 1 < len(argv):
-      try:
-        block_idx = max(1, int(argv[i + 1]))
-      except ValueError:
-        pass
-      i += 2
-    elif tok == "--head" and i + 1 < len(argv):
-      try:
-        head_n = max(1, min(40, int(argv[i + 1])))
-      except ValueError:
-        pass
-      i += 2
-    elif tok == "--export" and i + 1 < len(argv):
-      export_rel, i = argv[i + 1], i + 2
-    elif not tok.startswith("--") and fname is None:
-      fname, i = tok, i + 1
-    else:
-      i += 1
-  target = _resolve_input_file(paths, fname) if fname else None
-  if not target or not os.path.isfile(target):
-    emit(["No table file named %r found under /input." % (fname or "?")], "%s table --xlsx FILE --sheet S --block 1" % prefix)
-    return 0
-  out_lines = []
-  if export_rel:
-    dst = export_rel if os.path.isabs(export_rel) else os.path.join(paths.work, export_rel)
-    os.makedirs(os.path.dirname(dst) or paths.work, exist_ok=True)
-    res = tf_xlsx_intel.export_block_csv(target, sheet=sheet, block_idx=block_idx, out_csv=dst, max_rows=5000)
-    out_lines.append("EXPORTED: %s (%d rows x %d cols; headers=%s)" % (
-      dst.replace("\\", "/"), int(res.get("n_rows") or 0), len(res.get("headers") or ()),
-      ", ".join(str(h) for h in (res.get("headers") or ())[:8])))
-  prev = tf_xlsx_intel.preview_block_table(target, sheet=sheet, block_idx=block_idx, head=head_n)
-  out_lines.extend(str(prev).splitlines()[:44])
-  emit(out_lines, "use declarative kind:\"chart\" (series[] or data/x/y) in %s, then: %s build" % (paths.spec.replace("\\", "/"), prefix))
-  return 0
-
-
 # ----------------------------------------------------------------------------------------------- build and adopt
 
 def clean_record(record):
@@ -1416,13 +1399,12 @@ def before_after(paths, state, ledger, items, stage, deadline):
   want_ba_pdf = any(str(f.get("value") or "").lower().endswith(".pdf") for f in ba_fields)
   revised = any(r.get("why_change") for r in ledger.records if not r.get("_skip"))
   has_complete = bool(state.get("baseline_complete")) or any(h.get("status") == "complete" for h in state.get("build_history", []))
-  has_prior_pub = bool((state.get("published") or {}).get("figures"))
   kept, staged = state.setdefault("before_svg", {}), []
   for item in items:
     name, before = item["name"], None
     if item.get("original") and os.path.isfile(item["original"]):
       before = item["original"]
-    elif revised or wanted or has_complete or has_prior_pub:
+    elif revised or wanted or has_complete:
       pub = os.path.join(paths.out, name + ".svg")
       if kept.get(name) and os.path.isfile(kept[name]):
         before = kept[name]
@@ -1668,31 +1650,18 @@ def deliver(paths, state, units, ledger, items, started, stage, note=""):
   lp = sum(sum(len((i.get("layout_issues") or {}).get(k, [])) for k in ("overlaps", "crossings", "labels", "along")) for i in items)
   state.setdefault("snapshots", {})[str(state["builds"])] = {
     "stage": os.path.basename(stage), "spec": spec_digest(paths), "status": status, "by": made_by,
-    "smallest_pt": min(pts) if pts else None, "layout_problems": lp, "records": len(ledger.records)}
+    "smallest_pt": min(pts) if pts else None, "layout_problems": lp}
   if not keep_old:
     keep_keys = ("fig", "name", "source", "page_mm", "dpi", "labels", "layers", "legend", "content_box",
            "label_boxes", "version", "overflow", "overflow_axis", "smallest_text_pt", "backend",
            "png_tool", "browser_version", "glyphs_ok", "dom_issues", "source_panels", "drawn_ports", "layout_choice", "directions",
-           "deterministic", "original", "patch_changes", "plotted_equals_source", "missing_data",
+           "deterministic", "deterministic_note", "original", "patch_changes", "plotted_equals_source", "missing_data",
            "chart_exceptions", "data_mapping", "elements", "chart_backend", "source_file")
     state["published"] = {"generation": generation, "score": new_score, "files": published,
                 "figures": [dict((k, v) for k, v in i.items() if k in keep_keys) for i in items]}
   result["files"] = dict(sorted(published.items()))
   raw_res = json.dumps(result, ensure_ascii=False, indent=1) + "\n"
   tf_core.write_text(os.path.join(paths.out, "result.json"), raw_res)       # last: describes files on disk
-  state["no_op_build"] = False
-  if tf_receipt is not None and hasattr(tf_receipt, "compute_deliverable_fingerprint"):
-    try:
-      fp_info = tf_receipt.compute_deliverable_fingerprint(items, paths.out)
-      cur_sha = fp_info.get("combined_sha") or ""
-      prev_sha = state.get("last_deliverable_sha") or ""
-      if cur_sha and prev_sha and cur_sha == prev_sha and state.get("builds", 0) > 1 and not made_by.startswith("undo"):
-        state["no_op_build"] = True
-      if cur_sha:
-        state["last_deliverable_sha"] = cur_sha
-        state["last_deliverable_per_fig"] = fp_info.get("per_fig") or {}
-    except Exception:
-      pass
   tf_core.save_state(paths, state)
   return result, gates, status, unknown, items
 
@@ -1717,7 +1686,6 @@ def report(paths, state, units, ledger, result, gates, status, unknown, items, t
     and cur_pt is not None
     and cur_pt < shot["smallest_pt"] - 0.1
     and not (all_patch and cur_pt >= tf_core.MIN_TEXT_PT)
-    and not (status == "complete" and cur_pt >= tf_core.MIN_TEXT_PT and len(ledger.records) > int(shot.get("records") or 0))
   )
   worse = target is not None and (
     status != "complete"
@@ -1726,22 +1694,23 @@ def report(paths, state, units, ledger, result, gates, status, unknown, items, t
   lines = ["%s: status %s (reported as %s), build %d, generation %s, t+%ds/900s, est ~%d/%d requests" % (
     title, status, result.get("status"), state.get("builds", 0), state.get("generation"), seconds, est, REQUEST_LIMIT)]
   complete_builds = sum(1 for h in state.get("build_history", []) if h.get("status") == "complete")
-  is_noop = bool(state.get("no_op_build"))
-  time_cut = 660 if (complete_builds <= 1 and est < 24) else ANSWER_AFTER
-  if status == "complete" and (est >= ANSWER_REQUESTS or seconds > time_cut or complete_builds >= 2 or (state.get("builds", 0) >= 5 and complete_builds >= 1)):
-    lines.append("BUDGET: est ~%d/%d requests, t+%ds/900s, complete_builds=%d. Status is complete; confirm PNG(s) once if changed, then ANSWER NOW (do not rebuild)." % (
-      est, REQUEST_LIMIT, seconds, complete_builds))
-  elif status != "complete" and (est >= STOP_REQUESTS or seconds > time_cut):
+  late_clock = (seconds >= ANSWER_AFTER) or (est >= STOP_REQUESTS)
+  if late_clock and status == "complete":
+    lines.append("BUDGET: PARACHUTE — est ~%d/%d requests, t+%ds/900s. Status is complete; answer now and do not rebuild." % (
+      est, REQUEST_LIMIT, seconds))
+  elif late_clock and status != "complete":
     if target is not None:
-      lines.append("BUDGET: est ~%d/%d requests, t+%ds/900s. Run `%s undo` to restore complete build %d, then answer now." % (
+      lines.append("BUDGET: PARACHUTE — est ~%d/%d requests, t+%ds/900s. Run `%s undo` to restore complete build %d, then answer now." % (
         est, REQUEST_LIMIT, seconds, prefix, target))
     else:
-      lines.append("BUDGET: est ~%d/%d requests, t+%ds/900s. Answer now with status %s and open exceptions." % (
+      lines.append("BUDGET: PARACHUTE — est ~%d/%d requests, t+%ds/900s. Answer now with status %s and open exceptions." % (
         est, REQUEST_LIMIT, seconds, result.get("status")))
-  if is_noop:
-    ig_reasons = [it.get("layout_ignored_reason") for it in items if it.get("layout_ignored_reason")]
-    ig_s = (" (%s)" % "; ".join(ig_reasons[:2])) if ig_reasons else " (note: layout='...' has no effect on grouped figures)"
-    lines.append("NO_OP_BUILD: output SVG is byte-identical to the previous build%s — do NOT repeat this patch." % ig_s)
+  elif complete_builds >= 2 and status == "complete" and not worse:
+    lines.append("BUDGET: VERIFIED COMPLETE (%d complete builds, est ~%d/%d requests, t+%ds/900s). View updated PNG once, then answer now — do NOT edit old spec files, run svgop on /app/output/*.svg, or rebuild for non-blocking exceptions/WARNs." % (
+      complete_builds, est, REQUEST_LIMIT, seconds))
+  elif status == "complete" and not worse and seconds >= 330:
+    lines.append("BUDGET: COMPLETE & LATE (complete build %d, est ~%d/%d requests, t+%ds/900s). View output PNGs once; unless a real P0 visual/factual defect exists, answer now instead of extra polish." % (
+      complete_builds, est, REQUEST_LIMIT, seconds))
   if worse:
     lines.append("UNDO: this build is worse than complete build %d%s. Run `%s undo` to put its spec files back and rebuild in one step." % (
       target, " (smallest text %.1f pt)" % shot["smallest_pt"] if shot.get("smallest_pt") else "", prefix))
@@ -1750,6 +1719,16 @@ def report(paths, state, units, ledger, result, gates, status, unknown, items, t
     lines.append("TOPOLOGY (%d conflict(s) to fix before complete): %s" % (
       len(topo_findings), "; ".join("%s %s (%s)" % (f["rule"], f["id"] or "-", f["msg"].split(":")[0]) for f in topo_findings[:6])))
   out = paths.out.replace("\\", "/")
+  def _fmt_sz(b):
+    if b is None:
+      return ""
+    return "(%dKB)" % max(1, int(round(b / 1024.0))) if b >= 1024 else "(%dB)" % int(b)
+  fmap = result.get("files", {})
+  f_entries = ["%s%s" % (n, _fmt_sz((fmap.get(n) or {}).get("bytes"))) for n in sorted(n for n in fmap if not n.endswith(".spec.json"))]
+  rj_p = os.path.join(paths.out, "result.json")
+  rj_sz = os.path.getsize(rj_p) if os.path.isfile(rj_p) else None
+  f_entries.append("result.json%s" % _fmt_sz(rj_sz))
+  lines.append("FILES in %s: %s" % (out, ", ".join(f_entries)))
   if state.get("pending_generation"):
     lines.append("NOT PUBLISHED: %s The checks below describe the files still in the output folder." % (
       (result.get("runtime") or {}).get("publication_note") or "the new figure failed its checks."))
@@ -1757,18 +1736,18 @@ def report(paths, state, units, ledger, result, gates, status, unknown, items, t
   for gate in gates:
     if gate["result"] != "pass":
       lines.append("  %s %s: %s" % (gate["id"], gate["result"], gate["detail"][:300]))
+  if any(g["id"] == "K4" and g["result"] == "pass" for g in gates):
+    lines.append("RESULT: K4 PASSED — result.json holds every output_contract field; K2/K3 verified PDF & PNG. Do NOT open/edit result.json or run python3/pdftoppm/pdfinfo to re-check output/.")
   for item in items:
     if item.get("page_mm"):
       lc = item.get("layout_choice") if isinstance(item.get("layout_choice"), dict) else {}
       dir_s = lc.get("dir") or ("/".join(str(x) for x in (item.get("directions") or ())) or "")
-      k3_s = (" [K3 auto-recovered: %s]" % item["k3_recovery_note"]) if item.get("k3_auto_recovered") and item.get("k3_recovery_note") else ""
-      ig_s = (" [NOTE: %s]" % item["layout_ignored_reason"]) if item.get("layout_ignored_reason") else ""
-      lines.append("FIGURE %s: page %s x %s mm%s%s%s%s%s" % (
+      lines.append("FIGURE %s: page %s x %s mm%s%s%s" % (
         item["name"], item["page_mm"][0], item["page_mm"][1],
         ", dir=%s" % dir_s if dir_s else "",
         ", smallest text %s pt" % item["smallest_text_pt"] if item.get("smallest_text_pt") else "",
         "; TOO SMALL: %s. %s (help layout)" % (item["overflow"], tf_out.too_small_advice(item.get("overflow_axis")))
-        if item.get("overflow") else "", k3_s, ig_s))
+        if item.get("overflow") else ""))
     if item.get("source") == "chart":
       pes = item.get("plotted_equals_source")
       md_cnt = len(item.get("missing_data") or [])
@@ -1800,7 +1779,7 @@ def report(paths, state, units, ledger, result, gates, status, unknown, items, t
                  "; %d edge crossing(s)" % ec if ec else "",
                  " View the PNG to verify visual clarity." if ec > 2 else ""))
     dom = item.get("dom_issues")
-    if isinstance(dom, dict) and dom.get("n") and complete_builds <= 1 and est < ANSWER_REQUESTS:
+    if isinstance(dom, dict) and dom.get("n") and complete_builds <= 1 and not late_clock:
       dparts = []
       for dk, dlbl in (("text_clip", "clip"), ("text_text", "overlap"), ("text_border", "border")):
         if dom.get(dk):
@@ -1815,13 +1794,14 @@ def report(paths, state, units, ledger, result, gates, status, unknown, items, t
   if kinds:
     lines.append("EXCEPTIONS in result.json: %s (gaps of the source; they never lower the status)" % ", ".join(
       "%s %d" % kv for kv in sorted(kinds.items())))
-  lines.extend(tf_core.finding_lines(ledger, limit=6))
+  has_blocking_find = any(f["level"] in ("ERROR", "CONFLICT") for f in ledger.findings)
+  find_lim = 6 if has_blocking_find else (3 if (status == "complete" and complete_builds >= 2) else 4)
+  lines.extend(tf_core.finding_lines(ledger, limit=find_lim))
   if any(f["level"] == "WARN" for f in ledger.findings):
     lines.append("WARN flags never lower the status: correct those that point at a real mistake, leave the rest. "
            "help flags explains each rule; the scripts' code is not needed.")
-  rev_lim = 4 if (status == "complete" and complete_builds >= 2) else 8
-  for rl in tf_core.review_lines(ledger, units, limit=rev_lim):
-    lines.append(rl if len(rl) <= 170 else (rl[:167] + "..."))
+  if not (status == "complete" and not has_blocking_find and complete_builds >= 2):
+    lines.extend(tf_core.review_lines(ledger, units, limit=6))
   lexicon = tf_core.resource(paths, "lexicon.json", {}) or {}
   drawn = [r for r in ledger.of_type("node") if not r.get("_skip")]
   missing = tf_core.not_in_ledger(ledger, units, lexicon) if drawn else []      # an edit-only task draws no ledger
@@ -1855,38 +1835,6 @@ def report(paths, state, units, ledger, result, gates, status, unknown, items, t
     lines.append("WORKORDER leaves no req cites (%d): %s" % (len(uncited), ", ".join(uncited[:10])))
   if unknown:
     lines.append("CONTRACT fields without a value: %s. Add {\"t\":\"field\",\"name\":\"...\",\"value\":...} records." % ", ".join(unknown))
-  p0_fix_lines = []
-  if tf_receipt is not None and items:
-    try:
-      pdf_checks = {}
-      for it in items:
-        pdf_p = os.path.join(paths.out, it["name"] + ".pdf")
-        if os.path.isfile(pdf_p):
-          pdf_checks[it["name"] + ".pdf"] = tf_receipt.inspect_pdf_text_health(pdf_p, expected_labels=(it.get("labels") or [])[:8])
-      if hasattr(tf_receipt, "format_delivery_receipt"):
-        rcpt = tf_receipt.format_delivery_receipt(
-          result, gates, items, paths.out, state.get("contract") or [], pdf_checks=pdf_checks)
-        if rcpt:
-          lines.extend(rcpt.splitlines()[:6])
-      else:
-        rcpt = tf_receipt.format_verification_receipt(
-          result, gates, items, paths.out, state.get("contract") or [], pdf_checks=pdf_checks, max_lines=6)
-        if rcpt:
-          lines.extend(rcpt.splitlines()[:6])
-      ex_info = tf_receipt.classify_build_exit(
-        result, gates, items, paths.out, state.get("contract") or [], init_stub_sha=state.get("init_stub_sha"))
-      hard_p0_codes = ("P0_INIT_STUB_UNREPLACED", "P0_RESULT_INVALID", "P0_RESULT_MISSING", "P0_RESULT_CORRUPT",
-                       "P0_SVG_INVALID", "P0_PDF_MISSING", "P0_PDF_CORRUPT", "P0_PDF_TEXT_EMPTY",
-                       "P0_PDF_TOFU", "P0_PNG_MISSING", "P0_PNG_CORRUPT", "P0_DATA_MISMATCH", "P0_FONT_MISSING")
-      hard_p0s = [p for p in (ex_info.get("p0_issues") or ()) if isinstance(p, dict) and p.get("code") in hard_p0_codes]
-      if ex_info.get("exit_code") == 2 and ex_info.get("p0_issues"):
-        if status == "complete" and hard_p0s:
-          p_word = tf_core.map_status("partial", state.get("status_words", []))
-          tf_receipt.flush_partial_on_p0(paths.out, result, hard_p0s, partial_word=p_word)
-        p0_fix_lines = list(ex_info.get("fix_lines") or ())[:3]
-        lines.extend(p0_fix_lines)
-    except Exception:
-      pass
   conflicts = tf_core.conflicts_open(ledger)
   failed = [g["id"] for g in gates if g["result"] == "fail"]
   all_pngs = sorted(
@@ -1898,76 +1846,86 @@ def report(paths, state, units, ledger, result, gates, status, unknown, items, t
       all_pngs.append(bp)
   spec = paths.spec.replace("\\", "/")
   undo_hint = (" (or run %s undo to restore complete build %d)" % (prefix, target)) if target is not None else ""
-  if seconds > time_cut or est >= STOP_REQUESTS:
+  if late_clock:
     if status != "complete" and target is not None:
-      nxt = "%s undo   (est ~%d/%d requests, t+%ds: restore complete build %d, then answer at once)" % (
+      nxt = "%s undo   (PARACHUTE: est ~%d/%d requests, t+%ds: restore complete build %d, then answer at once)" % (
         prefix, est, REQUEST_LIMIT, seconds, target)
     else:
-      nxt = "answer now (est ~%d/%d requests, t+%ds): report status %s, the files in %s and the open exceptions from DELIVERY_RECEIPT" % (
+      nxt = "answer now (PARACHUTE: est ~%d/%d requests, t+%ds): report status %s, the files in %s and the open exceptions" % (
         est, REQUEST_LIMIT, seconds, result.get("status"), out)
   elif conflicts:
-    c_items = [
-      "%s %s: %s" % (
-        c.get("rule") or c.get("code") or "C",
-        c.get("id") or c.get("about") or "?",
-        (str(c.get("msg") or c.get("detail") or c.get("text") or "").splitlines() or [""])[0][:110],
-      )
-      for c in conflicts[:6]
-    ]
-    c_ids = ", ".join(str(c.get("id") or c.get("about") or "?") for c in conflicts[:8])
-    lines.append("OPEN_CONFLICTS (%d): %s%s" % (len(conflicts), " | ".join(c_items), (" (+%d more)" % (len(conflicts) - 6)) if len(conflicts) > 6 else ""))
-    must_tag = "STATUS IS PARTIAL — MUST clear conflicts to reach complete: " if state.get("builds", 0) >= 2 else ""
-    nxt = "%scorrect the CONFLICT records [%s] in ONE new file in %s (or write {\"t\":\"ack\",\"ids\":[\"...\"],\"why\":\"...\"}), then: %s build%s" % (
-      must_tag, c_ids, spec, prefix, undo_hint if est >= ANSWER_REQUESTS else "")
+    nxt = "correct the CONFLICT records in a new file in %s (or write {\"t\":\"ack\",\"ids\":[\"...\"],\"why\":\"...\"}), then: %s build%s" % (
+      spec, prefix, undo_hint if est >= ANSWER_REQUESTS else "")
   elif any("text_too_small" in g["detail"] for g in gates if g["id"] == "K3" and g["result"] == "fail"):
     axis = next((i.get("overflow_axis") for i in items if i.get("overflow_axis")), None)
-    nxt = "the text is too small for the page: %s, in ONE new spec file in %s, then: %s build%s" % (
+    nxt = "the text is too small for the page: %s, in a new spec file in %s, then: %s build%s" % (
       tf_out.too_small_advice(axis), spec, prefix, undo_hint)
   elif "K1" in failed or any(("not in the PDF text" in g.get("detail", "") or "labels not in" in g.get("detail", ""))
                  for g in gates if g["id"] in ("K1", "K2") and g["result"] == "fail"):
-    nxt = "fix the failed SVG/PDF label checks above in ONE new spec file in %s, then: %s build%s" % (
+    nxt = "fix the failed SVG/PDF label checks above (verify missing labels and each figure's fig/group assignment) in a new spec file in %s, then: %s build%s" % (
       spec, prefix, undo_hint)
   elif "K2" in failed or "K3" in failed:
     nxt = "%s build   (the exports are not complete yet; the command resumes them)" % prefix
   elif failed:
-    fg_items = ["%s: %s" % (g["id"], str(g.get("detail") or "")[:120]) for g in gates if g["result"] == "fail"]
-    if fg_items:
-      lines.append("FAILED_GATES: %s" % " | ".join(fg_items[:4]))
-    nxt = "fix FAILED_GATES [%s] in ONE new spec file in %s (for K5 empty by, set by:[\"F1\"] or by:[\"result.json\"]), then: %s build%s" % (
-      "; ".join(fg_items[:3]), spec, prefix, undo_hint)
+    total_builds = int(state.get("builds", 0) or 0)
+    k5_fail = any(g.get("id") == "K5" and g.get("result") != "pass" for g in gates)
+    if total_builds >= 3 and k5_fail:
+      nxt = "BUILD %d: K5 missing deliverables/req — STOP polishing one sub-figure; add remaining deliverables and req records NOW in %s, then: %s build" % (
+        total_builds, spec, prefix)
+    else:
+      nxt = "fix the failed checks above with a new spec file in %s, then: %s build%s" % (spec, prefix, undo_hint)
   elif state.get("pending_generation"):
-    nxt = "%s build   (generation %s was not published; see NOT PUBLISHED above, or fix the cause in %s first)" % (
-      prefix, state.get("pending_generation"), spec)
-  elif est >= ANSWER_REQUESTS or title.startswith("UNDO"):
-    nxt = ("answer now (est ~%d/%d requests, build %d): status %s, files & exceptions from DELIVERY_RECEIPT. Do NOT inspect result.json/figure_review.md/SVG/PDF or rebuild." % (
-           est, REQUEST_LIMIT, state.get("builds", 0), result.get("status")))
-  elif is_noop and status == "complete":
-    nxt = ("NO_OP_BUILD: output SVG is identical to previous build. Do NOT repeat the same patch — answer now with status %s and files from DELIVERY_RECEIPT "
-         "(or change groups/nodes if a real visual defect remains)." % result.get("status"))
-  elif complete_builds <= 1:
-    gap_hint = "check NOT IN LEDGER/ALIAS ONLY (add missing required terms to labels/params); " if (missing or alias_only) else ""
-    views = ["%s/%s" % (out, v) for v in all_pngs]
-    view_hint = ("Call read_image on ALL outputs in ONE turn: [%s]. " % ", ".join(views)) if views else ""
-    nxt = ("%s%sCheck ONLY 4 hard defects (wrong arrow direction, wrong axis/value, clipping/overlap, broken aspect). "
-         "If all 4 pass, ANSWER NOW (ignore benign WARN; trust DELIVERY_RECEIPT). If ANY defect exists, bundle ALL fixes into ONE spec file in %s and run `%s build` ONCE."
-         % (view_hint, gap_hint, spec, prefix))
+    pub_short = ((result.get("runtime") or {}).get("publication_note") or "new generation failed checks")[:140]
+    nxt = "DO NOT rerun build unchanged — generation %s was NOT PUBLISHED (%s). Fix the cause in a NEW spec file in %s, then run: %s build" % (
+      state.get("pending_generation"), pub_short, spec, prefix)
+  elif title.startswith("UNDO"):
+    nxt = ("answer now (est ~%d/%d requests, build %d): status %s, files in %s, open exceptions in result.json. "
+         "Complete build restored; K2/K3/K4 already verified PDF/PNG/result.json — do NOT loop undo or run python3/pdftoppm." % (
+           est, REQUEST_LIMIT, state.get("builds", 0), result.get("status"), out))
+  elif complete_builds <= 1 and seconds < 330:
+    gap_hint = "check NOT IN LEDGER above (put any missing named parts, instruments, standards, materials or key measured values into node labels or params, NEVER alias only); " if missing else ""
+    views = list(all_pngs)
+    view_hint = ("view %s; " % ", ".join("%s/%s" % (out, v) for v in views)) if views else ""
+    nxt = ("review every line above; %s%scorrect real defects in one new spec file and run unpiped: %s build (do NOT run svgop on /app/output/*.svg). If all requested items are already drawn cleanly, answer now with "
+         "status %s and the files" % (gap_hint, view_hint, prefix, result.get("status")))
+  elif alias_only and complete_builds <= 2:
+    nxt = ("ALIAS ONLY items (%s) are invisible on the SVG/PNG; move needed items from alias into node labels or params "
+         "in one new spec file in %s and run unpiped: %s build" % (", ".join(alias_only[:6]), spec, prefix))
+  elif (complete_builds >= 2 or (complete_builds >= 1 and seconds >= 330)) and status == "complete" and not conflicts and not failed:
+    views = list(all_pngs)
+    view_hint = ("view %s once if not yet viewed, then " % ", ".join("%s/%s" % (out, v) for v in views)) if views else ""
+    nxt = ("%sanswer now (complete build %d, est ~%d/%d requests, t+%ds): status %s; files in %s; open exceptions in result.json. "
+         "All blocking checks passed and K2/K3/K4 verified PDF/PNG/result.json — STOP without cosmetic edits, python3, or pdftoppm." % (
+           view_hint, complete_builds, est, REQUEST_LIMIT, seconds, result.get("status"), out))
   else:
-    views = ["%s/%s" % (out, v) for v in all_pngs[:4]]
-    v_s = ("Call read_image ONCE on [%s] to confirm the fix, then " % ", ".join(views)) if views else ""
-    nxt = ("FINAL BUILD COMPLETE (gen %d/2, est ~%d/%d requests): %sANSWER NOW with status %s, files & exceptions from DELIVERY_RECEIPT. "
-         "Do NOT open result.json/figure_review.md/SVG/PDF and do NOT run build #%d." % (
-           complete_builds, est, REQUEST_LIMIT, v_s, result.get("status"), state.get("builds", 0) + 1))
-  pass_cnt = sum(1 for g in gates if g["result"] == "pass")
-  fig_tags = [
-    "%s:%spt" % (it["name"], it["smallest_text_pt"]) if it.get("smallest_text_pt") is not None else it["name"]
-    for it in items
+    views = list(all_pngs)
+    view_hint = ("view %s to verify updates, then " % ", ".join("%s/%s" % (out, v) for v in views)) if views else ""
+    nxt = ("%sanswer now (est ~%d/%d requests): status %s; files in %s; say what remains open (see exceptions in result.json). "
+         "K2/K3/K4 verified PDF/PNG/result.json — rebuild only for a real visual/factual defect, never for WARN or python3/pdftoppm re-checks." % (
+           view_hint, est, REQUEST_LIMIT, result.get("status"), out))
+  chk_s = " ".join("%s=%s" % (g["id"], "pass" if g["result"] == "pass" else g["result"]) for g in gates)
+  deliver_f = [n for n in sorted(result.get("files", {})) if not n.endswith(".spec.json")]
+  if "result.json" not in deliver_f:
+    deliver_f.append("result.json")
+  files_s = ", ".join(deliver_f[:8]) + (" (+%d)" % (len(deliver_f) - 8) if len(deliver_f) > 8 else "")
+  fig_bits = []
+  for it in items[:4]:
+    pmm = it.get("page_mm")
+    dim_s = ("%gx%gmm AR=%.2f" % (round(pmm[0], 1), round(pmm[1], 1), (pmm[0] / pmm[1]) if pmm[1] else 0.0)) if (isinstance(pmm, (list, tuple)) and len(pmm) == 2 and pmm[1]) else "?"
+    pt_s = ("%.1fpt" % it["smallest_text_pt"]) if it.get("smallest_text_pt") is not None else "?pt"
+    fig_bits.append("%s(%s,%s)" % (it["name"], dim_s, pt_s))
+  exc_list = result.get("exceptions") if isinstance(result.get("exceptions"), list) else []
+  fail_bits = "; ".join("%s:%s" % (g["id"], g["detail"][:70]) for g in gates if g["result"] != "pass")
+  tail_next = nxt if len(nxt) <= 200 else (nxt[:197] + "...")
+  exc_note = " (non-blocking audit log — DO NOT rebuild for exceptions once complete)" if (status == "complete" and not conflicts and exc_list) else ""
+  pub_tail = (" | NOT_PUBLISHED=%s" % (((result.get("runtime") or {}).get("publication_note") or "failed checks")[:140])) if state.get("pending_generation") else ""
+  tail_footer = [
+    "TAIL SUMMARY: status=%s (reported=%s) | checks=%s | files=%s%s" % (status, result.get("status"), chk_s, files_s, pub_tail),
+    "TAIL SUMMARY (figures): %s | conflicts=%d | exceptions=%d%s%s" % (
+      "; ".join(fig_bits) or "none", len(conflicts), len(exc_list), exc_note, (" | failed=%s" % fail_bits) if fail_bits else ""),
+    "TAIL SUMMARY (next): t+%ds/900s est~%d/%d | next=%s" % (seconds, est, REQUEST_LIMIT, tail_next),
   ]
-  lines.append("SUMMARY: build=%d status=%s(%s) gates=%d/%d figs=[%s] conflicts=%d exceptions=%d t+%ds est~%d/%d" % (
-    state.get("builds", 0), status, result.get("status"), pass_cnt, len(gates),
-    ", ".join(fig_tags) or "none", len(conflicts),
-    len(result.get("exceptions", [])) if isinstance(result.get("exceptions"), list) else 0,
-    seconds, est, REQUEST_LIMIT))
-  emit(lines, nxt)
+  emit(lines, nxt, footer=tail_footer)
 
 
 def patch_items(paths, state, ledger, units, stage):
@@ -1997,6 +1955,10 @@ def patch_items(paths, state, ledger, units, stage):
       continue
     with open(source, "rb") as handle:
       data = handle.read()
+    if _is_self_generated_svg(paths, state, source, data):
+      ledger.find("B25", "ERROR", file_ops[0]["id"],
+            "svgop cannot target TraceFig-generated %s — update the original fig/node/edge/legend spec records instead (use fig.legend for custom legend labels; svgop is only for supplied /input SVGs)" % os.path.basename(source))
+      continue
     # B04 numeric grounding guard on svgop set_text
     b04_blocked = False
     try:
@@ -2075,32 +2037,10 @@ def patch_items(paths, state, ledger, units, stage):
 
 
 def _render_chart_item(paths, state, ledger, fig, name, stage):
-  """Render a quantitative chart via tf_chart.render_chart (with M2 multi-sheet series[] + Decimal mark audit)."""
-  dec_audit = None
-  resolved_meta = None
-  chart_fig = dict(fig)
-  if tf_xlsx_intel is not None:
-    try:
-      if isinstance(fig.get("series"), list) and fig.get("series"):
-        resolved_meta = tf_xlsx_intel.resolve_multi_series_spec(fig, paths.input, paths.work)
-        r_fig = (resolved_meta.get("resolved_fig") or resolved_meta.get("chart_spec")) if isinstance(resolved_meta, dict) else None
-        if isinstance(r_fig, dict):
-          chart_fig = dict(r_fig)
-          chart_fig.setdefault("id", fig["id"])
-          chart_fig.setdefault("name", name)
-      elif fig.get("block") and str(fig.get("data") or "").lower().endswith(".xlsx"):
-        src_x, _ = tf_xlsx_intel._resolve_input_path(str(fig["data"]), paths.input, paths.work)
-        if os.path.isfile(src_x):
-          os.makedirs(os.path.join(paths.work, "data"), exist_ok=True)
-          bcsv = os.path.join(paths.work, "data", "%s_b%s.csv" % (tf_edit.safe_name(name, "tbl"), fig.get("block")))
-          tf_xlsx_intel.export_block_csv(src_x, sheet=fig.get("sheet"), block_idx=int(fig.get("block") or 1), out_csv=bcsv)
-          chart_fig["data"] = "data/" + os.path.basename(bcsv)
-          chart_fig.pop("sheet", None)
-    except Exception as err:
-      ledger.find("B01", "WARN", fig["id"], "M2 multi-series pre-resolve note: %s" % str(err)[:140])
+  """Render a quantitative chart via tf_chart.render_chart."""
   try:
     import tf_chart
-    res = tf_chart.render_chart(chart_fig, paths.input, paths.work, state.get("tools") or {})
+    res = tf_chart.render_chart(fig, paths.input, paths.work, state.get("tools") or {})
   except Exception as err:
     ledger.find("B01", "ERROR", fig["id"], "chart render failed: %s: %s" % (type(err).__name__, str(err)[:160]))
     return None
@@ -2118,15 +2058,6 @@ def _render_chart_item(paths, state, ledger, fig, name, stage):
   else:
     ledger.find("B01", "ERROR", fig["id"], "chart renderer produced no SVG")
     return None
-  if resolved_meta and resolved_meta.get("ground_truth_series") and tf_xlsx_intel is not None:
-    try:
-      dec_audit = tf_xlsx_intel.audit_chart_marks_decimal(tf_core.read_text(path), resolved_meta["ground_truth_series"])
-      if isinstance(meta.get("data_mapping"), dict):
-        meta["data_mapping"]["decimal_audit"] = dec_audit
-        if resolved_meta.get("provenance"):
-          meta["data_mapping"]["source_provenance"] = resolved_meta["provenance"]
-    except Exception:
-      dec_audit = None
   facts = tf_out.svg_facts(path)
   pmm = meta.get("page_mm") or (tf_out.svg_page_mm(facts["root"]) if facts.get("ok") else [180.0, 110.0])
   dmap = meta.get("data_mapping") if isinstance(meta.get("data_mapping"), dict) else {}
@@ -2183,9 +2114,10 @@ def _render_compose_item(paths, state, ledger, fig, name, stage, items_by_id, it
     sub_default = ""
     if src_item and src_item.get("svg") and os.path.isfile(src_item["svg"]):
       svg_path = src_item["svg"]
-      min_pt = src_item.get("smallest_text_pt")
-      if min_pt is None:
-        min_pt = tf_out.svg_min_text_pt(svg_path, src_item.get("page_mm"))
+      est_pt = src_item.get("smallest_text_pt")
+      act_pt = tf_out.svg_min_text_pt(svg_path, src_item.get("page_mm"))
+      pts_c = [float(x) for x in (est_pt, act_pt) if isinstance(x, (int, float)) and x > 0]
+      min_pt = min(pts_c) if pts_c else None
       src_name = src_item["name"]
       consumed_ids.add(src_item["fig"])
       merged_fig_ids.append(src_item["fig"])
@@ -2194,6 +2126,8 @@ def _render_compose_item(paths, state, ledger, fig, name, stage, items_by_id, it
         merged_modes.append(sm)
       if src_item.get("deterministic") is False:
         merged_det = False
+      elif src_item.get("deterministic") is None and merged_det is True:
+        merged_det = None
       for lk in (src_item.get("legend") or ()):
         if lk not in merged_legend:
           merged_legend.append(lk)
@@ -2234,18 +2168,48 @@ def _render_compose_item(paths, state, ledger, fig, name, stage, items_by_id, it
     if not svg_path or not os.path.isfile(svg_path):
       ledger.find("B02", "ERROR", fig["id"], "compose panel %r not found among built figures or SVG files" % ref_s)
       return None, set()
-    fr_chk = tf_out.svg_frame(tf_core.read_text(svg_path))
-    measured_pt = tf_out.svg_min_text_pt(svg_path, [fr_chk[0], fr_chk[1]]) if fr_chk else None
     if min_pt is None:
-      min_pt = measured_pt if measured_pt is not None else 7.0
-    elif measured_pt is not None:
-      min_pt = min(float(min_pt), float(measured_pt))
+      fr_chk = tf_out.svg_frame(tf_core.read_text(svg_path))
+      min_pt = tf_out.svg_min_text_pt(svg_path, [fr_chk[0], fr_chk[1]]) if fr_chk else 7.0
     lbl = str(raw_labels[idx]) if idx < len(raw_labels) and raw_labels[idx] else ("(%s)" % "abcdefghijklmnopqrstuvwxyz"[idx % 26])
     sub = str(raw_subs[idx]) if idx < len(raw_subs) and raw_subs[idx] else sub_default
-    panel_specs.append({"svg_text": tf_core.read_text(svg_path), "label": lbl, "subtitle": sub, "min_pt": float(min_pt or 7.0), "name": src_name})
+    panel_specs.append({
+      "svg_text": tf_core.read_text(svg_path), "label": lbl, "subtitle": sub,
+      "min_pt": float(min_pt or 7.0), "name": src_name,
+      "_src_item": src_item, "_fig_rec": ledger.get(src_item["fig"]) if src_item else None,
+    })
     merged_counts["panels"] += 1
   if not panel_specs:
     return None, set()
+  # Height-matched chart re-render for 2-panel heterogeneous row composites (tall apparatus + wide chart)
+  raw_lay_c = str(fig.get("layout") or "auto").strip().lower()
+  if len(panel_specs) == 2 and raw_lay_c not in ("col", "column", "cols", "vertical", "top-bottom", "stack"):
+    p0_it, p1_it = panel_specs[0].get("_src_item"), panel_specs[1].get("_src_item")
+    for s_idx, c_idx in ((0, 1), (1, 0)):
+      s_it, c_it = panel_specs[s_idx].get("_src_item"), panel_specs[c_idx].get("_src_item")
+      c_rec = panel_specs[c_idx].get("_fig_rec")
+      if (s_it and s_it.get("source") == "engine" and c_it and c_it.get("source") == "chart"
+          and isinstance(c_rec, dict) and not c_rec.get("height_mm")):
+        s_fr = tf_out.svg_frame(panel_specs[s_idx]["svg_text"])
+        c_fr = tf_out.svg_frame(panel_specs[c_idx]["svg_text"])
+        if s_fr and c_fr and s_fr[0] > 0 and c_fr[0] > 0 and (s_fr[1] / s_fr[0]) >= 1.15 and (s_fr[1] / max(c_fr[1], 1.0)) >= 1.35:
+          target_ch_h = round(min(185.0, max(128.0, float(c_fr[0]) * 0.86)), 1)
+          c_fig_tall = dict(c_rec)
+          c_fig_tall["height_mm"] = target_ch_h
+          try:
+            tall_svg, tall_meta = tf_chart.render_chart(c_fig_tall, paths.input, paths.work, state.get("tools") or {})
+            if tall_svg and tall_meta and tall_meta.get("ok"):
+              t_path = os.path.join(stage, c_it["name"] + "_matched.svg")
+              tf_core.write_text(t_path, tall_svg)
+              t_fr = tf_out.svg_frame(tall_svg)
+              t_pt = tf_out.svg_min_text_pt(t_path, [t_fr[0], t_fr[1]]) if t_fr else panel_specs[c_idx]["min_pt"]
+              if t_pt is None or t_pt >= tf_core.MIN_TEXT_PT:
+                panel_specs[c_idx]["svg_text"] = tall_svg
+                if t_pt is not None:
+                  panel_specs[c_idx]["min_pt"] = float(t_pt)
+          except Exception:
+            pass
+          break
   if len(chart_dmaps) == 1:
     merged_dmap = dict(chart_dmaps[0][1])
   elif len(chart_dmaps) > 1:
@@ -2263,7 +2227,8 @@ def _render_compose_item(paths, state, ledger, fig, name, stage, items_by_id, it
   elif isinstance(pg, (list, tuple)) and len(pg) == 2:
     req_pmm = [float(pg[0]), float(pg[1])]
   elif isinstance(pg, str) and pg.strip().lower() in style.get("pages", {}):
-    req_pmm = [float(style["pages"][pg.strip().lower()]), 0.0]
+    if fig.get("page_fixed") or len(panel_specs) < 2:
+      req_pmm = [float(style["pages"][pg.strip().lower()]), 0.0]
   notes_raw = fig.get("notes")
   notes_txt = " | ".join(str(x).strip() for x in notes_raw if str(x).strip()) if isinstance(notes_raw, list) else str(notes_raw or "").strip()
   svg, page_mm, lay_used = tf_out.compose_svgs(
@@ -2294,14 +2259,15 @@ def _render_compose_item(paths, state, ledger, fig, name, stage, items_by_id, it
   return item, consumed_ids
 
 
-def cmd_build(paths, argv, started, note="", title="BUILD"):
+def cmd_build(paths, argv, started, note="", title="BUILD", undo_cursor=None):
   state, units = load_all(paths)
   prefix = command_prefix(state)
   if not state.get("tools"):
     emit(["The work folder has no state yet."], "%s start" % prefix)
     return 0
   state["invocations"] = state.get("invocations", 0) + 1
-  spec_loaded = _load_spec_active(paths, units=units)
+  state["undo_cursor"] = undo_cursor if title.startswith("UNDO") else None
+  spec_loaded = tf_core.load_spec(paths)
   ledger = tf_core.run_rules(spec_loaded, units) if spec_loaded.records else spec_loaded
   if not ledger.records:
     emit(["No records found in %s." % paths.spec.replace("\\", "/")] + tf_core.finding_lines(ledger),
@@ -2334,45 +2300,31 @@ def cmd_build(paths, argv, started, note="", title="BUILD"):
         items.append(chart_item)
       continue
     nodes = [n for n in ledger.members(fig["id"], "node") if not n.get("_skip")]
-    has_explicit_scene = bool(isinstance(fig.get("scene_spec"), dict) or any(k in fig for k in ("vessels", "layers", "components", "compartments")))
-    scene_req = str(fig.get("scene") or "").strip().lower()
-    lay_req = str(fig.get("layout") or "").strip().lower()
-    use_v2_scene = (
-      tf_visual_v2 is not None
-      and (scene_req in ("cutaway_vessel", "layered_stack", "optical_bench", "bio_compartment")
-           or lay_req in ("stack", "cutaway", "optical", "compartment"))
-    )
-    if not nodes and not has_explicit_scene:
+    if not nodes:
       continue
     name = _unique_name(base_name, used_names)
-    svg, meta, again = None, None, None
-    if use_v2_scene:
-      try:
-        svg, meta = tf_visual_v2.render_from_ledger(ledger, fig, style, units=units)
-        again, _ = tf_visual_v2.render_from_ledger(ledger, fig, style, units=units)
-      except Exception as err:
-        ledger.find("B01", "WARN", fig["id"], "v2 scene fallback to tf_draw: %s" % str(err)[:140])
-        svg, meta = None, None
-    if svg is None:
-      if not nodes:
-        continue
-      svg, meta = tf_draw.render_figure(ledger, fig, style, units=units)
+    t_r0 = time.monotonic()
+    svg, meta = tf_draw.render_figure(ledger, fig, style, units=units)
+    t_render = time.monotonic() - t_r0
+    if t_render <= 1.2:
       again, _ = tf_draw.render_figure(ledger, fig, style, units=units)
+      det_ok = (again == svg)
+      det_note = None
+    else:
+      det_ok = None
+      det_note = "skipped under render budget guard (%.1fs > 1.2s)" % t_render
     path = os.path.join(stage, name + ".svg")
     tf_core.write_text(path, svg)
     items.append({"fig": fig["id"], "name": name, "source": "engine", "svg": path, "page_mm": meta["page_mm"],
             "labels": meta["labels"], "layers": meta["layers"], "legend": meta["legend"],
             "content_box": meta["content_box"], "label_boxes": meta["label_boxes"], "overflow": meta["overflow"],
             "overflow_axis": meta.get("overflow_axis"),
-            "dpi": parse_dpi(fig.get("dpi", 300)), "deterministic": again == svg, "version": 1,
+            "dpi": parse_dpi(fig.get("dpi", 300)), "deterministic": det_ok, "deterministic_note": det_note, "version": 1,
             "smallest_text_pt": meta["smallest_text_pt"], "layout_issues": meta["layout_issues"],
             "counts": meta["counts"], "reading_order_breaks": meta["reading_order_breaks"],
             "directions": meta.get("directions"), "drawn_ports": meta.get("drawn_ports"),
             "stage_groups": meta.get("stage_groups") or [],
-            "layout_choice": meta.get("layout_choice"), "detour_mm": meta["detour_mm"],
-            "k3_auto_recovered": bool(meta.get("k3_auto_recovered")),
-            "k3_recovery_note": meta.get("k3_recovery_note"),
-            "layout_ignored_reason": meta.get("layout_ignored_reason")})
+            "layout_choice": meta.get("layout_choice"), "detour_mm": meta["detour_mm"]})
   items += patched
   if compose_figs:
     by_id = dict((it["fig"], it) for it in items)
@@ -2425,13 +2377,17 @@ def cmd_undo(paths, argv, started):
     complete = sorted((int(k) for k, v in state.get("snapshots", {}).items()
                if v.get("status") == "complete" and v.get("by") == "build"), reverse=True)
     if complete and number is None:
-      msg = "Current spec files already match complete build %d; nothing to undo." % complete[0]
+      if state.get("undo_cursor") is not None:
+        msg = "Already at earliest restorable complete build %d (all complete builds kept: %s); nothing further to undo." % (
+          int(state["undo_cursor"]), ", ".join(str(n) for n in complete))
+      else:
+        msg = "Current spec files already match complete build %d (no earlier complete build to undo to)." % complete[0]
     elif number is not None:
       msg = "Build %d is not a restorable complete build (complete builds kept: %s)." % (
         number, ", ".join(str(n) for n in complete) or "none")
     else:
       msg = "No earlier complete build is kept to undo to."
-    emit([msg], "answer now if the figure is complete, or write a new spec file in %s and run: %s build" % (
+    emit([msg], "answer now if the figure is complete, or write a new spec file in %s and run unpiped: %s build" % (
       paths.spec.replace("\\", "/"), prefix))
     return 0
   shot = state["snapshots"][str(target)]
@@ -2442,8 +2398,11 @@ def cmd_undo(paths, argv, started):
   restored = sorted(n for n in os.listdir(saved_dir) if os.path.isfile(os.path.join(saved_dir, n)))
   for name in restored:
     shutil.copyfile(os.path.join(saved_dir, name), os.path.join(paths.spec, name))
-  note = "Restored %d spec file(s) from complete build %d." % (len(restored), target)
-  return cmd_build(paths, [], started, note=note, title="UNDO (build %d)" % target)
+  earlier = sorted((int(k) for k, v in state.get("snapshots", {}).items()
+            if int(k) < target and v.get("status") == "complete" and v.get("by") == "build"), reverse=True)
+  earlier_s = (" Earlier complete builds: %s (use 'undo N' for a specific build; do NOT loop undo)." % ", ".join(str(n) for n in earlier)) if earlier else " (Earliest complete build; do NOT call undo again)."
+  note = "Restored %d spec file(s) from complete build %d.%s" % (len(restored), target, earlier_s)
+  return cmd_build(paths, [], started, note=note, title="UNDO (build %d)" % target, undo_cursor=target)
 
 
 def cmd_adopt(paths, argv, started):
@@ -2470,7 +2429,7 @@ def cmd_adopt(paths, argv, started):
   if src is None:
     emit(["File not found: %s" % pos[0]], "write the SVG into %s, then: %s adopt NAME.svg" % (paths.draw.replace("\\", "/"), prefix))
     return 0
-  spec_loaded = _load_spec_active(paths, units=units)
+  spec_loaded = tf_core.load_spec(paths)
   ledger = tf_core.run_rules(spec_loaded, units) if spec_loaded.records else spec_loaded
   stage = os.path.join(paths.stage, "gen-%d-%d" % (state.get("generation", 0) + 1, state.get("builds", 0) + 1))
   os.makedirs(stage, exist_ok=True)
@@ -2502,34 +2461,16 @@ def cmd_adopt(paths, argv, started):
 def cmd_help(paths, argv):
   state = tf_core.load_state(paths)
   prefix = command_prefix(state)
-  aliases = {
-    "edge": "records", "edges": "records", "node": "records", "nodes": "records", "param": "records", "params": "records",
-    "req": "records", "group": "records", "note": "records", "chain": "v2", "patch": "v2", "facts": "v2",
-    "svgop": "ops", "svgops": "ops", "edit": "ops", "edit-svg": "ops", "rewire": "ops",
-    "apparatus": "layout", "flow": "layout", "route": "layout", "process": "layout", "pathway": "layout", "mechanism": "layout",
-    "stack": "scene", "layered_stack": "scene", "cutaway": "scene", "cutaway_vessel": "scene", "optical": "scene", "bio_compartment": "scene",
-    "xlsx": "chart", "table": "chart", "series": "chart", "plot": "chart", "compose": "modes",
-    "b04": "flags", "b19": "flags", "b25": "flags", "k1": "flags", "k3": "flags", "k6": "flags", "symbol": "symbols", "icons": "symbols",
-  }
+  topic = (argv[0] if argv else "records").lower()
   path = os.path.join(paths.skill, "references", "spec.md")
   text = tf_core.read_text(path) if os.path.isfile(path) else ""
   sections = re.split(r"(?m)^## ", text)
-  raw_topics = [a.lower().strip() for a in argv if a and not a.startswith("-")] or ["records"]
-  out_lines = []
-  seen = set()
-  for raw_t in raw_topics[:3]:
-    topic = aliases.get(raw_t, raw_t)
-    if topic in seen:
-      continue
-    seen.add(topic)
-    wanted = next((s for s in sections[1:] if s.lower().startswith(topic)), None)
-    if wanted is not None:
-      out_lines.extend(("## " + wanted).rstrip().splitlines())
-  if not out_lines:
+  wanted = next((s for s in sections if s.lower().startswith(topic)), None)
+  if wanted is None:
     names = [s.split("\n", 1)[0].strip() for s in sections[1:]]
     emit(["Topics: %s" % ", ".join(names)], "%s help TOPIC" % prefix)
     return 0
-  emit(out_lines, "%s build" % prefix)
+  emit(("## " + wanted).rstrip().splitlines(), "%s build" % prefix)
   return 0
 
 
@@ -2588,13 +2529,11 @@ def main(argv=None):
     if os.environ.get("TRACEFIG_FAULT") == command:          # used by selftest to prove the crash path
       raise RuntimeError("fault injected by selftest")
     if command in ("show", "build", "undo", "adopt", "help"):
-      count_call(paths, started)
+      count_call(paths, started, command)
     if command == "start":
       return cmd_start(paths, rest)
     if command == "show":
       return cmd_show(paths, rest)
-    if command == "table":
-      return cmd_table(paths, rest)
     if command == "build":
       return cmd_build(paths, rest, started)
     if command == "undo":
@@ -2613,7 +2552,7 @@ def main(argv=None):
   finally:
     if tracked:
       try:
-        end_call(paths)
+        end_call(paths, command)
       except Exception:
         pass
 
