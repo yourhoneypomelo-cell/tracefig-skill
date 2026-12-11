@@ -1917,22 +1917,110 @@ def test_lifecycle(data, root, report):
     _sh43.rmtree(_td48, ignore_errors=True)
   report.add("lifecycle", "v0.4.8 guards", c48_ok,
        "lay=%s w=%s min_pt=%s" % (_c48_lay, round(_c48_mm[0], 1) if _c48_mm else None, _c48_pt))
-  # v0.4.9 guards: strict help-error-only policy preserved alongside anti-16k incremental write wording
+  # v0.4.9 -> v0.4.11 workflow guard: anti-16k incremental write + on-demand help (no hard help ban / no scripts read)
   _sk49_p = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "SKILL.md")
   _sk49 = tf_core.read_text(_sk49_p) if os.path.isfile(_sk49_p) else ""
   c49_ok = (
-    "NEVER call `help` unless build ERROR names `help TOPIC`" in _sk49
-    and "More: `help records`." not in _sk49
-    and "write first 10" in _sk49
-    and "NEVER call help unless build ERROR asks" in r25g["out"]
+    "NEVER call `help`" not in _sk49
+    and "NEVER call help" not in r25g["out"]
+    and "call `help` only for unlisted fields" in _sk49
+    and "never read `/skills/weekly-skill/scripts/`" in _sk49
+    and "<= 25 records/file" in _sk49
     and ">12 nodes: groups+nodes ONLY" not in r25g["out"]
   )
   report.add("lifecycle", "v0.4.9 guards", c49_ok,
-       "sk_help=%s no_more_help=%s start_help=%s no_contradict=%s" % (
-         "NEVER call `help` unless build ERROR names `help TOPIC`" in _sk49,
-         "More: `help records`." not in _sk49,
-         "NEVER call help unless build ERROR asks" in r25g["out"],
-         ">12 nodes: groups+nodes ONLY" not in r25g["out"],
+       "no_ban=%s on_demand=%s no_scripts=%s inc25=%s" % (
+         "NEVER call `help`" not in _sk49 and "NEVER call help" not in r25g["out"],
+         "call `help` only for unlisted fields" in _sk49,
+         "never read `/skills/weekly-skill/scripts/`" in _sk49,
+         "<= 25 records/file" in _sk49,
+       ))
+  # v0.4.10 guards: full judge-readable figure_review.md (I1-I13 detail + untruncated unit IDs), quote key, human_confirmation.pending
+  _prov410 = tf_out._compact_provenance([
+    {"id": "N01", "figure": "F1", "type": "node", "label": "Reactor", "source_id": ["pdf:Paper#p5.5.s7"], "evidence": "Reactor held at 60 C", "export_check": {"in_svg": True}},
+    {"id": "N02", "figure": "F1", "type": "node", "label": "Condenser", "source_id": ["pdf:Paper#p5.5.s7"], "evidence": "Reactor held at 60 C", "export_check": {"in_svg": True}},
+  ])
+  _md410 = tf_out.render_figure_review(
+    "C410", "complete", {"status": "complete", "gating_passed": True, "figures_delivered": 1, "smallest_text_pt": 7.0},
+    {"entities": ["Reactor"], "relations": ["Reactor -> Condenser"], "legend": ["material"]},
+    [{"name": "fig1", "source": "engine", "page_mm": [180, 120], "backend": "pw", "svg_facts": {"texts": 12, "layers": ["nodes"]}}],
+    [{"id": "K1", "name": "editable SVG", "result": "pass", "detail": "ok"}],
+    None, [{"file": "paper.pdf", "kind": "pdf", "units": 100, "cited_units": 10}],
+    [{"type": "missing_parameter", "location": "pdf:VeryLongPaperName-2026-Nature#p12.8.s4", "detail": "Flow rate not reported in Methods."}],
+    {"svg": ["fig1.svg"], "exports": ["fig1.pdf", "fig1.png"], "review": "figure_review.md"},
+    informational=[{"id": "I4", "name": "text contrast (WCAG 2.1)", "result": "pass", "detail": "text #0f172a on white 17.9:1"}],
+  )
+  _hc410 = res3.get("human_confirmation") if isinstance(res3, dict) else {}
+  c410_ok = (
+    all(r.get("quote") == "Reactor held at 60 C" and "q" not in r for r in _prov410)
+    and "### Runtime Self-Checks" in _md410
+    and "WCAG 2.1" in _md410
+    and "17.9:1" in _md410
+    and "#p12.8.s4" in _md410
+    and isinstance(_hc410, dict)
+    and "pending" in _hc410
+    and "agent_resolved_acks" in _hc410
+  )
+  report.add("lifecycle", "v0.4.10 guards", c410_ok,
+       "quote=%s i_detail=%s full_loc=%s hc_pending=%s" % (
+         all(r.get("quote") == "Reactor held at 60 C" and "q" not in r for r in _prov410),
+         ("### Runtime Self-Checks" in _md410 and "17.9:1" in _md410),
+         "#p12.8.s4" in _md410,
+         (isinstance(_hc410, dict) and "pending" in _hc410 and "agent_resolved_acks" in _hc410),
+       ))
+  # v0.4.11 guards: unthrottled v0.3.0 budget window + 3 visual P1 fixes (stage middot strip, dup port-label dedup, dashed arrowhead solid stroke)
+  _st411_a = tf_draw._stage_display_title("1 \u00b7 RNAi screen", 1)
+  _st411_b = tf_draw._stage_display_title("2 \u2014 Assay validation", 2)
+  _l411 = tf_core.Ledger()
+  _l411.records = [
+    {"t": "fig", "id": "F411", "name": "port_dedup", "kind": "apparatus", "layout": "train", "page": "double"},
+    {"t": "node", "id": "N01", "label": "Cylinder", "s": "U1"},
+    {"t": "node", "id": "N02", "label": "Reactor", "s": "U1"},
+    {"t": "node", "id": "N03", "label": "Trap", "s": "U1"},
+    {"t": "edge", "id": "E01", "a": "N01", "b": "N02", "kind": "material", "label": "gas in", "b_port": "gas_in", "s": "U1"},
+    {"t": "edge", "id": "E02", "a": "N02", "b": "N03", "kind": "material", "label": "effluent", "a_port": "gas_out", "s": "U1"},
+  ]
+  _l411.by_id = dict((r["id"], r) for r in _l411.records)
+  _svg411, _ = tf_draw.render_figure(_l411, _l411.records[0], tf_draw.style_of(tf_core.Paths()))
+  _dup_port_suppressed = ('id="port-lbl-N02-gas_in"' not in _svg411) and ('id="port-N02-gas_in"' in _svg411)
+  _uniq_port_kept = ('id="port-lbl-N02-gas_out"' in _svg411)
+  _raw_dash_svg = (
+    '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200" viewBox="0 0 300 200">'
+    '<rect id="boxA" x="20" y="60" width="60" height="40" fill="#eee"/>'
+    '<rect id="boxB" x="200" y="60" width="60" height="40" fill="#eee"/>'
+    '<rect id="boxC" x="200" y="130" width="60" height="40" fill="#eee"/>'
+    '<g id="edge-dash">'
+    '<path d="M 80 80 L 198 80" style="fill: none; stroke-dasharray: 6.66,2.88; stroke: #d97706; stroke-width: 1.8"/>'
+    '<path id="head-dash" d="M 192 77 L 198 80 L 192 83 Z" style="fill: #d97706; stroke-dasharray: 6.66,2.88; stroke: #d97706; stroke-width: 1.8"/>'
+    '</g></svg>'
+  ).encode("utf-8")
+  _ed411, _ch411, _pr411 = tf_edit.patch_svg(
+    _raw_dash_svg,
+    [{"id": "op1", "do": "rewire", "target": "edge-dash", "to_box": "boxC", "to_port": "left", "why": "fix target"}],
+  )
+  _ed411_txt = _ed411.decode("utf-8") if isinstance(_ed411, bytes) else str(_ed411)
+  _head_solid = (not _pr411) and ('id="head-dash"' in _ed411_txt) and bool(re.search(r"stroke-dasharray:\s*none", _ed411_txt.split('id="head-dash"', 1)[1]))
+  _shaft_dashed = ("stroke-dasharray: 6.66,2.88" in _ed411_txt.split('id="head-dash"', 1)[0])
+  _tf_src411 = tf_core.read_text(os.path.join(os.path.dirname(os.path.abspath(__file__)), "tracefig.py"))
+  _budget411 = (
+    "ANSWER_AFTER = 540" in _tf_src411
+    and "ANSWER_REQUESTS = 36" in _tf_src411
+    and "STOP_REQUESTS = 44" in _tf_src411
+    and "seconds >= 330" not in _tf_src411
+    and "DO NOT rebuild for exceptions once complete" not in _tf_src411
+  )
+  c411_ok = (
+    _st411_a == "RNAi screen"
+    and _st411_b == "Assay validation"
+    and _dup_port_suppressed
+    and _uniq_port_kept
+    and _head_solid
+    and _shaft_dashed
+    and _budget411
+  )
+  report.add("lifecycle", "v0.4.11 guards", c411_ok,
+       "stage=%s/%s port=%s/%s dash=%s/%s budget=%s" % (
+         _st411_a, _st411_b, _dup_port_suppressed, _uniq_port_kept, _head_solid, _shaft_dashed, _budget411,
        ))
 
 

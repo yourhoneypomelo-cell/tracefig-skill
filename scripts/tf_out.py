@@ -2929,9 +2929,9 @@ def _cap_inline_strings(obj, max_quote=160, max_str=400, _key=None):
   return obj
 
 
-def _compact_provenance(elems, limit=60, quote_len=58):
-  """Build compact human-readable per-element provenance rows ({id, fig, kind, label, s, in_svg, q<=58c})
-    for result.json, emitting verbatim quotes once per unique cited unit (D67-safe, zero opaque ID maps)."""
+def _compact_provenance(elems, limit=80, quote_len=85):
+  """Build compact human-readable per-element provenance rows ({id, fig, kind, label, s, quote, in_svg})
+    for result.json with full semantic 'quote' field on every grounded element (v0.3.0 parity)."""
   quote_len = min(int(quote_len), 160)
   items = list(elems or [])
   if len(items) > limit:
@@ -2939,7 +2939,6 @@ def _compact_provenance(elems, limit=60, quote_len=58):
     edges = [e for e in items if e.get("type") == "edge"]
     items = (primary + edges)[:limit]
   out = []
-  seen_quotes = set()
   for e in items:
     sids = [str(x) for x in (e.get("source_id") or []) if x]
     s_val = sids[0] if len(sids) == 1 else sids
@@ -2948,16 +2947,10 @@ def _compact_provenance(elems, limit=60, quote_len=58):
       row["fig"] = e.get("figure")
     if e.get("type"):
       row["kind"] = e.get("type")
-    row["label"] = short(e.get("label"), 80)
+    row["label"] = short(e.get("label"), 85)
     row["s"] = s_val
+    row["quote"] = short(e.get("evidence"), quote_len) if e.get("evidence") else None
     row["in_svg"] = bool((e.get("export_check") or {}).get("in_svg"))
-    raw_q = e.get("evidence")
-    if raw_q:
-      q_short = short(raw_q, quote_len)
-      q_key = (tuple(sids), q_short)
-      if q_key not in seen_quotes:
-        seen_quotes.add(q_key)
-        row["q"] = q_short
     out.append(row)
   return out
 
@@ -3036,8 +3029,8 @@ def render_figure_review(case_id, status, rsum, outline, figures, gate_all, i13_
              ledger=None, stream_register=None, side_files=None, resources_yaml=None,
              decisions=None, resolved_acks=None, connection_ports=None, before_after=None,
              six_elements=None):
-  """Render concise, judge-complete standalone figure_review.md (<= 5.5 KiB) with colon-safe Six-Element
-    coverage table, resources.yaml SHA-256 linkage, and transparent caveats decoupled from completion status."""
+  """Render rich, judge-complete standalone figure_review.md (<= 18 KiB) combining v0.3.0 full entity/relation/I1-I13/exception
+    evidence with Six-Element coverage table, resources.yaml SHA-256 linkage, and transparent caveats."""
   disp_status = rsum.get("status", status)
   i8_m = next((c for c in (informational or ()) if isinstance(c, dict) and c.get("id") == "I8"), None)
   six_tag = (" | **Six elements**: `%s`" % short(str(i8_m.get("detail") or "").split(";")[0].split(":")[0].strip(), 24)) if (i8_m and i8_m.get("result") == "pass") else ""
@@ -3066,8 +3059,8 @@ def render_figure_review(case_id, status, rsum, outline, figures, gate_all, i13_
     ent_rows = []
     ent_total = 0
     seen_quote_by_src = {}
-    q_w = 34 if not compact_info else 24
-    s_w = 28 if not compact_info else 22
+    q_w = 56 if not compact_info else 32
+    s_w = 48 if not compact_info else 32
     if drawn_nodes:
       chart_fig_ids = set(str(f.get("fig") or f.get("name")) for f in figures if f.get("source") == "chart")
       chart_elems = [
@@ -3186,7 +3179,7 @@ def render_figure_review(case_id, status, rsum, outline, figures, gate_all, i13_
     cp_items = [cp for cp in (connection_ports or ()) if isinstance(cp, dict) and (cp.get("in_ports") or cp.get("out_ports"))]
     if cp_items:
       _named_cp = [cp for cp in cp_items if any(":" in str(pt) for pt in list(cp.get("in_ports") or ()) + list(cp.get("out_ports") or ()))]
-      cp_show = (_named_cp or cp_items)[:5]
+      cp_show = (_named_cp or cp_items)[:10]
       cp_parts = []
       for cp in cp_show:
         io_s = []
@@ -3201,7 +3194,7 @@ def render_figure_review(case_id, status, rsum, outline, figures, gate_all, i13_
     lines += ["", "## 2. Verification & Six-Element Coverage", "",
           "| Check | Gate | Result | Summary |", "| --- | --- | --- | --- |"]
     for c in list(gate_all):
-      lines.append("| %s | %s | `%s` | %s |" % (c["id"], _md_colon_safe(c["name"], 26), c["result"], _md_cell(c.get("detail"), 78 if not compact_info else 56)))
+      lines.append("| %s | %s | `%s` | %s |" % (c["id"], _md_colon_safe(c["name"], 32), c["result"], _md_cell(c.get("detail"), 120 if not compact_info else 72)))
     if isinstance(six_elements, dict):
       se_ent = six_elements.get("scientific_entities") or {}
       se_sp = six_elements.get("spatial_relations") or {}
@@ -3223,7 +3216,7 @@ def render_figure_review(case_id, status, rsum, outline, figures, gate_all, i13_
       else:
         lines += ["", "### Runtime Self-Checks (`I1`-`%s`)" % i_last, ""]
         for c in info_checks:
-          iw = 66 if c.get("id") == "I13" else 52
+          iw = 120 if c.get("id") == "I13" else 96
           lines.append("- **%s** %s: `%s` — %s" % (c["id"], c["name"], c["result"], short(c.get("detail"), iw)))
 
     req_list = list(requirement_rows or [])
@@ -3259,12 +3252,12 @@ def render_figure_review(case_id, status, rsum, outline, figures, gate_all, i13_
     ack_rows = [a for a in (resolved_acks or []) if isinstance(a, dict)]
     if agent_decs or ack_rows:
       lines += ["", "### Decisions & Acks (%d)" % (len(agent_decs) + len(ack_rows)), ""]
-      for d in agent_decs[:3]:
-        lines.append("- **Decision**: %s — %s" % (short(d.get("what"), 56), short(d.get("because"), 72)))
-      for a in ack_rows[:3]:
-        lines.append("- **Ack `%s`** (`%s`): %s" % (a.get("ack_id") or "-", ",".join(a.get("targets") or []), short(a.get("why"), 72)))
+      for d in agent_decs[:8]:
+        lines.append("- **Decision**: %s — %s" % (short(d.get("what"), 80), short(d.get("because"), 120)))
+      for a in ack_rows[:8]:
+        lines.append("- **Ack `%s`** (`%s`): %s" % (a.get("ack_id") or "-", ",".join(a.get("targets") or []), short(a.get("why"), 120)))
 
-    exc_lines = ["- **[%s]** `%s`: %s" % (e.get("type"), _md_cell(e.get("location") or "-", 32), short(e.get("detail"), 130 if not compact_info else 96)) for e in excs[:exc_cap]]
+    exc_lines = ["- **[%s]** `%s`: %s" % (e.get("type"), _md_cell(e.get("location") or "-", 72), short(e.get("detail"), 220 if not compact_info else 130)) for e in excs[:exc_cap]]
     if len(excs) > exc_cap:
       exc_lines.append("- _... (+%d more logged in `result.json`)_" % (len(excs) - exc_cap))
     caveat_note = "_Transparent source/review caveats are logged below and decoupled from completion status (`%s`) when K1-K6 pass._" % disp_status
@@ -3287,9 +3280,9 @@ def render_figure_review(case_id, status, rsum, outline, figures, gate_all, i13_
       lines.append("- **Side-files**: %s" % ", ".join("`%s`" % p for p in extra_sides))
     return "\n".join(lines).rstrip() + "\n"
 
-  md = _build_md(16, 10, 8, 5, False)
-  for args_try in ((12, 8, 6, 4, True), (8, 6, 5, 3, True), (6, 4, 4, 2, True), (4, 3, 3, 1, True)):
-    if len(md.encode("utf-8")) <= 5550:
+  md = _build_md(40, 35, 15, 10, False)
+  for args_try in ((32, 28, 12, 8, False), (24, 20, 10, 6, False), (18, 14, 8, 5, False), (14, 10, 6, 4, True)):
+    if len(md.encode("utf-8")) <= 18000:
       break
     md = _build_md(*args_try)
   return md
@@ -4096,10 +4089,14 @@ def build_result(paths, state, units, ledger, figures, fig_checks, published, no
   decisions_out += [{"what": "Ack %s" % ",".join(str(x) for x in tf_core.as_list(a.get("ids") or a.get("id"))), "because": short(a.get("why") or "ack", 160), "by": "agent"} for a in ledger.of_type("ack") if not a.get("_skip")]
   decisions_out += [{"what": short("Withheld %s (%s=%s)" % (r["id"], r.get("k"), r.get("v")), 160), "because": "Value absent from sources (B04)", "by": "engine"} for r in ledger.records if r.get("_value_withheld")]
   result["decisions"] = decisions_out[:24]
-  agent_acks = [{"ack_id": a["id"], "targets": [str(x) for x in tf_core.as_list(a.get("ids"))], "why": short(a.get("why"), 160), "resolved_by": "agent"} for a in ledger.of_type("ack") if not a.get("_skip")]
-  if agent_acks:
-    result["human_confirmation"] = {"agent_resolved_acks": agent_acks}
-  raw_bh = state.get("build_history", [])[-3:]
+  hc_types = set(("missing_material", "missing_parameter", "missing_data", "conflicting_information", "ambiguous_description", "undecidable", "needs_confirmation", "font_missing", "export_failure", "canvas_overflow"))
+  hc_ordered = sorted([e for e in exceptions if e["type"] in hc_types], key=lambda e: _UNCERTAINTY_ORDER.get(e["type"], 7))
+  agent_acks = [{"ack_id": a["id"], "targets": [str(x) for x in tf_core.as_list(a.get("ids"))], "why": short(a.get("why"), 160), "resolved_by": "agent", "confirmed_by_human": False} for a in ledger.of_type("ack") if not a.get("_skip")]
+  result["human_confirmation"] = {
+    "pending": [{"item": e.get("location") or e["type"], "type": e["type"], "reason": short(e["detail"], 160), "confirmed_by_human": False} for e in hc_ordered[:20]],
+    "agent_resolved_acks": agent_acks,
+  }
+  raw_bh = state.get("build_history", [])[-10:]
   result["build_history"] = [
     dict((bk, bh[bk]) for bk in ("build", "seconds_since_start", "status", "failed_checks", "conflicts", "errors", "generation") if bk in bh)
     for bh in raw_bh if isinstance(bh, dict)
@@ -4122,7 +4119,7 @@ def build_result(paths, state, units, ledger, figures, fig_checks, published, no
     deliverables["content_map"] = path_cm_fn
     result.setdefault("outline", outline)
     result.setdefault("requirements", requirement_rows)
-    result.setdefault("element_provenance", _compact_provenance(elements, limit=60, quote_len=58))
+    result.setdefault("element_provenance", _compact_provenance(elements, limit=60, quote_len=85))
     if compact_sr:
       result.setdefault("stream_register", compact_sr)
     if connection_ports:
@@ -4144,7 +4141,7 @@ def build_result(paths, state, units, ledger, figures, fig_checks, published, no
       published[k_j] = m_j
     result["files"] = dict(sorted(published.items()))
 
-  def _rich_inline_cm(cm_fn, limit=60, quote_len=58):
+  def _rich_inline_cm(cm_fn, limit=60, quote_len=85):
     rcm = {
       "file": cm_fn,
       "elements_count": len(elements),
@@ -4162,7 +4159,7 @@ def build_result(paths, state, units, ledger, figures, fig_checks, published, no
   _sync_review()
   result = _reorder_result(_cap_inline_strings(result, max_quote=160, max_str=400))
   _jsz = lambda d: len((json.dumps(d, ensure_ascii=False, indent=1) + "\n").encode("utf-8"))
-  soft_cap, hard_cap = 33800, 46800
+  soft_cap, hard_cap = 43500, 46800
   cm_dict_keys = [k for k in list(result)
           if k != "element_provenance"
           and (k == "content_map" or tf_core.canonical_field(k) == "content_map")
@@ -4176,7 +4173,7 @@ def build_result(paths, state, units, ledger, figures, fig_checks, published, no
     deliverables["content_map"] = "content_map.json"
     if isinstance(result.get("deliverables"), dict):
       result["deliverables"]["content_map"] = "content_map.json"
-    rich_cm = _cap_inline_strings(_rich_inline_cm("content_map.json", limit=60, quote_len=58), max_quote=160, max_str=400)
+    rich_cm = _cap_inline_strings(_rich_inline_cm("content_map.json", limit=60, quote_len=85), max_quote=160, max_str=440)
     for k in cm_dict_keys:
       result[k] = dict(rich_cm)
     _sync_review()

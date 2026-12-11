@@ -1,12 +1,12 @@
 # -*- coding: utf-8 -*-
-"""TraceFig v0.4.9 SVG editor: byte-preserving CAS patching (`patch_svg`), geometry (`line_facts`),
+"""TraceFig v0.4.11 SVG editor: byte-preserving CAS patching (`patch_svg`), geometry (`line_facts`),
 CSS cascade v2 (!important/rgb/hsl), 2-line auto-wrap set_text, outside-mask preservation metrics,
 reverse_arrow (P-15/P-16), rewire (P-13), guards (P-14/P-16)."""
 
 import colorsys, difflib, hashlib, html, html.entities, math, os, re, shutil, xml.parsers.expat
 import tf_core, tf_out
 
-VERSION = "0.4.9"
+VERSION = "0.4.11"
 
 CSS_PRESENTATION_PROPS = frozenset((
   "fill fill-opacity fill-rule stroke stroke-width stroke-dasharray stroke-dashoffset stroke-linecap "
@@ -1595,6 +1595,10 @@ def patch_svg(data, ops, file_key=None):
         an, av, err = _xform_head(hel, ph, ttip, tdir, hm, u1 if oe else u0)
         if err: probs.append("%s: %s" % (oid, err)); continue
         if not qxml(hel, an, av, oid, _el_lbl(hel)): continue
+        _him = style_dict(hel["attrs"].get("style"))
+        _hda = (_him.get("stroke-dasharray") or hel["attrs"].get("stroke-dasharray") or "").strip().lower()
+        if _hda and _hda != "none":
+          qcss(hel, "stroke-dasharray", "none", oid, _el_lbl(hel), _him, css_meta_for(hel, cr, els), False)
         ptouch[hel["index"]] = oid; prev_s.add(hel["index"])
         hl, inv_l = _dist(ot, ob), _minv(lm)
         if inv_l is not None and hl > 0.5:
@@ -1646,7 +1650,12 @@ def patch_svg(data, ops, file_key=None):
           hel = els[ph["index"]]; ot, _, _ = _head_tb(ph, o_u)
           an, av, herr = _xform_head(hel, ph, n_ep if moved else ot, n_u, ms[hel["index"]], o_u)
           if herr: probs.append("%s: %s" % (oid, herr)); continue
-          if qxml(hel, an, av, oid, _el_lbl(hel)): ptouch[hel["index"]] = oid
+          if qxml(hel, an, av, oid, _el_lbl(hel)):
+            _him = style_dict(hel["attrs"].get("style"))
+            _hda = (_him.get("stroke-dasharray") or hel["attrs"].get("stroke-dasharray") or "").strip().lower()
+            if _hda and _hda != "none":
+              qcss(hel, "stroke-dasharray", "none", oid, _el_lbl(hel), _him, css_meta_for(hel, cr, els), False)
+            ptouch[hel["index"]] = oid
       if mf: proof["target_from"], proof["actual_from"], proof["err_from_px"] = [round(nfg[0], 2), round(nfg[1], 2)], [round(af[0], 2), round(af[1], 2)], round(_dist(nfg, af), 3)
       if mt: proof["target_to"], proof["actual_to"], proof["err_to_px"] = [round(ntg[0], 2), round(ntg[1], 2)], [round(at_[0], 2), round(at_[1], 2)], round(_dist(ntg, at_), 3)
       rw_chk.append((tg["index"], oid, mf, mt, nfg, ntg, skb))

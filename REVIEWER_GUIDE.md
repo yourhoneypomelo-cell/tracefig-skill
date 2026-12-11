@@ -1,6 +1,6 @@
 # TraceFig Reviewer Guide
 
-Version 0.4.9. This guide explains how an automated or human reviewer can quickly verify every delivered figure, source trace, audit check, and reproducibility invariant produced by TraceFig (`weekly-skill` v0.4.9).
+Version 0.4.11. This guide explains how an automated or human reviewer can quickly verify every delivered figure, source trace, audit check, and reproducibility invariant produced by TraceFig (`weekly-skill` v0.4.11).
 
 ## 1. Fast Inspection Order Inside `/app/output/`
 

@@ -8,7 +8,7 @@
 
 # 好作品
 
-**TraceFig**（`weekly-skill`，Version 0.4.9）是基于 Python 3.8–3.12 标准库核心（Playwright/PyMuPDF/Pillow/matplotlib 自动降级）的离线证据绑定科研绘图编译器：
+**TraceFig**（`weekly-skill`，Version 0.4.11）是基于 Python 3.8–3.12 标准库核心（Playwright/PyMuPDF/Pillow/matplotlib 自动降级）的离线证据绑定科研绘图编译器：
 
 1. **三动词主干与一跳摘要**：`SKILL.md`（`<= 6.2 KiB`）收敛为 `start -> build -> undo`（`show` 按需调用）；`start` 一次生成 `<= 48 KiB` 优先级分区 `/app/work/tracefig/source_digest.txt`（方法段 `< 4 KiB` 时动态提升导言/正文装置段落，原始表格内联截断 `<= 4 KiB` 并导出 `data/*.csv`），配合双阈值 Form-XObject 矢量保护与 `180 DPI` 论文插图页被动预览。
 2. **四模态统一编译引擎**：
@@ -16,7 +16,7 @@
    - `chart`：直读 `.csv`/`.tsv`/`.xlsx` 或提取表格，原值绘点（`plotted_equals_source=True`），`N/R` 留空不插补，支持纯标准库 SVG 降级。
    - `compose`：原生 `(a)+(b)` 多子图拼接，保留 Matplotlib `<use>` 标记，横版预缩放防竖条塌陷，组合图节点 `in_svg` 命名空间精确核验。
    - `edit-svg`：原子比较交换 `svgop` 编辑，支持 `<g id>` 透明下钻、盒内字号自适应、箭头切线旋转、根级 `<desc>` 溯源、`K1` 未改字节证明与 `*-before-after.png` 对照图。
-3. **评审友好交付**：原子发布图稿、`reproduce.py`、`provenance.csv`、`figure_review.md` 及无损去重多行 `result.json`（单一客观 `reviewer_summary` 前置在 `0..4,000 B`，完整保留行内 `elements_provenance`、`stream_register` 与 `connection_ports`），并输出 3 行 `TAIL SUMMARY:`；仅在 `>= 600 s` 或 `>= 42 req` 触发晚钟降落伞，保障完整看图复核。
+3. **评审友好交付**：原子发布图稿、`reproduce.py`、`provenance.csv`、`figure_review.md` 及无损去重多行 `result.json`（单一客观 `reviewer_summary` 前置在 `0..4,000 B`，完整保留行内 `elements_provenance`、`stream_register` 与 `connection_ports`），并输出 3 行 `TAIL SUMMARY:`；在 `540 s`（首轮构建 `660 s`）或 `>= 36 req` 触发预算收口，保障完整看图复核与二次精修。
 
 # 好效果
 

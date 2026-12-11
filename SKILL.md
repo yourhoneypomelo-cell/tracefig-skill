@@ -5,24 +5,24 @@ description: "Use for every scientific figure task (科研绘图、图稿生成�
 
 # TraceFig: source-bound figure compiler
 
-Version 0.4.9. Offline only; no subagents, web, or task-list tools.
+Version 0.4.11. Offline only; no subagents, web, or task-list tools.
 Compiles `/input` into checked editable scientific figures (apparatus, flow, route, bio pathway, chart, SVG edit) + `/app/output/result.json` + `figure_review.md`.
 Run `python3 /skills/weekly-skill/scripts/tracefig.py <start|build|undo>` (follow `NEXT:`).
 
 ## Workflow (3-Verb Spine: `start` -> `build` -> `undo`)
 
-1. **Start & read once**: Run `start` (mode, `PDF FIGURE PAGES`, 37-icon `QUICKREF`), then read `/app/work/tracefig/source_digest.txt` in ONE `read_file` call (`<= 48 KiB`). Call `show` only if truncated or `--pdf-page FILE N`; `read_image` (or PIL crop) on `pdf_pages/*.png`. Never read `/input` PDFs/tables/SVGs/`case.json` directly (`task.md` ok).
-2. **Write spec JSON** (incremental, **ONE file/turn**, `<= 25 records/file`, `<= 4,000 B` [16k cap]: `01-a.json`, `02-b.json`...; write first 10–15 records immediately—no pre-planning later files; dup labels/aliases ok):
-   - **`generate`**: apparatus, flow, route, pathway (`sym` only if grounded; `fig.legend:{kind:label}` customizes legend).
-   - **`edit-svg` (supplied `/input` SVGs ONLY)**: `SVG INDEX` (`show --svg FILE [48|arrows|ID]`), atomic `svgop` (`op_id,file,do,target,to/new/dx/dy/styles/after/svg,why`); NEVER run `show --svg`/`svgop` on generated `/app/output/*.svg`.
+1. **Start & read once**: Run `start` (mode, `PDF FIGURE PAGES`, 37-icon `QUICKREF`), then read `/app/work/tracefig/source_digest.txt` in ONE call (`<= 48 KiB`). Call `show` only if truncated or `--pdf-page FILE N`; `read_image`/PIL crop on `pdf_pages/*.png`. Never read `/input` PDFs/tables/SVGs/`case.json` directly (`task.md` ok).
+2. **Write spec JSON** (incremental, **ONE new file/turn**, `<= 25 records/file`, `<= 4,000 B` [16k cap]: `01-main.json`, `02-...`; same `id` updates earlier record; dup labels/aliases ok):
+   - **`generate`**: apparatus, flow, route, pathway (`sym` only if grounded; `fig.legend:{kind:label}`).
+   - **`edit-svg` (supplied `/input` SVGs ONLY)**: `SVG INDEX` (`show --svg FILE [48|arrows|ID]`), atomic `svgop` (`op_id,file,do,target,to/new/dx/dy/styles/after/svg,why`); NEVER run `show --svg`/`svgop` on `/app/output/*.svg`.
    - **`chart`**: `/input` or `data/*.csv` -> `kind:"chart"` (verbatim numbers; `N/R` gaps).
    - **`compose`**: `{"t":"fig","id":"F3","name":"figure1","kind":"compose","panels":["F1","F2"],"labels":["(a)","(b)"],"layout":"row|col|grid","title":"...","hide_sources":true}`.
-3. **Build & audit**: Run `build` unpiped (stdout compact; NEVER pipe `head`/`tail`/`grep`). Exports SVG/PDF/300 DPI PNG, audits `K1`–`K6`, `FIGURE` (`>= 6 pt`), `LAYOUT`, `DOM_AUDIT`, prints `TAIL SUMMARY:`, writes `/app/output/{result.json,figure_review.md,reproduce.py,provenance.csv}`. Never open/edit `result.json` or run `python3`/`pdftoppm` after `K2`–`K4` pass.
-4. **Review, always:** View every `/app/output/*.png` (and `*-before-after.png`) with `read_image`. Check `TAIL SUMMARY:`, `CONFLICT`, `NOT IN LEDGER`, `FIGURE`/`LAYOUT`. Fix real gaps/visual defects in one new spec file (`why_change`) and `build`; `undo` steps back one complete build (never loop `undo`).
+3. **Build & audit**: Run `build` unpiped (compact stdout; NEVER pipe `head`/`tail`/`grep`). Exports SVG/PDF/300 DPI PNG, runs `K1`–`K6`, `FIGURE` (`>= 6 pt`), `LAYOUT`, `DOM_AUDIT`, prints `TAIL SUMMARY:`, writes `/app/output/{result.json,figure_review.md,reproduce.py,provenance.csv}`. Never open/edit `result.json` or run `python3`/`pdftoppm` after `K2`–`K4` pass.
+4. **Review, always:** View every `/app/output/*.png` (+ `*-before-after.png`) via `read_image`. Check `TAIL SUMMARY:`, `CONFLICT`, `RELATION REVIEW`, `VALUE REVIEW`, `NOT IN LEDGER`, `FIGURE`/`LAYOUT`, and `figure_review.md`. Fix real gaps/visual issues in a new spec file (`why_change`) and `build`; `undo` steps back one complete build if an edit degrades it or shrinks text `< 6 pt` (never loop `undo`).
 
-## Budget & Stop Rule (64 requests)
+## Budget (64 requests)
 
-Complete visual verification without rushing. Follow `PARACHUTE:` / `NEXT: answer now` at `>= 600 s` or `>= 42` req. Once `status=complete` & `K1`–`K6` pass, `exceptions`/`WARN` are non-blocking—never `sed`-edit specs or rebuild for `exceptions`. Never read `scripts/`/`references/`/`resources/`. All keys are in `QUICKREF` (NEVER call `help` unless build ERROR names `help TOPIC`).
+Read `source_digest.txt` once, write 1–3 spec files (`<= 25 records/file`), `build` unpiped, view PNG(s), refine once if needed, then answer with status, files, and open exceptions. Follow `BUDGET:` / `NEXT: answer now`; after `540 s` (`660 s` on build 1) answer at once. Leave benign `WARN` flags in `exceptions`. `start` prints `QUICKREF` (call `help` only for unlisted fields, e.g. `help ops` / `help records`); never read `/skills/weekly-skill/scripts/`, `references/`, or `resources/`.
 
 ## Records & Quickref (one JSON object per line)
 
@@ -39,16 +39,16 @@ Complete visual verification without rushing. Follow `PARACHUTE:` / `NEXT: answe
 ```
 
 - `fig.kind`: `apparatus|process|flow|route|mechanism|chart|compose`. `layout`: `train|bands|columns|loop|lanes|hub`. `group.kind`: `stage|zone|compartment|container|lane|panel`.
-- `page`: `single`(85), `1.5col`(140), `double`(180), `slide`(254), `poster`(320 mm); use `slide`/`poster` for `>= 18` nodes or wide `row` composites (`>= 6 pt`, `K3`).
-- `chart`: `line|scatter|bar|barh|grouped_bar|stacked_bar|box|violin|heatmap`, `data`(`/input` or `data/*.csv`), `x`, `y`(str/list), `group_by`/`series`, `err`, `xlabel`, `ylabel`, `log_x`/`log_y`, `note`.
-- `edge.kind`: `material|energy|signal|physical|sequence|dependency|recycle|waste|activate|inhibit|catalyze|bind` (`physical`=undirected; bidir=`physical` or 2 opposite edges; `a_port`/`b_port`). `node`: `n`(step#), `tag`, `count`(int), `sym`(37 icons).
-- `ack`/`drop`/`svgop`: `ack` uses exact ID WITHOUT rule code (`"ids":["A03.T"]`, NEVER `"B19 A03.T"`); `{"t":"drop","id":"F1","cascade":true}` removes fig/group+children; `svgop`: `set_text|set_attr|set_style|reverse_arrow|rewire|move|delete|insert` (unique `"op_id"`, `"target":"id"` or `"idx":N`/`occurrence`/`near_id`).
-- Codes: `B01` malformed, `B02` missing ref, `B03` label absent (`alias`), `B04` number absent, `B19` binding conflict (`ack` exact ID), `B29` int `count`, `B30` disconnected, `B31` unlinked step.
+- `page`: `single`(85), `1.5col`(140), `double`(180), `slide`(254), `poster`(320 mm); use `slide`/`poster` for `>= 18` nodes or wide `row` composites (`>= 6 pt`).
+- `chart`: `line|scatter|bar|barh|grouped_bar|stacked_bar|box|violin|heatmap`, `data`, `x`, `y`(str/list), `group_by`/`series`, `err`, `xlabel`, `ylabel`, `log_x`/`log_y`, `note`.
+- `edge.kind`: `material|energy|signal|physical|sequence|dependency|recycle|waste|activate|inhibit|catalyze|bind` (`physical`=undirected; bidir=`physical`/2 opposite edges; `a_port`/`b_port`). `node`: `n`(step#), `tag`, `count`(int), `sym`(37 icons).
+- `ack`/`drop`/`svgop`: `ack` uses exact ID WITHOUT rule code (`"ids":["A03.T"]`, NOT `"B19 A03.T"`); `{"t":"drop","id":"F1","cascade":true}`; `svgop`: `set_text|set_attr|set_style|reverse_arrow|rewire|move|delete|insert` (`op_id`, `target`/`idx`/`occurrence`/`near_id`).
+- Codes: `B01` malformed, `B02` missing ref, `B03` label absent (`alias`), `B04` number absent, `B19` conflict (`ack` exact ID), `B29` int `count`, `B30` disconnected, `B31` unlinked step.
 - Evidence: `s`/`s2` are `[UNIT_ID]` from `source_digest.txt` (no copied quotes). `ev`: `stated`(default), `supported`(`why`), `assumed`(`"draw":true`+`issue`), `derived`.
 
 ## Core Rules
 
 - Source-stated facts only; `alias` is matching-only (NEVER drawn—put visible terms in `label`/`param`). No raw unit IDs in visible text; never repeat `param` in `tag`.
-- Assign `N01, N02, ...` in mention order; link steps via `sequence`(`B31`); connect parts via `edge`/`rel`(`B30`); int `count`(`B29`). `signal`=sensor/control, `energy`=heat/light/power; omit `u` on `pH`/`OD600`. Formulas/species auto-format (no `*`/`<i>`).
+- Assign `N01..` in mention order; link steps via `sequence`(`B31`); connect parts via `edge`/`rel`(`B30`); int `count`(`B29`). `signal`=sensor/control, `energy`=heat/light/power; omit `u` on `pH`/`OD600`. Formulas/species auto-format (no `*`/`<i>`).
 - One language per figure (`alias` for translation). Multi-fig: distinct prefixes (`A01/B01`), finish fig 1 before fig 2, set `"fig"` on groups/nodes. Prefer landscape (`double`/`slide`), 3–6 flat groups; text `< 6 pt` fails `K3`.
-- One `req` per workorder item; log gaps as `issue`, never fabricate. Keep hazardous/dual-use depictions non-operational. If script fails entirely: `help fallback`.
+- One `req` per workorder item; log gaps as `issue`, never fabricate. Keep hazardous/dual-use depictions non-operational. Fallback if script fails: `help fallback`.

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.11 (2026-12-12)
+- Restored `v0.3.0`'s unthrottled Build-1 polish window (`ANSWER_AFTER=540`, `ANSWER_REQUESTS=36`, `STOP_REQUESTS=44`, `time_cut=660` on Build 1) and on-demand `help` policy (`call help only for unlisted fields`, never read `scripts/`/`references/`/`resources/`) in `SKILL.md` and `tracefig.py`, removing the destructive `seconds >= 330` Build-1 stop, `complete_builds >= 2` premature stop, `NEVER call help` ban, and `DO NOT rebuild for exceptions once complete` footer while keeping all zero-downside `v0.4.x` engine fixes and full `v0.4.10` Judge evidence.
+- Fixed three visual P1 details: stripped middle-dot/bullet/dash stage title prefixes (`1 · RNAi screen` -> `RNAi screen`) in `tf_draw._STAGE_PREFIX_RE`, suppressed duplicate `port-label` pills when an incident edge already renders the same label (keeping perimeter port dots and distinct port badges), and cleared inherited `stroke-dasharray` on rewired/reversed manual arrowheads in `tf_edit.patch_svg`.
+
+## 0.4.10 (2026-12-12)
+- Restored full `v0.3.0`-grade Judge-readable evidence in `tf_out.py` on top of the `v0.4.9` (`tf_help=0`, `163 req`, `TrajH 87.53`) engine: raised `figure_review.md` cap from `5.5 KiB` to `18 KiB` so all entities, relations, detailed quantitative `I1–I13` self-checks, and untruncated exception `#unit` IDs render in full.
+- Restored `result.json` `soft_cap=43,500 B` (`< 48 KiB`), full semantic `"quote"` key in `content_map.elements_provenance` (`45–60` items), `build_history[-10:]`, and `human_confirmation.pending` alongside `agent_resolved_acks`.
+
 ## 0.4.9 (2026-12-11)
 - Restored strict `NEVER call help unless build ERROR names help TOPIC` guard in `SKILL.md` and `cmd_start` (and removed the `More: help records.` pointer), eliminating redundant `tf_help` calls while preserving all `v0.4.8` anti-16k incremental-write and `compose_svgs` DOM `min_pt` protections.
 - Aligned `cmd_start` `NEXT:` guidance with immediate 10–15 record incremental writes (removing the leftover `>12 nodes: groups+nodes ONLY` phrasing).

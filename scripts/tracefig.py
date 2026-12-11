@@ -32,10 +32,10 @@ DIGEST_DATA_MAX_BYTES = 4096
 DIGEST_METHODS_SCARCITY_BYTES = 4096
 DIGEST_PROMOTE_BODY_BYTES = 20480
 COMMAND_SECONDS = float(os.environ.get("TRACEFIG_COMMAND_SECONDS") or 40.0)
-ANSWER_AFTER = 600
+ANSWER_AFTER = 540
 REQUEST_LIMIT = 64         # model requests the platform allows for one case
-ANSWER_REQUESTS = 42       # estimated requests from which Late-Clock Parachute activates
-STOP_REQUESTS = 42         # estimated requests from which every build stops and answers (or undoes)
+ANSWER_REQUESTS = 36       # estimated requests from which a complete build says "answer now"
+STOP_REQUESTS = 44         # estimated requests from which every build says to stop and answer
 
 CHECKLISTS = {
   "apparatus": "parts and their counts; interfaces (inlet, outlet, ports); what connects to what; flow direction; "
@@ -1160,14 +1160,14 @@ def cmd_start(paths, argv):
         'field(name,value); issue.type=missing_parameter|missing_data|conflicting_information|ambiguous|undecidable; '
         'req.status=met|partial|not_applicable|blocked.')
   lines.extend(qref)
-  lines.append("SPEC FOLDER: %s (incremental ONE file/turn, <= 20 records [16k cap]; write first 10-15 records in 01-a.json immediately; NEVER call help unless build ERROR asks; build unpiped)" % paths.spec.replace("\\", "/"))
+  lines.append("SPEC FOLDER: %s (one NEW file/turn, <= 25 records/file [16k cap]; call help only for unlisted fields e.g. help ops / help records; never read scripts/; build unpiped)" % paths.spec.replace("\\", "/"))
   if info["supplied_svg"] and (extra_gen or want_chart):
     nxt = ("read_file %s (one call), write ONLY %s/01-main.json (ONE file/turn, <= 25 records), finish 02-... across turns, then unpiped: %s build"
          % (dpos, paths.spec.replace("\\", "/"), prefix))
   elif info["supplied_svg"]:
     nxt = "read_file %s (one call), write svgop + req in %s/01-main.json (ONE file/turn), then unpiped: %s build" % (dpos, paths.spec.replace("\\", "/"), prefix)
   else:
-    nxt = "read_file %s (one call), write first 10-15 records in %s/01-main.json immediately (ONE file/turn, <= 25 records), split remaining across 02-..., then unpiped: %s build" % (dpos, paths.spec.replace("\\", "/"), prefix)
+    nxt = "read_file %s (one call), write spec files in %s/01-main.json, 02-... (ONE new file/turn, <= 25 records/file), then unpiped: %s build" % (dpos, paths.spec.replace("\\", "/"), prefix)
   emit(lines, nxt)
   return 0
 
@@ -1694,23 +1694,18 @@ def report(paths, state, units, ledger, result, gates, status, unknown, items, t
   lines = ["%s: status %s (reported as %s), build %d, generation %s, t+%ds/900s, est ~%d/%d requests" % (
     title, status, result.get("status"), state.get("builds", 0), state.get("generation"), seconds, est, REQUEST_LIMIT)]
   complete_builds = sum(1 for h in state.get("build_history", []) if h.get("status") == "complete")
-  late_clock = (seconds >= ANSWER_AFTER) or (est >= STOP_REQUESTS)
-  if late_clock and status == "complete":
-    lines.append("BUDGET: PARACHUTE — est ~%d/%d requests, t+%ds/900s. Status is complete; answer now and do not rebuild." % (
+  time_cut = 660 if (complete_builds <= 1 and est < 24) else ANSWER_AFTER
+  late_clock = (seconds > time_cut) or (est >= STOP_REQUESTS)
+  if status == "complete" and (est >= ANSWER_REQUESTS or seconds > time_cut or complete_builds >= 3 or (state.get("builds", 0) >= 6 and complete_builds >= 2)):
+    lines.append("BUDGET: est ~%d/%d requests, t+%ds/900s. Status is complete; answer now and do not rebuild." % (
       est, REQUEST_LIMIT, seconds))
-  elif late_clock and status != "complete":
+  elif status != "complete" and late_clock:
     if target is not None:
-      lines.append("BUDGET: PARACHUTE — est ~%d/%d requests, t+%ds/900s. Run `%s undo` to restore complete build %d, then answer now." % (
+      lines.append("BUDGET: est ~%d/%d requests, t+%ds/900s. Run `%s undo` to restore complete build %d, then answer now." % (
         est, REQUEST_LIMIT, seconds, prefix, target))
     else:
-      lines.append("BUDGET: PARACHUTE — est ~%d/%d requests, t+%ds/900s. Answer now with status %s and open exceptions." % (
+      lines.append("BUDGET: est ~%d/%d requests, t+%ds/900s. Answer now with status %s and open exceptions." % (
         est, REQUEST_LIMIT, seconds, result.get("status")))
-  elif complete_builds >= 2 and status == "complete" and not worse:
-    lines.append("BUDGET: VERIFIED COMPLETE (%d complete builds, est ~%d/%d requests, t+%ds/900s). View updated PNG once, then answer now — do NOT edit old spec files, run svgop on /app/output/*.svg, or rebuild for non-blocking exceptions/WARNs." % (
-      complete_builds, est, REQUEST_LIMIT, seconds))
-  elif status == "complete" and not worse and seconds >= 330:
-    lines.append("BUDGET: COMPLETE & LATE (complete build %d, est ~%d/%d requests, t+%ds/900s). View output PNGs once; unless a real P0 visual/factual defect exists, answer now instead of extra polish." % (
-      complete_builds, est, REQUEST_LIMIT, seconds))
   if worse:
     lines.append("UNDO: this build is worse than complete build %d%s. Run `%s undo` to put its spec files back and rebuild in one step." % (
       target, " (smallest text %.1f pt)" % shot["smallest_pt"] if shot.get("smallest_pt") else "", prefix))
@@ -1779,7 +1774,7 @@ def report(paths, state, units, ledger, result, gates, status, unknown, items, t
                  "; %d edge crossing(s)" % ec if ec else "",
                  " View the PNG to verify visual clarity." if ec > 2 else ""))
     dom = item.get("dom_issues")
-    if isinstance(dom, dict) and dom.get("n") and complete_builds <= 1 and not late_clock:
+    if isinstance(dom, dict) and dom.get("n") and complete_builds <= 1 and est < ANSWER_REQUESTS and not late_clock:
       dparts = []
       for dk, dlbl in (("text_clip", "clip"), ("text_text", "overlap"), ("text_border", "border")):
         if dom.get(dk):
@@ -1878,30 +1873,24 @@ def report(paths, state, units, ledger, result, gates, status, unknown, items, t
     pub_short = ((result.get("runtime") or {}).get("publication_note") or "new generation failed checks")[:140]
     nxt = "DO NOT rerun build unchanged — generation %s was NOT PUBLISHED (%s). Fix the cause in a NEW spec file in %s, then run: %s build" % (
       state.get("pending_generation"), pub_short, spec, prefix)
-  elif title.startswith("UNDO"):
+  elif est >= ANSWER_REQUESTS or complete_builds >= 3 or (state.get("builds", 0) >= 6 and complete_builds >= 2) or title.startswith("UNDO"):
     nxt = ("answer now (est ~%d/%d requests, build %d): status %s, files in %s, open exceptions in result.json. "
-         "Complete build restored; K2/K3/K4 already verified PDF/PNG/result.json — do NOT loop undo or run python3/pdftoppm." % (
+         "The figure is complete; K2/K3/K4 already verified PDF/PNG/result.json — WARN flags never lower the status, do NOT loop undo or run python3/pdftoppm." % (
            est, REQUEST_LIMIT, state.get("builds", 0), result.get("status"), out))
-  elif complete_builds <= 1 and seconds < 330:
+  elif complete_builds <= 1:
     gap_hint = "check NOT IN LEDGER above (put any missing named parts, instruments, standards, materials or key measured values into node labels or params, NEVER alias only); " if missing else ""
     views = list(all_pngs)
     view_hint = ("view %s; " % ", ".join("%s/%s" % (out, v) for v in views)) if views else ""
-    nxt = ("review every line above; %s%scorrect real defects in one new spec file and run unpiped: %s build (do NOT run svgop on /app/output/*.svg). If all requested items are already drawn cleanly, answer now with "
+    nxt = ("review every line above; %s%scorrect real gaps or visual defects in one new spec file and run unpiped: %s build (do NOT run svgop on /app/output/*.svg). If all requested items are already drawn cleanly, answer with "
          "status %s and the files" % (gap_hint, view_hint, prefix, result.get("status")))
   elif alias_only and complete_builds <= 2:
     nxt = ("ALIAS ONLY items (%s) are invisible on the SVG/PNG; move needed items from alias into node labels or params "
          "in one new spec file in %s and run unpiped: %s build" % (", ".join(alias_only[:6]), spec, prefix))
-  elif (complete_builds >= 2 or (complete_builds >= 1 and seconds >= 330)) and status == "complete" and not conflicts and not failed:
-    views = list(all_pngs)
-    view_hint = ("view %s once if not yet viewed, then " % ", ".join("%s/%s" % (out, v) for v in views)) if views else ""
-    nxt = ("%sanswer now (complete build %d, est ~%d/%d requests, t+%ds): status %s; files in %s; open exceptions in result.json. "
-         "All blocking checks passed and K2/K3/K4 verified PDF/PNG/result.json — STOP without cosmetic edits, python3, or pdftoppm." % (
-           view_hint, complete_builds, est, REQUEST_LIMIT, seconds, result.get("status"), out))
   else:
     views = list(all_pngs)
     view_hint = ("view %s to verify updates, then " % ", ".join("%s/%s" % (out, v) for v in views)) if views else ""
     nxt = ("%sanswer now (est ~%d/%d requests): status %s; files in %s; say what remains open (see exceptions in result.json). "
-         "K2/K3/K4 verified PDF/PNG/result.json — rebuild only for a real visual/factual defect, never for WARN or python3/pdftoppm re-checks." % (
+         "K2/K3/K4 verified PDF/PNG/result.json — rebuild once more only for a real visual/factual defect or missing workorder item, never for WARN flags or python3/pdftoppm re-checks." % (
            view_hint, est, REQUEST_LIMIT, result.get("status"), out))
   chk_s = " ".join("%s=%s" % (g["id"], "pass" if g["result"] == "pass" else g["result"]) for g in gates)
   deliver_f = [n for n in sorted(result.get("files", {})) if not n.endswith(".spec.json")]
@@ -1917,7 +1906,7 @@ def report(paths, state, units, ledger, result, gates, status, unknown, items, t
   exc_list = result.get("exceptions") if isinstance(result.get("exceptions"), list) else []
   fail_bits = "; ".join("%s:%s" % (g["id"], g["detail"][:70]) for g in gates if g["result"] != "pass")
   tail_next = nxt if len(nxt) <= 200 else (nxt[:197] + "...")
-  exc_note = " (non-blocking audit log — DO NOT rebuild for exceptions once complete)" if (status == "complete" and not conflicts and exc_list) else ""
+  exc_note = " (source gaps; never lower status)" if (status == "complete" and not conflicts and exc_list) else ""
   pub_tail = (" | NOT_PUBLISHED=%s" % (((result.get("runtime") or {}).get("publication_note") or "failed checks")[:140])) if state.get("pending_generation") else ""
   tail_footer = [
     "TAIL SUMMARY: status=%s (reported=%s) | checks=%s | files=%s%s" % (status, result.get("status"), chk_s, files_s, pub_tail),

@@ -44,7 +44,7 @@ _COMPARTMENT_PALETTES = {
 }
 
 DEFAULT_STYLE = {
-  "version": "0.4.9",
+  "version": "0.4.11",
   "pages": {"single": 85, "1.5col": 140, "double": 180, "slide": 254, "poster": 320},
   "max_height_mm": 240,
   "margin_mm": 4,
@@ -4504,7 +4504,7 @@ _STAGE_PREFIX_RE = re.compile(
   u"^\\s*(?:"
   u"[\\(\uff08]\\s*\\d+\\s*[\\)\uff09]\\s*"
   u"|(?:Phase|Stage|Step|\u9636\u6bb5|\u6b65\u9aa4)\\s*(?:\\d+|[\u4e00\u4e8c\u4e09\u56db\u4e94\u516d\u4e03\u516b\u4e5d\u5341]+)\\s*[\\.\u00b7:\uff1a\u3001\\-\u2014]?\\s+"
-  u"|\\d+\\s*[\\.\\):\uff1a\u3001\\-]\\s*"
+  u"|\\d+\\s*[\\.\\):\uff1a\u3001\\-\u2013\u2014\u00b7\u2022]\\s*"
   u")",
   re.I,
 )
@@ -5343,6 +5343,7 @@ def render_figure(ledger, fig, style=None, units=None):
   drawn_ports = {}
   named_port_marks = []
   seen_port_marks = set()
+  port_edge_labels = {}
   rendered_edge_segs = []
   _generic_port_skip = frozenset(("", "left", "right", "top", "bottom", "in", "out"))
   layer("edges")
@@ -5369,9 +5370,13 @@ def render_figure(ledger, fig, style=None, units=None):
       ):
         _praw = str(record.get(_pf) or "").strip()
         _pkey = tf_core.port_key(_praw)
-        if _pkey not in _generic_port_skip and (_nid, _pkey) not in seen_port_marks:
-          seen_port_marks.add((_nid, _pkey))
-          named_port_marks.append((_nid, _pkey, _praw, _pt, _adj, look["stroke"], _is_tgt))
+        if _pkey not in _generic_port_skip:
+          _elbl = tf_core.squeeze(str(item.get("label") or ""))
+          if _elbl:
+            port_edge_labels.setdefault((_nid, _pkey), set()).add(_elbl)
+          if (_nid, _pkey) not in seen_port_marks:
+            seen_port_marks.add((_nid, _pkey))
+            named_port_marks.append((_nid, _pkey, _praw, _pt, _adj, look["stroke"], _is_tgt))
     line_end, marker_svg, marker_kind = _edge_terminal(item["kind"], points[-1], points[-2], look["stroke"], scale, look)
     line = points[:-1] + [line_end]
     a_lbl = (ledger.get(record["a"]) or {}).get("label", record["a"])
@@ -5674,6 +5679,10 @@ def render_figure(ledger, fig, style=None, units=None):
     for _nid, _pkey, _praw, _pt, _adj, _pstk, _is_tgt in named_port_marks:
       _ptxt = _praw.replace("_", " ").strip()
       if not _ptxt or len(_ptxt) > 18:
+        continue
+      _psq = tf_core.squeeze(_ptxt)
+      _inc_lbls = port_edge_labels.get((_nid, _pkey))
+      if _psq and _inc_lbls and any(_psq == _el or _psq in _el for _el in _inc_lbls):
         continue
       _pw = text_width(_ptxt, p_svg_px) + S(7.0)
       _ph = p_svg_px * 1.34
