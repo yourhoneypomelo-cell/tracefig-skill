@@ -11,7 +11,7 @@ import re
 import time
 import unicodedata
 
-VERSION = "0.4.12"
+VERSION = "0.4.13"
 MIN_TEXT_PT = 6.0          # smallest text a delivered figure may show (gating, K3)
 MAX_PAGE_HEIGHT_MM = 297.0
 
@@ -4032,6 +4032,30 @@ def not_in_ledger(ledger, units, lexicon, limit=16):
     (t, re.compile(r"(?<![a-z])%s(?![a-z])" % re.escape(t)) if re.search(r"[a-z]", t) else re.compile(re.escape(t)))
     for t in (norm(x) for x in (lexicon or {}).get("steps", [])) if t and t not in used_steps
   ]
+  # M1 workorder/task named-entity priority: scan task & workorder first so explicit named
+  # instruments/brands/models (e.g. Labfors 5, LSP01-2AY, PiperION-A25) never drop past ncap.
+  _wo_sd_re = re.compile(r"\b([A-Z][a-z]{3,}) (\d)\b")
+  _wo_sd_skip = frozenset(("table", "figure", "panel", "stage", "step", "phase", "part", "case", "group", "band", "tier", "trial", "model", "type", "level", "layer", "round", "build", "version", "sample", "batch", "days", "hours", "week", "month", "year", "section", "chapter", "sheet", "column", "block", "route", "channel"))
+  wo_task_units = [u for u in units.items if u["kind"] in ("task", "workorder")]
+  for unit in wo_task_units:
+    raw_text = unit["text"]
+    wo_names = list(names_in(raw_text))
+    for m in _wo_sd_re.finditer(raw_text):
+      w0 = m.group(1).lower()
+      if w0 not in NOT_A_NAME and w0 not in _PUB_NOISE_WORDS and w0 not in _wo_sd_skip:
+        cand_n = m.group(0)
+        if cand_n not in wo_names:
+          wo_names.append(cand_n)
+    for name in wo_names:
+      key, toks = squeeze(name), name.split()
+      first = norm(toks[0]) if toks else ""
+      bkey = first if (len(first) >= 4 and first not in ("astm", "ieee", "west", "smooth")) else ""
+      bdrawn = bool(bkey and not re.search(r"\d", name) and re.search(r"(?<![a-z])%s(?![a-z])" % re.escape(bkey), visible))
+      if key and key not in used_squeezed and key not in seen_named and not bdrawn and (not bkey or bkey not in seen_brands):
+        seen_named.add(key)
+        if bkey:
+          seen_brands.add(bkey)
+        named_items.append("%s in %s" % (name, unit["id"]))
   reading = sorted((u for u in units.sentences() if u["kind"] in ("material", "text", "pdf") and section_rank(u) < 9), key=section_rank)[:220]
   has_vis_cjk = has_cjk(visible)
   for unit in reading:

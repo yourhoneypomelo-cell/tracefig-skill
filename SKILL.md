@@ -5,7 +5,7 @@ description: "Use for every scientific figure task (科研绘图、图稿生成�
 
 # TraceFig: source-bound figure compiler
 
-Version 0.4.12. Offline only; no subagents, web, or task-list tools.
+Version 0.4.13. Offline only; no subagents, web, or task-list tools.
 Compiles `/input` into checked editable scientific figures (apparatus, flow, route, bio pathway, chart, SVG edit) + `/app/output/result.json` + `figure_review.md`.
 Run `python3 /skills/weekly-skill/scripts/tracefig.py <start|build|undo>` (follow `NEXT:`).
 
@@ -18,7 +18,7 @@ Run `python3 /skills/weekly-skill/scripts/tracefig.py <start|build|undo>` (follo
    - **`chart`**: `/input` or `data/*.csv` -> `kind:"chart"` (verbatim numbers; `N/R` gaps).
    - **`compose`**: `{"t":"fig","id":"F3","name":"figure1","kind":"compose","panels":["F1","F2"],"labels":["(a)","(b)"],"layout":"row|col|grid","title":"...","hide_sources":true}`.
 3. **Build & audit**: Run `build` unpiped (compact stdout; NEVER pipe `head`/`tail`/`grep`). Exports SVG/PDF/300 DPI PNG, runs `K1`–`K6`, `FIGURE` (`>= 6 pt`), `LAYOUT`, `DOM_AUDIT`, prints `TAIL SUMMARY:`, writes `/app/output/{result.json,figure_review.md,reproduce.py,provenance.csv}`. Never open/edit `result.json` or run `python3`/`pdftoppm` after `K2`–`K4` pass.
-4. **Review, always:** View every `/app/output/*.png` (+ `*-before-after.png`) via `read_image`. Check `TAIL SUMMARY:`, `CONFLICT`, `RELATION REVIEW`, `VALUE REVIEW`, `NOT IN LEDGER`, `FIGURE`/`LAYOUT`, and `figure_review.md`. Fix real gaps/visual issues in a new spec file (`why_change`) and `build`; `undo` steps back one complete build if an edit degrades it or shrinks text `< 6 pt` (never loop `undo`).
+4. **Review, always:** View primary `/app/output/*.png` via `read_image` (skip `*-before-after` except `edit-svg`). Check `TAIL SUMMARY:`, `CONFLICT`, `RELATION REVIEW`, `VALUE REVIEW`, `NOT IN LEDGER`, `FIGURE`/`LAYOUT`, and `figure_review.md`. Fix real gaps/visual defects in one new spec file (`why_change`) and `build`; `undo` steps back one complete build if degraded or `< 6 pt` (never loop `undo`).
 
 ## Budget (64 requests)
 

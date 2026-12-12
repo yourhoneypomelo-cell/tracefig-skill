@@ -1,6 +1,6 @@
 # TraceFig Method Specification
 
-Version 0.4.12. Structured methodology, export parameters, innovation boundaries, and shareable visual design guidelines for source-bound scientific diagrams and quantitative charts.
+Version 0.4.13. Structured methodology, export parameters, innovation boundaries, and shareable visual design guidelines for source-bound scientific diagrams and quantitative charts.
 
 ## 1. 实体抽取与一跳摘要 (Entity Extraction & Digest Intake)
 
@@ -38,7 +38,7 @@ Version 0.4.12. Structured methodology, export parameters, innovation boundaries
 
 ## 6. Innovation Boundary & Known Limits
 
-| Criterion | Freehand LLM SVG | Graphviz / Mermaid | matplotlib / TikZ | **TraceFig (v0.4.12)** |
+| Criterion | Freehand LLM SVG | Graphviz / Mermaid | matplotlib / TikZ | **TraceFig (v0.4.13)** |
 | --- | --- | --- | --- | --- |
 | Source grounding | Prone to invented values | None | None | **Ledger IR (`s`/`s2`), `B03`/`B04`/`B19`/`B20`, `plotted_equals_source`** |
 | Flow/port/step audit | None | Syntax only | None | **Blocking `CONFLICT` rules (`B09`, `B22`, `B26`, `B29`–`B31`, `K6`)** |

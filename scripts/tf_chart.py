@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""TraceFig lean chart engine (v0.4.12). Stdlib + optional matplotlib; zero <polygon>/A-arc. Py3.8."""
+"""TraceFig lean chart engine (v0.4.13). Stdlib + optional matplotlib; zero <polygon>/A-arc. Py3.8."""
 import sys
 sys.dont_write_bytecode = True
 import argparse, csv, hashlib, importlib.util, io, json, math, os, re, subprocess, tempfile  # noqa: E402
@@ -9,7 +9,7 @@ from xml.sax.saxutils import escape as _E, quoteattr as _Q  # noqa: E402
 try: import tf_core  # noqa: E402
 except ImportError: tf_core = None
 
-VERSION = CHART_VERSION = "0.4.12"
+VERSION = CHART_VERSION = "0.4.13"
 PX_PER_MM, PX_PER_PT = 96. / 25.4, 96. / 72.
 CHART_TYPES = ("line", "bar", "grouped_bar", "stacked_bar", "barh", "scatter")
 PAGE_WIDTHS_MM = {"single": 85., "1.5col": 140., "double": 180., "slide": 254., "poster": 320.}

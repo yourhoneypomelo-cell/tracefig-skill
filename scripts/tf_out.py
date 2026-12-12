@@ -4745,7 +4745,47 @@ DOM_COLLISION_JS = """() => {
       }
     }
   }
-  return {n: clip.length + tt.length + tb.length, text_clip: clip, text_text: tt, text_border: tb};
+  const ct = [];
+  if (!root.hasAttribute('data-tracefig')) {
+    const moved = items.filter(it => /translate\\s*\\(/i.test(it.el.getAttribute('transform') || '') && it.b.width >= 10 && it.b.height >= 6);
+    if (moved.length) {
+      const paths = [];
+      for (const pel of root.querySelectorAll('path,polyline,line')) {
+        if (pel.closest('defs,clipPath,mask,symbol,marker')) continue;
+        const pcs = getComputedStyle(pel);
+        if (pcs.display === 'none' || pcs.visibility === 'hidden' || pcs.stroke === 'none' || parseFloat(pcs.strokeWidth || '0') <= 0) continue;
+        if (pcs.fill && pcs.fill !== 'none' && pcs.fill !== 'rgba(0, 0, 0, 0)' && pcs.fill !== 'transparent') continue;
+        const pb = pel.getBoundingClientRect();
+        if (!pb || (pb.width < 8 && pb.height < 8)) continue;
+        try {
+          if (typeof pel.getTotalLength === 'function') {
+            const tot = pel.getTotalLength();
+            if (tot >= 12) paths.push({pel, pb, tot, ctm: pel.getScreenCTM()});
+          }
+        } catch (e) {}
+      }
+      for (const it of moved) {
+        if (ct.length >= 4) break;
+        const b = it.b;
+        const x0 = b.left + 2.0, x1 = b.right - 2.0, y0 = b.top + 1.5, y1 = b.bottom - 1.5;
+        if (x1 <= x0 || y1 <= y0) continue;
+        let hit = false;
+        for (const p of paths) {
+          if (p.pb.right < x0 || p.pb.left > x1 || p.pb.bottom < y0 || p.pb.top > y1 || !p.ctm) continue;
+          const steps = 16;
+          for (let k = 1; k < steps; k++) {
+            const pt = p.pel.getPointAtLength((p.tot * k) / steps);
+            const sx = pt.x * p.ctm.a + pt.y * p.ctm.c + p.ctm.e;
+            const sy = pt.x * p.ctm.b + pt.y * p.ctm.d + p.ctm.f;
+            if (sx >= x0 && sx <= x1 && sy >= y0 && sy <= y1) { hit = true; break; }
+          }
+          if (hit) break;
+        }
+        if (hit) ct.push("'" + it.txt.slice(0, 28) + "'");
+      }
+    }
+  }
+  return {n: clip.length + tt.length + tb.length, text_clip: clip, text_text: tt, text_border: tb, curve_touch: ct};
 }"""
 
 

@@ -1,6 +1,6 @@
 # TraceFig Official Rubric Evidence Map
 
-Version 0.4.12. Maps all 16 official scoring items across 5 evaluation dimensions (100 base points) plus the public GitHub bonus (+5 points) to TraceFig package files, commands, checks, and `/app/output/` deliverables.
+Version 0.4.13. Maps all 16 official scoring items across 5 evaluation dimensions (100 base points) plus the public GitHub bonus (+5 points) to TraceFig package files, commands, checks, and `/app/output/` deliverables.
 
 ## 1. Official 16-Item Scoring Map (+5 GitHub Bonus)
 
@@ -19,7 +19,7 @@ Version 0.4.12. Maps all 16 official scoring items across 5 evaluation dimension
 | 11 | Reliability (10) | Invocation & UX (3) | `SKILL.md` (`<= 6.2 KiB`, 3-verb spine, `description <= 500` UTF-16, `Review, always:`, no-script guardrail), `tracefig.py` (`NEXT:` & `TAIL SUMMARY:`, `help`) | `preflight` (`PREFLIGHT_OK`), clean 4-step workflow (`start` -> `source_digest.txt` -> `build` -> review) |
 | 12 | Reliability (10) | Run stability (4) | `tf_draw.py` (deterministic SVG, 37 `<path>` icons), `tf_chart.py` (`TRACEFIG_NO_MPL=1` fallback), `tf_out.py` (multi-backend fallback, `fitz_svg`), `undo`, Py3.8 PEP-604 AST gate | `I5` byte determinism, `I2` embedded fonts, `K2`/`K3` without browser, lossless `<= 48 KB` `result.json` |
 | 13 | Reliability (10) | Exception handling (3) | `tf_out.py` (`exception_scan`, neutral wording), `tf_core.py` (`input_unreadable`, `B04` withhold, `B25` rollback), `tf_chart.py` (`missing_data`) | `exceptions` with non-null actions, `exception_scan`, `uncertainty`, `status_meaning`, `crash()` handler |
-| 14 | Ecosystem (10) | Documentation (3) | `README.md` (Mermaid), `SKILL.md`, `SUBMISSION.md` (3 headings), `REVIEWER_GUIDE.md`, `CHANGELOG.md`, `LICENSE.txt`, `references/*.md`, `examples/README.md` | Complete install, 4-modality routing, export parameters, minimal example, limits, version `0.4.12` parity (`preflight`) |
+| 14 | Ecosystem (10) | Documentation (3) | `README.md` (Mermaid), `SKILL.md`, `SUBMISSION.md` (3 headings), `REVIEWER_GUIDE.md`, `CHANGELOG.md`, `LICENSE.txt`, `references/*.md`, `examples/README.md` | Complete install, 4-modality routing, export parameters, minimal example, limits, version `0.4.13` parity (`preflight`) |
 | 15 | Ecosystem (10) | Resource reusability (4) | `resources/symbols.json` (37), `layouts.json` (6), `styles.json`, `lexicon.json`, `examples/synthetic-cases.json`, `tf_out.py export` CLI | Reusable standalone SVG exporter + `K1`–`K3` checker, runtime-extensible JSON symbol/layout libraries |
 | 16 | Ecosystem (10) | Sharing value (3) | `references/method.md` (Dual-Encoded Legend spec, empirical lessons, 3-mode matrix), `references/failure-catalog.md` | Standalone CVD/grayscale-safe legend specification, failure catalog, honest scope boundaries |
 | Bonus | GitHub (+5) | Public repo link (+5) | `GITHUB_URL.txt` (pinned public tag URL at root) | Anonymous HTTP 200 parity, zero secrets/symlinks, within package byte/file limits (`preflight`) |

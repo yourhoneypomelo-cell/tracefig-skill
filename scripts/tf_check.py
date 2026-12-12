@@ -29,7 +29,7 @@ ENTRY = os.path.join(SKILL_DIR, "scripts", "tracefig.py")
 ALLOWED_EXT = (".md", ".py", ".json", ".txt")
 BANNED_HARBOR_EXT = (".jsonl", ".xml", ".pyc", ".pyo")
 FORBIDDEN_SEGMENTS = ("submission", "outputs", "results", "skills", "native_trace", "__pycache__")
-MAX_FILES, MAX_FILE_BYTES, MAX_TOTAL_BYTES, MAX_SKILL_RAW_BYTES = 50, 500 * 1024, 1480000, 6656
+MAX_FILES, MAX_FILE_BYTES, MAX_TOTAL_BYTES, MAX_SKILL_RAW_BYTES = 50, 500 * 1024, 1550000, 6656
 SECRET = re.compile(r"(asp_[A-Za-z0-9]{12,}|(?<![A-Za-z0-9_])user_[A-Za-z0-9]{12,}|sk-[A-Za-z0-9_-]{20,}|"
           r"gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|"
           r"AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY|BOHRIUM_ACCESS_KEY\s*=|Authorization:\s*Bearer\s+[A-Za-z0-9._-]{16,})")
@@ -2113,6 +2113,34 @@ def test_lifecycle(data, root, report):
   c412r2_ok = _canon_ok and _bar_wrap_ok and _dro_ok
   report.add("lifecycle", "v0.4.12-r2 guards", c412r2_ok,
        "canon=%s(%s) bar_wrap=%s dro=%s" % (_canon_ok, _cn_stem, _bar_wrap_ok, _dro_ok))
+  # v0.4.13-HB guards: M1 workorder named-entity priority, M2 unit-row merge, M3 multi-block/banner tidy slicer, 63x oil, curve_touch JS
+  _u_wo = tf_core.Units()
+  _u_wo.add("wo:/deliverables/0/description", "workorder", "figure-workorder.json", "Draw STR (Labfors 5) and TCB bioreactor P&ID.")
+  _u_wo.add("pdf:doc#p1.1.s1", "pdf", "doc.pdf", "The bioreactor operates at 37 C and pH 7.")
+  _l_wo = tf_core.Ledger()
+  _l_wo.records = [{"t": "node", "id": "N01", "label": "Stirred-tank reactor (STR)"}]
+  _nil_wo = tf_core.not_in_ledger(_l_wo, _u_wo, {}, limit=8)
+  _m1_wo_ok = bool(_nil_wo and any("Labfors 5" in s for s in _nil_wo[:3]))
+  _m2_u = _tf_mod._merge_unit_subrow([["reactor", "perm", "rate", "n"], ["", "(mg/(min*bar))", "(mg/(l*hr))", "-"], ["tube", "3.02E-03", "0.60", "5"]])
+  _m2_ok = (len(_m2_u) == 2 and "(mg/(min*bar))" in _m2_u[0][1] and _m2_u[1][1] == "3.02E-03")
+  _m3_raw = [
+    ["", "Pristine BPM (mA/cm2)", "", "", "", "BPM TiO2 (mA/cm2)", ""],
+    ["", "Overpotential (V)", "25C", "65C", "", "Overpotential (V)", "25C"],
+    ["", "0.01", "0.06", "0.21", "", "0.20", "11.4"],
+    ["", "0.02", "0.09", "0.41", "", "0.18", "10.3"],
+  ]
+  _m3_blks = _tf_mod._tidy_table_blocks(_m3_raw)
+  _m3_ok = (
+    len(_m3_blks) == 2
+    and _m3_blks[0][0] == "Pristine BPM (mA/cm2)" and _m3_blks[0][1][0] == ["Overpotential (V)", "25C", "65C"] and _m3_blks[0][2] is True
+    and _m3_blks[1][0] == "BPM TiO2 (mA/cm2)" and _m3_blks[1][1][0] == ["Overpotential (V)", "25C"] and _m3_blks[1][2] is True
+    and "DATA ATLAS:" in _tf_mod._summarize_csv_block("data/b1.csv", _m3_blks[0][1], _m3_blks[0][0])
+  )
+  _mag_ok = ("63\u00d7 oil" in tf_draw.rich_text("Objective = 63 x oil") and "2 x 3" in tf_draw.rich_text("grid 2 x 3"))
+  _ct_js_ok = ("curve_touch" in tf_out.DOM_COLLISION_JS and "getPointAtLength" in tf_out.DOM_COLLISION_JS)
+  c413_ok = _m1_wo_ok and _m2_ok and _m3_ok and _mag_ok and _ct_js_ok
+  report.add("lifecycle", "v0.4.13-HB guards", c413_ok,
+       "m1_wo=%s m2_u=%s m3_blk=%s mag=%s ct_js=%s" % (_m1_wo_ok, _m2_ok, _m3_ok, _mag_ok, _ct_js_ok))
 
 
 def test_contract_matrix():

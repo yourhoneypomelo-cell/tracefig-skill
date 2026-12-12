@@ -44,7 +44,7 @@ _COMPARTMENT_PALETTES = {
 }
 
 DEFAULT_STYLE = {
-  "version": "0.4.12",
+  "version": "0.4.13",
   "pages": {"single": 85, "1.5col": 140, "double": 180, "slide": 254, "poster": 320},
   "max_height_mm": 240,
   "margin_mm": 4,
@@ -2408,8 +2408,15 @@ def _format_var_subscripts(seg):
   return "".join(out)
 
 
+_MAG_X_RE = re.compile(r"\b(\d+(?:\.\d+)?)\s*[xX]\s*(oil|water|air|dry|objective|mag(?:nification)?)\b")
+
+
 def _format_units(seg, prev_char=" "):
-  if not seg or not re.search(u"[0-9_\u03b1-\u03c9\u00b5\u0394\u207b]", seg):
+  if not seg:
+    return ""
+  if "x" in seg or "X" in seg:
+    seg = _MAG_X_RE.sub(lambda m: m.group(1) + u"\u00d7 " + m.group(2), seg)
+  if not re.search(u"[0-9_\u03b1-\u03c9\u00b5\u0394\u207b]", seg):
     return escape(seg)
   # Subscripted compound negative-exponent units such as g_Bio-1, g_Sub-1 -> g<tspan>Bio</tspan>⁻¹
   sub_hits = []
@@ -4865,7 +4872,8 @@ def place_labels(figure, boxes, px, titles=None):
       wrap_pen = 1.8 if nl > 1 else 0.0
       border_pen = (25.0 if frame_hit else 0.0) + (20.0 if tick_frame else 0.0) + (28.0 if tick_cross else 0.0)
       # Penalize cramped 3-sided pockets (tight against node box, own elbow bend, neighboring line, or sibling edge pill, D48)
-      cramp_pen = (max(0.0, 8.0 - d_box) * 2.2 + max(0.0, 7.0 - d_self_other) * 2.0
+      # Stronger graze penalty when d_box < 5.5 px so edge pills do not kiss card borders (v0.4.13-HB)
+      cramp_pen = (max(0.0, 8.0 - d_box) * 2.4 + max(0.0, 5.5 - d_box) * 4.5 + max(0.0, 7.0 - d_self_other) * 2.0
                          + max(0.0, 8.5 - d_other) * 1.8 + max(0.0, 4.5 - d_own) * 2.2
                          + max(0.0, 6.5 - min_placed_sep[ci]) * 2.5)
       vert_bonus = 4.5 if (vert and w_v >= 40.0) else (1.5 if vert else 0.0)
@@ -4880,11 +4888,12 @@ def place_labels(figure, boxes, px, titles=None):
     chosen = None
     for box_pad, seg_pad, chk_frame, chk_tick, req_tip in (
       (6.5, 4.5, True, True, 16.0),
-      (4.0, 3.5, True, True, 16.0),
-      (2.5, 2.2, True, True, 14.0),
-      (1.5, 1.2, True, True, 10.0),
-      (0.8, 0.6, True, True, 7.0),
-      (0.6, 0.8, True, False, 4.0),
+      (4.5, 3.5, True, True, 16.0),
+      (3.5, 2.8, True, True, 14.0),
+      (2.5, 2.0, True, True, 12.0),
+      (1.8, 1.2, True, True, 9.0),
+      (1.0, 0.7, True, True, 6.0),
+      (0.6, 0.6, True, False, 3.0),
       (0.2, 0.5, False, False, 0.0),
       (0.1, 0.35, False, False, 0.0),
     ):

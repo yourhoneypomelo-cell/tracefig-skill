@@ -713,19 +713,309 @@ def _extract_pdf_figure_pages(paths, units, max_pages=4, dpi=180):
   return rendered
 
 
-def _export_work_data_csvs(paths, units, max_files=64, max_seconds=1.0):
-  """Export input .csv/.tsv/.xlsx tables into <work>/data/*.csv so source_digest can cap inline rows cleanly."""
+_PDF_TABLE_HDR_RE = re.compile(
+  r"(?:^|\n)\s*(?:(?:supplementary|extended\s+data|supporting)\s+)?table\s+s?\d+\s*(?:[:.\-\u2013\u2014]|\s+[A-Z])|\u8868\s*s?\d+\s*[:\uff1a.\-\u2013\u2014]",
+  re.I,
+)
+_UNIT_ROW_CELL_RE = re.compile(
+  r"^(?:\([^)]{1,32}\)|\[[^\]]{1,32}\]|[-\u2013\u2014/]|%|(?:\u00b0C|K|V|mV|A|mA|nm|\u03bcm|mm|cm|m|g|mg|\u03bcg|L|mL|s|min|h|hr|days?|bar|mbar|Pa|kPa|Hz|kHz|MHz|GHz|M|mM|ppm|wt%|mol%|rpm)(?:\s*[/\u00b7*\-]\s*[A-Za-z0-9\u00b0\u03bc\u00b5\^\-\+()]+)*)$"
+)
+_NUM_CELL_RE = re.compile(r"^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?(?:\s*[%\u00b1].*)?$")
+
+
+def _clean_table_cell(val):
+  return re.sub(r"\s+", " ", str(val or "")).strip()
+
+
+def _is_unit_subrow(row):
+  non_empty = [c for c in row if c]
+  if not non_empty:
+    return False
+  unit_like = 0
+  for c in non_empty:
+    if _NUM_CELL_RE.match(c) and c not in ("-",):
+      return False
+    if _UNIT_ROW_CELL_RE.match(c) or (c.startswith("(") and c.endswith(")") and len(c) <= 36):
+      unit_like += 1
+  return unit_like >= max(1, (len(non_empty) + 1) // 2)
+
+
+def _merge_unit_subrow(rows):
+  """If row 1 (0-indexed) is a pure unit row like ['', '(mg/(min*bar))', '(mg/(l*hr))', '-'], merge into header."""
+  if len(rows) < 3:
+    return rows
+  hdr, sub = rows[0], rows[1]
+  if not _is_unit_subrow(sub):
+    return rows
+  merged = []
+  for i in range(max(len(hdr), len(sub))):
+    h = hdr[i] if i < len(hdr) else ""
+    u = sub[i] if i < len(sub) else ""
+    if u and u not in ("-", u"\u2013", u"\u2014") and u not in h:
+      merged.append((h + " " + u).strip() if h else u)
+    else:
+      merged.append(h)
+  return [merged] + rows[2:]
+
+
+def _extract_pdf_tables(paths, units, max_tables=10, max_seconds=3.2):
+  """Lean M2: deterministically extract numeric journal tables from PDF pages into <work>/data/pdf_table_*.csv.
+  Reuses indexed page text + pdf_page_vector_guard; handles borderless outer columns (PLOS ONE/Nature/Cell)."""
+  pdf_files = [e["path"] for e in (units.files or []) if e.get("kind") == "pdf"]
+  if not pdf_files:
+    return []
+  try:
+    fitz = tf_core._import_fitz()
+  except Exception:
+    return []
+  import csv as _csv
+  t0 = time.monotonic()
+  data_dir = os.path.join(paths.work, "data")
+  try:
+    os.makedirs(data_dir, exist_ok=True)
+  except OSError:
+    return []
+  # Collect page text from already-indexed units plus explicit page numbers cited near Table/表 in task/workorder
+  page_texts = {}
+  for u in (units.items or ()):
+    if u.get("kind") == "pdf" and u.get("parent") is None:
+      pm = re.search(r"#p(\d+)\.", str(u.get("id") or ""))
+      if pm:
+        page_texts.setdefault((u.get("file"), int(pm.group(1)) - 1), []).append(u.get("text") or "")
+  wo_blob = " ".join(u["text"] for u in (units.items or ()) if u.get("kind") in ("task", "workorder"))
+  wo_pages = set()
+  for pm in re.finditer(r"(?:\u7b2c\s*(\d+)\s*\u9875|\bp\.?\s*(\d+)\b|\bpage\s*(\d+)\b)", wo_blob, re.I):
+    num_s = pm.group(1) or pm.group(2) or pm.group(3)
+    if num_s and num_s.isdigit():
+      wo_pages.add(int(num_s) - 1)
+  extracted = []
+  for rel in pdf_files[:4]:
+    if len(extracted) >= max_tables or (time.monotonic() - t0) > max_seconds:
+      break
+    full = os.path.join(paths.input, rel)
+    if not os.path.isfile(full):
+      continue
+    stem = re.sub(r"[^A-Za-z0-9._-]+", "_", os.path.splitext(os.path.basename(rel))[0]).strip("_") or "doc"
+    try:
+      doc = fitz.open(full)
+    except Exception:
+      continue
+    try:
+      cand_pages = []
+      for pi in range(min(len(doc), 45)):
+        paras = page_texts.get((rel, pi), ())
+        has_tbl_cap = any(_PDF_TABLE_HDR_RE.match(p.strip()) for p in paras if p)
+        if (pi in wo_pages) or has_tbl_cap:
+          cand_pages.append((0 if pi in wo_pages else 1, pi))
+      cand_pages.sort()
+      for _, pi in cand_pages[:6]:
+        if len(extracted) >= max_tables or (time.monotonic() - t0) > max_seconds:
+          break
+        page = doc[pi]
+        if not hasattr(page, "find_tables"):
+          break
+        _, _, allow_drawings, _ = tf_core.pdf_page_vector_guard(doc, page)
+        if not allow_drawings:
+          continue
+        try:
+          tabs = page.find_tables()
+        except Exception:
+          continue
+        if not tabs or not tabs.tables:
+          continue
+        words = None
+        for ti, tb in enumerate(tabs.tables, 1):
+          if len(extracted) >= max_tables or (time.monotonic() - t0) > max_seconds:
+            break
+          raw_rows = tb.extract() or []
+          if len(raw_rows) < 2:
+            continue
+          x0, y0, x1, y1 = tb.bbox
+          if words is None:
+            words = page.get_text("words") or []
+          row_words = [w for w in words if w[1] >= y0 - 4.0 and w[3] <= y1 + 4.0]
+          outside = [w for w in row_words if w[2] < x0 - 2.0 or w[0] > x1 + 2.0]
+          rows = raw_rows
+          if outside and row_words:
+            nx0 = max(0.0, min(x0, min(w[0] for w in row_words)) - 4.0)
+            nx1 = min(page.rect.width, max(x1, max(w[2] for w in row_words)) + 4.0)
+            clip = fitz.Rect(nx0, max(0.0, y0 - 4.0), nx1, min(page.rect.height, y1 + 4.0))
+            try:
+              t_exp = page.find_tables(clip=clip, vertical_strategy="text", horizontal_strategy="lines")
+              if t_exp and t_exp.tables:
+                etb = t_exp.tables[0]
+                erows = etb.extract() or []
+                if erows and len(erows[0]) > len(raw_rows[0]):
+                  if len(erows) == len(raw_rows) - 1:
+                    # Recover full header row from top band using expanded column x-centers
+                    hdr_y1 = y0 + (y1 - y0) / max(len(raw_rows), 2) + 2.0
+                    hwords = sorted([w for w in row_words if w[3] <= hdr_y1], key=lambda w: w[0])
+                    col_boxes = []
+                    if getattr(etb, "rows", None):
+                      for cell in (etb.rows[0].cells or ()):
+                        if cell is not None:
+                          col_boxes.append((cell[0], cell[2]))
+                    if hwords:
+                      # First try natural column-gap clustering (handles narrow col-0 like 'time(days)' cleanly)
+                      hgroups = [[hwords[0]]]
+                      for hw in hwords[1:]:
+                        if hw[0] - hgroups[-1][-1][2] > 7.5:
+                          hgroups.append([hw])
+                        else:
+                          hgroups[-1].append(hw)
+                      if len(hgroups) == len(erows[0]):
+                        rows = [[" ".join(w[4] for w in grp) for grp in hgroups]] + erows
+                      elif len(col_boxes) == len(erows[0]):
+                        hdr_cols = [[] for _ in col_boxes]
+                        for w in hwords:
+                          wx = 0.5 * (w[0] + w[2])
+                          bi = min(range(len(col_boxes)), key=lambda idx: abs(wx - 0.5 * (col_boxes[idx][0] + col_boxes[idx][1])))
+                          hdr_cols[bi].append(w[4])
+                        rows = [[" ".join(hc) for hc in hdr_cols]] + erows
+                      else:
+                        rows = erows
+                    else:
+                      rows = erows
+                  else:
+                    rows = erows
+            except Exception:
+              pass
+          cleaned = [[_clean_table_cell(c) for c in r] for r in rows]
+          cleaned = [r for r in cleaned if any(r)]
+          if len(cleaned) < 2:
+            continue
+          max_c = max(len(r) for r in cleaned)
+          cleaned = [r + [""] * (max_c - len(r)) for r in cleaned]
+          keep_c = [ci for ci in range(max_c) if any(r[ci] for r in cleaned)]
+          if len(keep_c) < 2:
+            continue
+          cleaned = [[r[ci] for ci in keep_c] for r in cleaned]
+          # Strip 1-cell super-header banner rows (e.g. PyMuPDF 2.2 ['', 'calibration coefficients', '', ...])
+          while len(cleaned) >= 3:
+            ne0 = [c for c in cleaned[0] if c]
+            ne1 = [c for c in cleaned[1] if c]
+            if len(ne0) == 1 and len(ne1) >= 2 and not _NUM_CELL_RE.match(ne0[0]):
+              cleaned = cleaned[1:]
+            else:
+              break
+          cleaned = _merge_unit_subrow(cleaned)
+          if len(cleaned) < 2:
+            continue
+          # Skip prose/equation comparison tables (keep numeric scientific tables)
+          body_cells = [c for r in cleaned[1:] for c in r if c]
+          if not body_cells:
+            continue
+          lengths = sorted(len(c) for c in body_cells)
+          if lengths[len(lengths) // 2] > 75:
+            continue
+          num_hits = sum(1 for c in body_cells if _NUM_CELL_RE.match(c) or re.search(r"\d", c))
+          if num_hits / float(len(body_cells)) < 0.25:
+            continue
+          out_csv = os.path.join(data_dir, "pdf_table_%s_p%d_t%d.csv" % (stem, pi + 1, ti))
+          with open(out_csv, "w", encoding="utf-8", newline="") as fh:
+            w = _csv.writer(fh)
+            for r in cleaned:
+              w.writerow(r)
+          csv_pos = out_csv.replace("\\", "/")
+          # Register extracted PDF table rows in units so B04/s: accepts verbatim table values without manual show loops
+          tab_stem = "pdf_table_%s_p%d_t%d" % (stem, pi + 1, ti)
+          units.add("data:%s#header" % tab_stem, "data", rel, " | ".join(cleaned[0]))
+          for r_idx, row_vals in enumerate(cleaned[1:51], 1):
+            cells = ["%s=%s" % (cleaned[0][ci] if ci < len(cleaned[0]) and cleaned[0][ci] else "c%d" % (ci + 1), val)
+                     for ci, val in enumerate(row_vals) if val]
+            if cells:
+              units.add("data:%s#r%d" % (tab_stem, r_idx), "data", rel, "; ".join(cells))
+          extracted.append((rel, pi + 1, csv_pos, len(cleaned) - 1, cleaned[0], cleaned[1:], tab_stem))
+    finally:
+      doc.close()
+  return extracted
+
+
+def _tidy_table_blocks(rows):
+  """Lean M3 (pure stdlib): split side-by-side multi-block sheets, drop blank margins & 1-cell banners, merge unit rows.
+  Returns list of (banner, tidy_rows, was_reformatted)."""
+  if not rows:
+    return []
+  norm_rows = [[_clean_table_cell(c) for c in r] for r in rows]
+  max_c = max((len(r) for r in norm_rows), default=0)
+  if max_c == 0:
+    return []
+  padded = [r + [""] * (max_c - len(r)) for r in norm_rows]
+  non_empty_cols = [any(r[ci] for r in padded) for ci in range(max_c)]
+  blocks = []
+  ci = 0
+  while ci < max_c:
+    while ci < max_c and not non_empty_cols[ci]:
+      ci += 1
+    if ci >= max_c:
+      break
+    c0 = ci
+    while ci < max_c and non_empty_cols[ci]:
+      ci += 1
+    blocks.append((c0, ci))
+  if not blocks:
+    return []
+  multi = len(blocks) > 1
+  out = []
+  for c0, c1 in blocks:
+    sub = [r[c0:c1] for r in padded if any(r[c0:c1])]
+    if len(sub) < 2 or (c1 - c0) < 2:
+      continue
+    banner = ""
+    hdr_idx = 0
+    # Skip up to 2 leading 1-cell banner title rows when followed by a >=2-cell column header row
+    while hdr_idx < min(2, len(sub) - 2):
+      ne_cur = [c for c in sub[hdr_idx] if c]
+      ne_nxt = [c for c in sub[hdr_idx + 1] if c]
+      if len(ne_cur) == 1 and len(ne_nxt) >= 2 and not _NUM_CELL_RE.match(ne_cur[0]):
+        banner = (banner + " | " + ne_cur[0]).strip(" |") if banner else ne_cur[0]
+        hdr_idx += 1
+      else:
+        break
+    trimmed = sub[hdr_idx:]
+    before_len = len(trimmed)
+    trimmed = _merge_unit_subrow(trimmed)
+    reformatted = multi or (c0 > 0) or (hdr_idx > 0) or (len(trimmed) != before_len)
+    if len(trimmed) >= 2:
+      out.append((banner, trimmed, reformatted))
+  return out
+
+
+def _summarize_csv_block(csv_pos, rows, banner=""):
+  """Build compact 1-line DATA ATLAS summary with header names and numeric ranges."""
+  hdr = rows[0]
+  nrows = max(0, len(rows) - 1)
+  cols_s = ", ".join(h[:24] for h in hdr[:8]) + (" +%d" % (len(hdr) - 8) if len(hdr) > 8 else "")
+  ranges = []
+  for ci in range(min(len(hdr), 4)):
+    vals = []
+    for r in rows[1:min(len(rows), 201)]:
+      if ci < len(r) and r[ci]:
+        v = tf_core.to_float(r[ci])
+        if v is not None:
+          vals.append(v)
+    if vals:
+      ranges.append("%s=[%.4g..%.4g]" % (hdr[ci][:16] or ("c%d" % (ci + 1)), min(vals), max(vals)))
+      if len(ranges) >= 2:
+        break
+  b_s = (' banner="%s"' % banner[:48]) if banner else ""
+  r_s = (" | " + ", ".join(ranges)) if ranges else ""
+  return "- DATA ATLAS: %s (%dx%d%s) cols=[%s]%s" % (csv_pos, nrows, len(hdr), b_s, cols_s, r_s)
+
+
+def _export_work_data_csvs(paths, units, max_files=64, max_seconds=1.2):
+  """Export input .csv/.tsv/.xlsx tables into <work>/data/*.csv + Lean M3 tidy sub-tables & Data Atlas."""
   data_files = [e["path"] for e in (units.files or []) if e.get("kind") == "data"]
   if not data_files:
-    return {}
+    return {}, []
   import csv as _csv
   data_dir = os.path.join(paths.work, "data")
   try:
     os.makedirs(data_dir, exist_ok=True)
   except OSError:
-    return {}
+    return {}, []
   t0 = time.monotonic()
-  exported, written = {}, 0
+  exported, atlas, written = {}, [], 0
   for rel in data_files:
     if written >= max_files or (time.monotonic() - t0) > max_seconds:
       break
@@ -735,19 +1025,31 @@ def _export_work_data_csvs(paths, units, max_files=64, max_seconds=1.0):
     low = rel.lower()
     stem = re.sub(r"[^A-Za-z0-9._-]+", "_", os.path.splitext(os.path.basename(rel))[0]).strip("_") or "table"
     try:
-      if low.endswith(".csv"):
+      if low.endswith(".csv") or low.endswith(".tsv"):
         dst = os.path.join(data_dir, stem + ".csv")
-        shutil.copyfile(full, dst)
-        exported[rel] = [dst.replace("\\", "/")]
+        rows = list(_csv.reader(io.StringIO(tf_core.read_text(full)), delimiter="\t" if low.endswith(".tsv") else ","))
+        if low.endswith(".csv"):
+          shutil.copyfile(full, dst)
+        else:
+          with open(dst, "w", encoding="utf-8", newline="") as out_f:
+            _csv.writer(out_f).writerows(rows)
+        out_list = [dst.replace("\\", "/")]
         written += 1
-      elif low.endswith(".tsv"):
-        dst = os.path.join(data_dir, stem + ".csv")
-        with open(dst, "w", encoding="utf-8", newline="") as out_f:
-          w = _csv.writer(out_f)
-          for row in _csv.reader(io.StringIO(tf_core.read_text(full)), delimiter="\t"):
-            w.writerow(row)
-        exported[rel] = [dst.replace("\\", "/")]
-        written += 1
+        blocks = _tidy_table_blocks(rows)
+        if blocks:
+          for bi, (banner, trows, reform) in enumerate(blocks, 1):
+            if reform and written < max_files:
+              suf = "__tidy.csv" if len(blocks) == 1 else ("__b%d.csv" % bi)
+              tdst = os.path.join(data_dir, stem + suf)
+              with open(tdst, "w", encoding="utf-8", newline="") as out_f:
+                _csv.writer(out_f).writerows(trows)
+              tpos = tdst.replace("\\", "/")
+              out_list.append(tpos)
+              written += 1
+              atlas.append(_summarize_csv_block(tpos, trows, banner))
+            else:
+              atlas.append(_summarize_csv_block(dst.replace("\\", "/"), trows, banner))
+        exported[rel] = out_list
       elif low.endswith(".xlsx"):
         sheets = tf_core.xlsx_sheets(full)
         out_list = []
@@ -757,16 +1059,28 @@ def _export_work_data_csvs(paths, units, max_files=64, max_seconds=1.0):
           stag = re.sub(r"[^A-Za-z0-9._-]+", "_", str(sname or "sheet")).strip("_") or "sheet"
           dst = os.path.join(data_dir, "%s__%s.csv" % (stem, stag))
           with open(dst, "w", encoding="utf-8", newline="") as out_f:
-            w = _csv.writer(out_f)
-            for row in rows:
-              w.writerow(row)
-          out_list.append(dst.replace("\\", "/"))
+            _csv.writer(out_f).writerows(rows)
+          raw_pos = dst.replace("\\", "/")
+          out_list.append(raw_pos)
           written += 1
+          blocks = _tidy_table_blocks(rows)
+          for bi, (banner, trows, reform) in enumerate(blocks, 1):
+            if reform and written < max_files:
+              suf = "__tidy.csv" if len(blocks) == 1 else ("__b%d.csv" % bi)
+              tdst = os.path.join(data_dir, "%s__%s%s" % (stem, stag, suf))
+              with open(tdst, "w", encoding="utf-8", newline="") as out_f:
+                _csv.writer(out_f).writerows(trows)
+              tpos = tdst.replace("\\", "/")
+              out_list.append(tpos)
+              written += 1
+              atlas.append(_summarize_csv_block(tpos, trows, banner))
+            else:
+              atlas.append(_summarize_csv_block(raw_pos, trows, banner))
         if out_list:
           exported[rel] = out_list
     except Exception:
       continue
-  return exported
+  return exported, atlas
 
 
 _PROMOTE_BODY_CUE_RE = re.compile(
@@ -776,7 +1090,7 @@ _PROMOTE_BODY_CUE_RE = re.compile(
 )
 
 
-def write_source_digest(paths, units, info, quantities, cues, mode, prefix, child_counts=None, deliverable_names=None, pdf_fig_pages=None, data_exports=None):
+def write_source_digest(paths, units, info, quantities, cues, mode, prefix, child_counts=None, deliverable_names=None, pdf_fig_pages=None, data_exports=None, pdf_tables=None, data_atlas=None):
   """Write <= 48 KB priority-partitioned source_digest.txt so the Agent reads key sources in one read_file call."""
   dp = os.path.join(paths.work, "source_digest.txt")
   if child_counts is None:
@@ -895,7 +1209,24 @@ def write_source_digest(paths, units, info, quantities, cues, mode, prefix, chil
       art.append("- SOURCE (%s): %s (%d B, %d paras)" % (k, rel, e.get("bytes", 0), len([u for u in units.items if u.get("file") == rel and u["parent"] is None])))
   for rel_p, pno, png_p, cap in (pdf_fig_pages or [])[:4]:
     art.append("- PDF FIGURE PAGE (%s p.%d): %s (view with read_image; %s)" % (rel_p, pno, png_p, cap[:56]))
-  for line in (art or ["- (none)"])[:40]:
+  for rel_p, pno, csv_p, nrows, hdrs, body_rows, tab_stem in (pdf_tables or [])[:6]:
+    h_s = ", ".join(h[:24] for h in hdrs[:8])
+    if nrows <= 8 and body_rows:
+      all_r = " ; ".join("[" + ", ".join(c[:18] for c in rr[:8]) + "]" for rr in body_rows)
+      art.append("- PDF TABLE (%s p.%d -> %s, s=data:%s#header, %d rows ALL VERBATIM): cols=[%s] | rows=%s" % (
+        os.path.basename(rel_p), pno, csv_p, tab_stem, nrows, h_s, all_r[:420]))
+    else:
+      r_s = ", ".join(c[:18] for c in (body_rows[0][:7] if body_rows else ()))
+      art.append("- PDF TABLE (%s p.%d -> %s, s=data:%s#header, %d rows): cols=[%s] | r1=[%s]" % (
+        os.path.basename(rel_p), pno, csv_p, tab_stem, nrows, h_s, r_s))
+  atlas_used = 0
+  for aline in (data_atlas or []):
+    ab = len((aline + "\n").encode("utf-8"))
+    if atlas_used + ab > 2200:
+      break
+    art.append(aline)
+    atlas_used += ab
+  for line in (art or ["- (none)"])[:48]:
     add(line, cap=DIGEST_MAX_BYTES - 6000)
   for blk in svg_blocks[:2]:
     add(blk, cap=DIGEST_MAX_BYTES - 5000)
@@ -1055,6 +1386,7 @@ def cmd_start(paths, argv):
        "calls": prev.get("calls", 0) or 1, "snapshots": prev.get("snapshots", {}),
        "interpreter": choose_interpreter(), "tools": tf_out.probe_tools(), "warmup_started": tf_out.start_warmup(paths)}
   units, info = tf_core.index_input(paths)
+  pdf_tables = _extract_pdf_tables(paths, units)
   tf_core.write_json(paths.units_json, units.dump())
   child_counts = {}
   for u in units.items:
@@ -1130,10 +1462,11 @@ def cmd_start(paths, argv):
   else:
     mode = "generate: write spec JSON (<= 25 records/file), then build"
   pdf_fig_pages = _extract_pdf_figure_pages(paths, units)
-  data_exports = _export_work_data_csvs(paths, units)
+  data_exports, data_atlas = _export_work_data_csvs(paths, units)
   dp, dbytes, dshown, dtotal, domit = write_source_digest(
     paths, units, info, quantities, cues, mode, prefix, child_counts,
     deliverable_names=deliverable_names, pdf_fig_pages=pdf_fig_pages, data_exports=data_exports,
+    pdf_tables=pdf_tables, data_atlas=data_atlas,
   )
   dpos = dp.replace("\\", "/")
 
@@ -1189,6 +1522,12 @@ def cmd_start(paths, argv):
   if pdf_fig_pages:
     p_desc = "; ".join("%s (%s p.%d)" % (png_p, os.path.basename(rel_p), pno) for rel_p, pno, png_p, _ in pdf_fig_pages[:4])
     lines.append(("PDF FIGURE PAGES (180 DPI, only these pre-rendered; call show --pdf-page FILE N for others): " + p_desc)[:395])
+  if pdf_tables:
+    t_desc = "; ".join("%s (%s p.%d, %d rows, s=data:%s#header)" % (csv_p, os.path.basename(rel_p), pno, nrows, tab_stem) for rel_p, pno, csv_p, nrows, _, _, tab_stem in pdf_tables[:4])
+    lines.append(("PDF TABLES (auto-extracted CSVs + indexed in units; use directly in chart/verify without show --pdf-page or read_image): " + t_desc)[:395])
+  if any("__tidy.csv" in a or "__b1.csv" in a for a in data_atlas):
+    tidy_p = [a.split("DATA ATLAS: ", 1)[1].split(" (", 1)[0] for a in data_atlas if "__tidy.csv" in a or "__b1.csv" in a][:4]
+    lines.append(("TIDY DATA CSVS (banner/multi-block cleaned, headers in source_digest.txt): " + ", ".join(tidy_p))[:395])
   t = state["tools"]
   lines.append("TOOLS: python %s; playwright %s; pymupdf %s; pillow %s; matplotlib %s; chrome %s; fonts %s%s" % (
     t["python"], "yes" if t["modules"]["playwright"] else "no", "yes" if t["modules"]["fitz"] else "no",
@@ -1204,10 +1543,10 @@ def cmd_start(paths, argv):
     qref.append('QUICKREF (edit-svg ops): set_text(to/new,old,occurrence,near_id; \\n for multiline), '
           'set_style(styles:{prop:val}|prop+to,important:true), set_attr(attr,to), move(dx,dy), '
           'reverse_arrow, rewire(to_box,to_port), insert(after,svg).')
-  if want_chart:
+  if want_chart or pdf_tables:
     qref.append('QUICKREF (chart): {"t":"fig","id":"F1","name":"...","kind":"chart","chart_type":"line|bar|grouped_bar|stacked_bar|barh|scatter",'
-          '"data":"data/f.csv","x":"Col","y":"Col"|["c1","c2"],"group_by":"Grp","err":"SD","series_labels":["..."],"xlabel":"...","ylabel":"...","s":"data:f#header"} '
-          '(/input or data/*.csv; group_by=series; N/R gaps preserved).')
+          '"data":"data/f.csv","x":"Col","y":"Col"|["c1","c2"],"y2":"Col","ylabel2":"...","group_by":"Grp","err":"SD","series_labels":["..."],"log_x":false,"log_y":false,"s":"data:f#header"} '
+          '(multi-panel=compose 2 charts; N/R gaps).')
   if (not info["supplied_svg"]) or extra_gen:
     qref.append('QUICKREF (layout/records): layout=train(LR/LR)|bands(TB/LR)|columns(LR/TB)|lanes(TB/LR)|loop(LR/LR)|hub(LR/TB); '
           'page=single(85)|1.5col(140)|double(180)|slide(254)|poster(320); group.kind=zone|stage|compartment|container|lane|panel; '
@@ -1217,20 +1556,20 @@ def cmd_start(paths, argv):
     qref.append('QUICKREF (compose): stitch 2-4 sub-figs (e.g. apparatus+chart) preserving <use> markers: '
           '{"t":"fig","id":"F3","name":"figure1","kind":"compose","panels":["F1","F2"],"labels":["(a)","(b)"],"layout":"row|col|grid","title":"...","notes":"..."} (landscape row preferred when legible; hide_sources:true prunes sub-panels).')
     qref.append('QUICKREF (edges/params): edge.kind=material(black)|energy(orange)|signal(blue)|physical(slate)|sequence|dependency|recycle(teal)|waste|activate|inhibit|catalyze|bind '
-          '(physical=undirected; bidirectional=physical or 2 opposite edges; a_port/b_port); '
+          '(colors fixed by kind — no custom color field; physical=undirected; bidir=physical or 2 opposite edges; a_port/b_port); '
           'rel.type=above|below|left_of|right_of|inside|adjacent; omit u on pH/OD600.')
   qref.append('QUICKREF (records): drop(id="N01" or "N01.k", optional cascade:true); note(text,at,s); decision(what,because); '
         'field(name,value); issue.type=missing_parameter|missing_data|conflicting_information|ambiguous|undecidable; '
         'req.status=met|partial|not_applicable|blocked.')
   lines.extend(qref)
-  lines.append("SPEC FOLDER: %s (one NEW file/turn, <= 25 records/file [16k cap]; call help only for unlisted fields e.g. help ops / help records; never read scripts/; build unpiped)" % paths.spec.replace("\\", "/"))
+  lines.append("SPEC FOLDER: %s (one NEW file/turn, <= 25 records/file [16k cap]; call help only for unlisted fields; never read scripts/; run build UNPIPED — NEVER | head/tail/grep)" % paths.spec.replace("\\", "/"))
   if info["supplied_svg"] and (extra_gen or want_chart):
-    nxt = ("read_file %s (one call), write ONLY %s/01-main.json (ONE file/turn, <= 25 records), finish 02-... across turns, then unpiped: %s build"
+    nxt = ("read_file %s (one call), think briefly and write %s/01-main.json immediately (ONE file/turn, <= 25 records), finish 02-... across turns, then UNPIPED (no | head/tail): %s build"
          % (dpos, paths.spec.replace("\\", "/"), prefix))
   elif info["supplied_svg"]:
-    nxt = "read_file %s (one call), write svgop + req in %s/01-main.json (ONE file/turn), then unpiped: %s build" % (dpos, paths.spec.replace("\\", "/"), prefix)
+    nxt = "read_file %s (one call), write svgop + req in %s/01-main.json (ONE file/turn), then UNPIPED (no | head/tail): %s build" % (dpos, paths.spec.replace("\\", "/"), prefix)
   else:
-    nxt = "read_file %s (one call), write spec files in %s/01-main.json, 02-... (ONE new file/turn, <= 25 records/file), then unpiped: %s build" % (dpos, paths.spec.replace("\\", "/"), prefix)
+    nxt = "read_file %s (one call), think briefly and write %s/01-main.json immediately (ONE new file/turn, <= 25 records/file; split dense graphs across 02-...), then UNPIPED (no | head/tail): %s build" % (dpos, paths.spec.replace("\\", "/"), prefix)
   emit(lines, nxt)
   return 0
 
@@ -1248,7 +1587,7 @@ def cmd_show(paths, argv):
   lines, budget = [], MAX_CHARS - 300
   if argv and argv[0] == "--svg":
     name = argv[1] if len(argv) > 1 else ((state.get("supplied_svg") or [None])[0])
-    target = tf_edit.find_file(paths, name) if name else None
+    target = (tf_edit.find_file(paths, name) or tf_edit.find_file(paths, os.path.join("artifacts", os.path.basename(name)))) if name else None
     if not target:
       emit(["No SVG named %s; supplied: %s" % (name, ", ".join(state.get("supplied_svg", [])) or "none")], "%s show --svg FILE" % prefix)
       return 0
@@ -1332,7 +1671,7 @@ def cmd_show(paths, argv):
     return 0
   if argv and argv[0] == "--pdf-page":
     pdf_name = argv[1] if len(argv) > 1 else None
-    target = tf_edit.find_file(paths, pdf_name) if pdf_name else None
+    target = (tf_edit.find_file(paths, pdf_name) or tf_edit.find_file(paths, os.path.join("artifacts", os.path.basename(pdf_name)))) if pdf_name else None
     if not target:
       emit(["No PDF named %s found." % (pdf_name or "?")], "%s show --pdf-page FILE 1" % prefix)
       return 0
@@ -1848,6 +2187,9 @@ def report(paths, state, units, ledger, result, gates, status, unknown, items, t
       if dparts:
         lines.append("DOM_AUDIT %s (%d rendered issue(s)): %s. Shorten/wrap colliding labels or widen page." % (
           item["name"], int(dom["n"]), "; ".join(dparts)))
+    if isinstance(dom, dict) and dom.get("curve_touch") and complete_builds <= 1 and est < ANSWER_REQUESTS and not late_clock:
+      lines.append("EDIT_CURVE_TOUCH %s: moved text %s crosses a stroked curve — nudge move dx/dy by ~14 px." % (
+        item["name"], ", ".join(dom["curve_touch"][:3])))
   kinds = {}
   for entry in result.get("exceptions", []) if isinstance(result.get("exceptions"), list) else []:
     if isinstance(entry, dict) and "type" in entry:
@@ -1945,18 +2287,19 @@ def report(paths, state, units, ledger, result, gates, status, unknown, items, t
            est, REQUEST_LIMIT, state.get("builds", 0), result.get("status"), out))
   elif complete_builds <= 1:
     gap_hint = "check NOT IN LEDGER above (put any missing named parts, instruments, standards, materials or key measured values into node labels or params, NEVER alias only); " if missing else ""
-    views = list(all_pngs)
+    is_edit_only = bool(state.get("supplied_svg") and all(it.get("source") == "edit-svg" for it in items))
+    views = list(all_pngs) if is_edit_only else [v for v in all_pngs if not v.endswith("-before-after.png")]
     view_hint = ("view %s; " % ", ".join("%s/%s" % (out, v) for v in views)) if views else ""
-    nxt = ("review every line above; %s%scorrect real gaps or visual defects in one new spec file and run unpiped: %s build (do NOT run svgop on /app/output/*.svg). If all requested items are already drawn cleanly, answer with "
+    nxt = ("review every line above; %s%scorrect real gaps or visual defects in one new spec file and run UNPIPED (no | head/tail): %s build (do NOT run svgop on /app/output/*.svg). If all requested items are already drawn cleanly, answer with "
          "status %s and the files" % (gap_hint, view_hint, prefix, result.get("status")))
   elif alias_only and complete_builds <= 2:
     nxt = ("ALIAS ONLY items (%s) are invisible on the SVG/PNG; move needed items from alias into node labels or params "
-         "in one new spec file in %s and run unpiped: %s build" % (", ".join(alias_only[:6]), spec, prefix))
+         "in one new spec file in %s and run UNPIPED: %s build" % (", ".join(alias_only[:6]), spec, prefix))
   else:
-    views = list(all_pngs)
-    view_hint = ("view %s to verify updates, then " % ", ".join("%s/%s" % (out, v) for v in views)) if views else ""
+    views = [v for v in all_pngs if not v.endswith("-before-after.png")] or list(all_pngs)
+    view_hint = ("view %s once to verify updates (skip *-before-after.png), then " % ", ".join("%s/%s" % (out, v) for v in views)) if views else ""
     nxt = ("%sanswer now (est ~%d/%d requests): status %s; files in %s; say what remains open (see exceptions in result.json). "
-         "K2/K3/K4 verified PDF/PNG/result.json — rebuild once more only for a real visual/factual defect or missing workorder item, never for WARN flags or python3/pdftoppm re-checks." % (
+         "Complete build >= 2 with all K1-K6 & layout checks green — STOP now and answer unless a major visual or factual defect remains (do NOT run build 3+ for minor tweaks or python3/pdftoppm re-checks)." % (
            view_hint, est, REQUEST_LIMIT, result.get("status"), out))
   chk_s = " ".join("%s=%s" % (g["id"], "pass" if g["result"] == "pass" else g["result"]) for g in gates)
   deliver_f = [n for n in sorted(result.get("files", {})) if not n.endswith(".spec.json")]
