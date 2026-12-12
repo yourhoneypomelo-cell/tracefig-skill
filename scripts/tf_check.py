@@ -2062,7 +2062,7 @@ def test_lifecycle(data, root, report):
   _ch_sem_ok = bool(_ch_rec412) and "refined node (label) in build 2" in (_ch_rec412[0].get("reason") or "")
   _sk412 = tf_core.read_text(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "SKILL.md"))
   _sk412_ok = (
-    ">15 nodes: <=18/file" in _sk412
+    "<= 4,000 B" in _sk412
     and "<= 25 records/file" in _sk412
     and len(_sk412.encode("utf-8")) <= MAX_SKILL_RAW_BYTES
     and "NEVER call `help`" not in _sk412
@@ -2113,7 +2113,7 @@ def test_lifecycle(data, root, report):
   c412r2_ok = _canon_ok and _bar_wrap_ok and _dro_ok
   report.add("lifecycle", "v0.4.12-r2 guards", c412r2_ok,
        "canon=%s(%s) bar_wrap=%s dro=%s" % (_canon_ok, _cn_stem, _bar_wrap_ok, _dro_ok))
-  # v0.4.13-HB guards: M1 workorder named-entity priority, M2 unit-row merge, M3 multi-block/banner tidy slicer, 63x oil, curve_touch JS
+  # v0.4.15-HB clean guards (v0.4.11 unthrottled base + pure rendering/entity fixes + anti-poison lock)
   _u_wo = tf_core.Units()
   _u_wo.add("wo:/deliverables/0/description", "workorder", "figure-workorder.json", "Draw STR (Labfors 5) and TCB bioreactor P&ID.")
   _u_wo.add("pdf:doc#p1.1.s1", "pdf", "doc.pdf", "The bioreactor operates at 37 C and pH 7.")
@@ -2121,26 +2121,78 @@ def test_lifecycle(data, root, report):
   _l_wo.records = [{"t": "node", "id": "N01", "label": "Stirred-tank reactor (STR)"}]
   _nil_wo = tf_core.not_in_ledger(_l_wo, _u_wo, {}, limit=8)
   _m1_wo_ok = bool(_nil_wo and any("Labfors 5" in s for s in _nil_wo[:3]))
-  _m2_u = _tf_mod._merge_unit_subrow([["reactor", "perm", "rate", "n"], ["", "(mg/(min*bar))", "(mg/(l*hr))", "-"], ["tube", "3.02E-03", "0.60", "5"]])
-  _m2_ok = (len(_m2_u) == 2 and "(mg/(min*bar))" in _m2_u[0][1] and _m2_u[1][1] == "3.02E-03")
-  _m3_raw = [
-    ["", "Pristine BPM (mA/cm2)", "", "", "", "BPM TiO2 (mA/cm2)", ""],
-    ["", "Overpotential (V)", "25C", "65C", "", "Overpotential (V)", "25C"],
-    ["", "0.01", "0.06", "0.21", "", "0.20", "11.4"],
-    ["", "0.02", "0.09", "0.41", "", "0.18", "10.3"],
-  ]
-  _m3_blks = _tf_mod._tidy_table_blocks(_m3_raw)
-  _m3_ok = (
-    len(_m3_blks) == 2
-    and _m3_blks[0][0] == "Pristine BPM (mA/cm2)" and _m3_blks[0][1][0] == ["Overpotential (V)", "25C", "65C"] and _m3_blks[0][2] is True
-    and _m3_blks[1][0] == "BPM TiO2 (mA/cm2)" and _m3_blks[1][1][0] == ["Overpotential (V)", "25C"] and _m3_blks[1][2] is True
-    and "DATA ATLAS:" in _tf_mod._summarize_csv_block("data/b1.csv", _m3_blks[0][1], _m3_blks[0][0])
-  )
   _mag_ok = ("63\u00d7 oil" in tf_draw.rich_text("Objective = 63 x oil") and "2 x 3" in tf_draw.rich_text("grid 2 x 3"))
   _ct_js_ok = ("curve_touch" in tf_out.DOM_COLLISION_JS and "getPointAtLength" in tf_out.DOM_COLLISION_JS)
-  c413_ok = _m1_wo_ok and _m2_ok and _m3_ok and _mag_ok and _ct_js_ok
-  report.add("lifecycle", "v0.4.13-HB guards", c413_ok,
-       "m1_wo=%s m2_u=%s m3_blk=%s mag=%s ct_js=%s" % (_m1_wo_ok, _m2_ok, _m3_ok, _mag_ok, _ct_js_ok))
+  _tf_src = tf_core.read_text(os.path.join(os.path.dirname(os.path.abspath(__file__)), "tracefig.py"))
+  _anti_poison = ("_extract_pdf_tables" not in _tf_src and "DATA ATLAS" not in _tf_src and "STOP now and answer" not in _tf_src)
+  c415a_ok = _m1_wo_ok and _mag_ok and _ct_js_ok and _anti_poison
+  report.add("lifecycle", "v0.4.15-HB base & anti-poison guards", c415a_ok,
+       "m1_wo=%s mag=%s ct_js=%s anti_poison=%s" % (_m1_wo_ok, _mag_ok, _ct_js_ok, _anti_poison))
+  # v0.4.14-HB guards: at-N-C Celsius, AMO isotopes, composite rich_text + orphan-free wrap, vertical fan-out pill clearance, no-sed pipe rule
+  _c25_ok = (
+    tf_draw._norm_ascii_units("2 h at 25 C") == u"2 h at 25 \u00b0C"
+    and tf_draw._norm_ascii_units("aged 2 h at 4 C") == u"aged 2 h at 4 \u00b0C"
+    and tf_draw._norm_ascii_units("at 1 C") == "at 1 C"
+    and tf_draw._norm_ascii_units("discharge at 20 C") == "discharge at 20 C"
+    and tf_draw._norm_ascii_units("Figure 1 C") == "Figure 1 C"
+  )
+  _iso_yb_ok = (u"\u00b9\u2077\u2074Yb" in tf_draw.rich_text("Single-beam MOT for 174Yb / 171Yb")
+                and u"\u00b9\u2077\u00b9Yb" in tf_draw.rich_text("Single-beam MOT for 174Yb / 171Yb"))
+  _mini_svg = '<svg xmlns="http://www.w3.org/2000/svg" width="90mm" height="60mm" viewBox="0 0 255 170"><rect width="255" height="170" fill="#fff"/><text x="20" y="30" font-size="10">Panel</text></svg>'
+  _comp_svg, _, _ = tf_out.compose_svgs(
+    [{"svg_text": _mini_svg, "label": "(a)", "src_name": "p1"}, {"svg_text": _mini_svg, "label": "(b)", "src_name": "p2"}],
+    layout="grid",
+    title="Optode calibration stability over 28 days (Table 1) and H2 permeability (Table 2)",
+    page_mm=187.5,
+  )
+  _comp_b1, _, _ = tf_out.compose_svgs(
+    [{"svg_text": _mini_svg, "label": "(a)", "src_name": "p1"}, {"svg_text": _mini_svg, "label": "(b)", "src_name": "p2"}],
+    layout="grid",
+    title="Optode calibration stability over 28 days (Table 1) and reactor oxygen permeability (Table 2)",
+    page_mm=187.5,
+  )
+  _comp_sky, _sky_dim, _sky_lay = tf_out.compose_svgs(
+    [{"svg_text": _mini_svg, "label": "(%s)" % ch, "src_name": "p%d" % i} for i, ch in enumerate("abcd", 1)],
+    layout="col",
+    title="Four-panel chart stack",
+    page_mm=180.0,
+  )
+  _comp_ok = bool(
+    _comp_svg and (u"H\u2082" in _comp_svg)
+    and _comp_b1 and "(Table 1)" in _comp_b1 and "(Table 2)</text>" in _comp_b1 and ">2)</text>" not in _comp_b1 and "(Table</text>" not in _comp_b1
+    and _comp_sky and _sky_lay == "grid" and _sky_dim and (_sky_dim[0] / max(_sky_dim[1], 1.0)) >= 0.85
+  )
+  _fan_l = tf_core.Ledger()
+  _fan_l.records = [
+    {"t": "fig", "id": "F1", "name": "fan_test", "kind": "route", "layout": "columns", "page": "double"},
+    {"t": "group", "id": "G1", "label": "Analysis", "kind": "stage", "fig": "F1"},
+    {"t": "node", "id": "N1", "label": "Sampling port", "group": "G1", "fig": "F1"},
+    {"t": "node", "id": "N2", "label": "Cell dry weight", "group": "G1", "fig": "F1"},
+    {"t": "node", "id": "N3", "label": "HPLC sample derivatization", "group": "G1", "fig": "F1"},
+    {"t": "node", "id": "N4", "label": "Flow cytometry", "group": "G1", "fig": "F1"},
+    {"t": "edge", "id": "E1", "a": "N1", "b": "N2", "kind": "sequence", "label": "CDW", "fig": "F1"},
+    {"t": "edge", "id": "E2", "a": "N1", "b": "N3", "kind": "sequence", "label": "derivatization", "fig": "F1"},
+    {"t": "edge", "id": "E3", "a": "N1", "b": "N4", "kind": "sequence", "label": "flow cytometry", "fig": "F1"},
+  ]
+  _fan_l.by_id = dict((r["id"], r) for r in _fan_l.records)
+  _fan_fig = tf_draw.layout_figure(_fan_l, _fan_l.records[0], tf_draw.DEFAULT_STYLE)
+  _fan_e2 = [e for e in _fan_fig.edges if e["record"]["id"] == "E2"][0]
+  _fan_epx = tf_draw.DEFAULT_STYLE["font_pt"]["edge"] * 96.0 / 72.0
+  _fan_box = tf_draw.label_box(_fan_e2["label_at"], _fan_e2["label_w"], _fan_epx, False, False, _fan_e2.get("label_vertical", False), len(_fan_e2.get("label_lines") or ["x"]))
+  _fan_hits = 0
+  for _fe in _fan_fig.edges:
+    if _fe["record"]["id"] == "E2":
+      continue
+    _fpts = _fe.get("points") or []
+    for _fi in range(len(_fpts) - 1):
+      if tf_draw.seg_hits(_fpts[_fi], _fpts[_fi + 1], _fan_box, pad=0.5):
+        _fan_hits += 1
+  _fan_ok = (_fan_hits == 0)
+  _sk_txt = tf_core.read_text(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "SKILL.md"))
+  _sed_ok = ("sed" in _sk_txt and "skip `*-before-after`" not in _sk_txt and len(_sk_txt.encode("utf-8")) <= 6656)
+  c414_ok = _c25_ok and _iso_yb_ok and _comp_ok and _fan_ok and _sed_ok
+  report.add("lifecycle", "v0.4.15-HB visual & layout guards", c414_ok,
+       "c25=%s iso_yb=%s comp=%s fan_hits=%d sed=%s" % (_c25_ok, _iso_yb_ok, _comp_ok, _fan_hits, _sed_ok))
 
 
 def test_contract_matrix():

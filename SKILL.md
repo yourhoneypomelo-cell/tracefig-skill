@@ -5,24 +5,24 @@ description: "Use for every scientific figure task (科研绘图、图稿生成�
 
 # TraceFig: source-bound figure compiler
 
-Version 0.4.13. Offline only; no subagents, web, or task-list tools.
+Version 0.4.15. Offline only; no subagents, web, or task-list tools.
 Compiles `/input` into checked editable scientific figures (apparatus, flow, route, bio pathway, chart, SVG edit) + `/app/output/result.json` + `figure_review.md`.
 Run `python3 /skills/weekly-skill/scripts/tracefig.py <start|build|undo>` (follow `NEXT:`).
 
 ## Workflow (3-Verb Spine: `start` -> `build` -> `undo`)
 
 1. **Start & read once**: Run `start` (mode, `PDF FIGURE PAGES`, 37-icon `QUICKREF`), then read `/app/work/tracefig/source_digest.txt` in ONE call (`<= 48 KiB`). Call `show` only if truncated or `--pdf-page FILE N`; `read_image`/PIL crop on `pdf_pages/*.png`. Never read `/input` PDFs/tables/SVGs/`case.json` directly (`task.md` ok).
-2. **Write spec JSON** (incremental, **ONE file/turn**, `<= 25 records/file` (`>15 nodes: <=18/file`), `<= 4,000 B` [16k cap]: `01-main.json`, `02-...`; same `id` updates earlier record; dup labels/aliases ok):
+2. **Write spec JSON** (incremental, **ONE new file/turn**, `<= 25 records/file`, `<= 4,000 B` [16k cap]: `01-main.json`, `02-...`; same `id` updates earlier record; dup labels/aliases ok):
    - **`generate`**: apparatus, flow, route, pathway (`sym` only if grounded; `fig.legend:{kind:label}`).
    - **`edit-svg` (supplied `/input` SVGs ONLY)**: `SVG INDEX` (`show --svg FILE [48|arrows|ID]`), atomic `svgop` (`op_id,file,do,target,to/new/dx/dy/styles/after/svg,why`); NEVER run `show --svg`/`svgop` on `/app/output/*.svg`.
    - **`chart`**: `/input` or `data/*.csv` -> `kind:"chart"` (verbatim numbers; `N/R` gaps).
    - **`compose`**: `{"t":"fig","id":"F3","name":"figure1","kind":"compose","panels":["F1","F2"],"labels":["(a)","(b)"],"layout":"row|col|grid","title":"...","hide_sources":true}`.
-3. **Build & audit**: Run `build` unpiped (compact stdout; NEVER pipe `head`/`tail`/`grep`). Exports SVG/PDF/300 DPI PNG, runs `K1`–`K6`, `FIGURE` (`>= 6 pt`), `LAYOUT`, `DOM_AUDIT`, prints `TAIL SUMMARY:`, writes `/app/output/{result.json,figure_review.md,reproduce.py,provenance.csv}`. Never open/edit `result.json` or run `python3`/`pdftoppm` after `K2`–`K4` pass.
-4. **Review, always:** View primary `/app/output/*.png` via `read_image` (skip `*-before-after` except `edit-svg`). Check `TAIL SUMMARY:`, `CONFLICT`, `RELATION REVIEW`, `VALUE REVIEW`, `NOT IN LEDGER`, `FIGURE`/`LAYOUT`, and `figure_review.md`. Fix real gaps/visual defects in one new spec file (`why_change`) and `build`; `undo` steps back one complete build if degraded or `< 6 pt` (never loop `undo`).
+3. **Build & audit**: Run `build` unpiped (compact stdout; NEVER pipe `head`/`tail`/`sed`/`grep`). Exports SVG/PDF/300 DPI PNG, runs `K1`–`K6`, `FIGURE` (`>= 6 pt`), `LAYOUT`, `DOM_AUDIT`, prints `TAIL SUMMARY:`, writes `/app/output/{result.json,figure_review.md,reproduce.py,provenance.csv}`. Never open/edit `result.json` or run `python3`/`pdftoppm` after `K2`–`K4` pass.
+4. **Review, always:** View every `/app/output/*.png` (+ `*-before-after.png`) via `read_image`. Check `TAIL SUMMARY:`, `CONFLICT`, `RELATION REVIEW`, `VALUE REVIEW`, `NOT IN LEDGER`, `FIGURE`/`LAYOUT`, and `figure_review.md`. Fix real gaps/visual issues in a new spec file (`why_change`) and `build`; `undo` steps back one complete build if an edit degrades it or shrinks text `< 6 pt` (never loop `undo`).
 
 ## Budget (64 requests)
 
-Read `source_digest.txt` once, write 1–3 spec files (`<= 25 records/file`), `build` unpiped, view PNG(s), refine once if needed, then answer with status, files, and exceptions. Follow `BUDGET:` / `NEXT: answer now`; after `540 s` (`660 s` on build 1) answer at once. Leave benign `WARN`s in `exceptions`. `start` prints `QUICKREF` (call `help` only for unlisted fields, e.g. `help ops` / `help records`); never read `/skills/weekly-skill/scripts/`, `references/`, or `resources/`.
+Read `source_digest.txt` once, write 1–3 spec files (`<= 25 records/file`), `build` unpiped, view PNG(s), refine once if needed, then answer with status, files, and open exceptions. Follow `BUDGET:` / `NEXT: answer now`; after `540 s` (`660 s` on build 1) answer at once. Leave benign `WARN` flags in `exceptions`. `start` prints `QUICKREF` (call `help` only for unlisted fields, e.g. `help ops` / `help records`); never read `/skills/weekly-skill/scripts/`, `references/`, or `resources/`.
 
 ## Records & Quickref (one JSON object per line)
 

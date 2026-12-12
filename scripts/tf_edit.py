@@ -1,12 +1,12 @@
 # -*- coding: utf-8 -*-
-"""TraceFig v0.4.13 SVG editor: byte-preserving CAS patching (`patch_svg`), geometry (`line_facts`),
+"""TraceFig v0.4.15 SVG editor: byte-preserving CAS patching (`patch_svg`), geometry (`line_facts`),
 CSS cascade v2 (!important/rgb/hsl), 2-line auto-wrap set_text, outside-mask preservation metrics,
 reverse_arrow (P-15/P-16), rewire (P-13), guards (P-14/P-16)."""
 
 import colorsys, difflib, hashlib, html, html.entities, math, os, re, shutil, xml.parsers.expat
 import tf_core, tf_out
 
-VERSION = "0.4.13"
+VERSION = "0.4.15"
 
 CSS_PRESENTATION_PROPS = frozenset((
   "fill fill-opacity fill-rule stroke stroke-width stroke-dasharray stroke-dashoffset stroke-linecap "

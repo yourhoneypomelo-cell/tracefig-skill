@@ -8,7 +8,7 @@
 
 # 好作品
 
-**TraceFig**（`weekly-skill`，Version 0.4.13）是基于 Python 3.8–3.12 标准库核心（Playwright/PyMuPDF/Pillow/matplotlib 自动降级）的离线证据绑定科研绘图编译器：
+**TraceFig**（`weekly-skill`，Version 0.4.15）是基于 Python 3.8–3.12 标准库核心（Playwright/PyMuPDF/Pillow/matplotlib 自动降级）的离线证据绑定科研绘图编译器：
 
 1. **三动词主干与一跳摘要**：`SKILL.md`（`<= 6.2 KiB`）收敛为 `start -> build -> undo`（`show` 按需调用）；`start` 一次生成 `<= 48 KiB` 优先级分区 `/app/work/tracefig/source_digest.txt`（方法段 `< 4 KiB` 时动态提升导言/正文装置段落，原始表格内联截断 `<= 4 KiB` 并导出 `data/*.csv`），配合双阈值 Form-XObject 矢量保护与 `180 DPI` 论文插图页被动预览。
 2. **四模态统一编译引擎**：

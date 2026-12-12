@@ -44,7 +44,7 @@ _COMPARTMENT_PALETTES = {
 }
 
 DEFAULT_STYLE = {
-  "version": "0.4.13",
+  "version": "0.4.15",
   "pages": {"single": 85, "1.5col": 140, "double": 180, "slide": 254, "poster": 320},
   "max_height_mm": 240,
   "margin_mm": 4,
@@ -1110,7 +1110,7 @@ def _score_multiline(lines, font_px, spans, full_text, bold=False):
   for i in range(len(lines) - 1):
     l1, l2 = lines[i], lines[i + 1]
     if l1.count(u"\uff08") > l1.count(u"\uff09") or l1.count("(") > l1.count(")"):
-      pen += 32.0
+      pen += 95.0
     if l2.startswith((u"\uff08", "(")):
       pen -= 26.0
     if l1.endswith((u"\uff1a", ":", u"\u3001", u"\uff0c", ",", ";", u"\uff1b", "/")):
@@ -1896,7 +1896,7 @@ _CHEM_RE = re.compile(
 )
 _HYDRATE_TAIL_RE = re.compile(u"^(.+?)([\\u00b7\\u2022.]\\d+)(H2O)$")
 _ISO_RE = re.compile(
-  r"(?<![A-Za-z0-9])(13C|14C|17O|18O|19F|23Na|27Al|29Si|31P|32P|33S|35S|60Co|137Cs|235U|238U)(?![A-Za-z0-9])"
+  r"(?<![A-Za-z0-9])(6Li|7Li|9Be|13C|14C|17O|18O|19F|23Na|27Al|29Si|31P|32P|33S|35S|40Ca|43Ca|60Co|85Rb|87Rb|87Sr|88Sr|133Cs|137Cs|138Ba|171Yb|174Yb|199Hg|235U|238U)(?![A-Za-z0-9])"
 )
 _ISO_CTX_RE = re.compile(
   r"(?<![A-Za-z0-9])(1H|2H|3H|15N)(?=[\s\-]?(?:NMR|MAS|labeled|labelled|enriched|isotope|spectr))"
@@ -2105,9 +2105,12 @@ _ASCII_CELSIUS_RE = re.compile(
 _TEMP_CTX_RE = re.compile(
   u"(?:^|\\b)(?:t\\s*=|temp|temperature|heat|cool|cold|cryo|ice|chill|oven|furnace|bath|trap|condens|preheat|"
   u"anneal|calcin|incubat|dmem|fbs|culture|lysis|dry|thermo|boiling|melting|ambient|room|reactor|line|jacket|stage|chiller|"
+  u"aged|aging|stored|storing|kept|held|maintained|overnight|equilibrat|steriliz|autocl|sinter|pyrolys|evaporat|reflux|distill|degas|bake|baking|cure|curing|thaw|freeze|frozen|warm|"
   u"\u6e29\u5ea6|\u52a0\u70ed|\u51b7\u5374|\u6052\u6e29|\u9000\u706b|\u7119\u70e7|\u70d8\u5e72)",
   re.I,
 )
+_TIME_CTX_RE = re.compile(r"\b\d+(?:\.\d+)?\s*(?:s|sec|secs|min|mins|h|hr|hrs|d|day|days|wk|wks|mo)\b", re.I)
+_AT_PRE_RE = re.compile(r"(?:\bat|@)\s*$", re.I)
 _NON_TEMP_C_GLOBAL = re.compile(
   r"\b(?:c-?rate|rate|capacity|cycl\w*|discharg\w*|charg\w*|galvanostat\w*|battery|coulomb\w*)\b",
   re.I,
@@ -2136,12 +2139,20 @@ def _norm_ascii_units(s):
     s = _SPACE_PCT_RE.sub(r"\1", s)
   if " C" in s and not _NON_TEMP_C_GLOBAL.search(s):
     has_temp = bool(_TEMP_CTX_RE.search(s))
+    has_time = bool(_TIME_CTX_RE.search(s))
 
     def _repl_c(m):
       num, sp = m.group(1), m.group(2)
       if _NON_TEMP_C_LOCAL.search(s[max(0, m.start() - 16):min(len(s), m.end() + 16)]):
         return m.group(0)
-      if has_temp or num.startswith("-") or any(c in num for c in u"-\u2013\u2014"):
+      at_temp = False
+      if _AT_PRE_RE.search(s[:m.start()]):
+        try:
+          fnum = float(re.split(u"[\u2013\u2014-]", num.lstrip("-"))[0])
+        except Exception:
+          fnum = 0.0
+        at_temp = (abs(fnum) >= 12.0 or has_time)
+      if has_temp or at_temp or num.startswith("-") or any(c in num for c in u"-\u2013\u2014"):
         return num + sp + u"\u00b0C"
       return m.group(0)
 
@@ -3883,7 +3894,7 @@ def route_edges(figure, edges, boxes, block_of, outer_dir, inner_dir, style, rel
       side = plan["sides"][end]
       pt = side_point(boxes[nid], side, plan["offsets"][end])
       used_ports.setdefault((nid, side), []).append(pt[0] if side in ("top", "bottom") else pt[1])
-  # Route steeper vertical fan-out branches first so concentric horizontal turn lanes never X-cross (D50)
+  # Route steeper fan-out branches first so concentric turn lanes never X-cross (D50, v0.4.15-HB symmetric y fan-out)
   def _plan_route_order(p):
     ea, eb = boxes[p["edge"]["a"]], boxes[p["edge"]["b"]]
     sa = p["sides"][0]
@@ -3891,6 +3902,9 @@ def route_edges(figure, edges, boxes, block_of, outer_dir, inner_dir, style, rel
     if p["mode"] == "x" and fan >= 2:
       dy = abs((eb[1] + eb[3] / 2.0) - (ea[1] + ea[3] / 2.0))
       return (0, p["edge"]["a"], -dy)
+    if p["mode"] == "y" and fan >= 3:
+      dx = abs((eb[0] + eb[2] / 2.0) - (ea[0] + ea[2] / 2.0))
+      return (0, p["edge"]["a"], -dx)
     return (1, "", 0.0)
   plans_order = sorted(plans, key=_plan_route_order)
   all_shapes = list(boxes.values()) + [g["box"] for g in figure.groups.values()] + list(titles.values())
@@ -4081,10 +4095,14 @@ def route_edges(figure, edges, boxes, block_of, outer_dir, inner_dir, style, rel
         sgn = 1.0 if plan["sides"][0] == "bottom" else -1.0
         soft = None
         best_y = []
-        # Try clean midpoint bend first; ensure >= 14 px final entry stem whenever vertical span allows (D38)
+        # Try clean midpoint bend (or closest-to-source turn for multi-branch fan-outs so center stems stay clear for pills, D38/v0.4.15-HB)
         dy_span = abs(end[1] - start[1])
         span_y = end[1] - start[1]
-        mids = [start[1] + span_y * f for f in (0.5, 0.56, 0.44, 0.62, 0.38, 0.68, 0.32, 0.74, 0.26)]
+        fan_out_y = len(slots.get((edge["a"], plan["sides"][0]), [])) >= 3
+        mids = []
+        if fan_out_y:
+          mids += [start[1] + sgn * 14.0, start[1] + sgn * 20.0, start[1] + sgn * 26.0]
+        mids += [start[1] + span_y * f for f in (0.5, 0.56, 0.44, 0.62, 0.38, 0.68, 0.32, 0.74, 0.26)]
         mids += [end[1] - sgn * 16.0, start[1] + sgn * 16.0, end[1] - sgn * 26.0, start[1] + sgn * 26.0]
         if dy_span < 28.0:
           mids.append(end[1] - sgn * max(10.0, dy_span * 0.55))
@@ -4094,13 +4112,14 @@ def route_edges(figure, edges, boxes, block_of, outer_dir, inner_dir, style, rel
             candidate = [start, end]
           if not _valid_entry(candidate, a, b):
             continue
+          turn_pref = abs(middle - start[1]) if fan_out_y else abs(middle - (start[1] + end[1]) / 2.0)
           if not path_hits(candidate, padded_obs, skip, drawn_pack, frames_pack):
-            best_y.append((0 if final_stub_len(candidate) >= 12.5 else 1, path_crossings(candidate, drawn_pack), path_len(candidate), candidate))
+            best_y.append((0 if final_stub_len(candidate) >= 12.5 else 1, path_crossings(candidate, drawn_pack), turn_pref, path_len(candidate), candidate))
           elif soft is None and not path_hits(candidate, padded_obs, skip, drawn_pack, frames_pack, along_tol=3.5):
             soft = candidate
         if best_y:
-          best_y.sort(key=lambda item: (item[0], item[1], item[2]))
-          points = best_y[0][3]
+          best_y.sort(key=lambda item: (item[0], item[1], item[2], item[3]))
+          points = best_y[0][4]
       if points is None:
         points = channel_route(start, end, obstacles, skip, "y", drawn_pack, frames_pack, group_boxes, padded=padded_obs) or soft
       if points is None:

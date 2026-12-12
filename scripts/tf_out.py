@@ -1453,6 +1453,7 @@ def compose_svgs(panel_specs, layout="auto", title="", notes="", page_mm=None, g
     Landscape-first ('row' for 2 panels, 'grid' for 3-4 panels, up to 340 mm) while enforcing K3 font supremacy.
     Returns (svg_text, [width_mm, height_mm], layout_used) or (None, None, None)."""
   import xml.etree.ElementTree as ET
+  import tf_draw
   parsed = []
   for idx, spec in enumerate(panel_specs or ()):
     raw_svg = spec.get("svg_text", "")
@@ -1756,12 +1757,17 @@ def compose_svgs(panel_specs, layout="auto", title="", notes="", page_mm=None, g
   title_px, sub_px, note_px = title_pt * 96.0 / 72.0, sub_pt * 96.0 / 72.0, note_pt * 96.0 / 72.0
 
   W = chosen_w * PX_PER_MM
-  title_lines = _wrap_simple_px(title, max(120.0, W - 2.0 * margin_mm * PX_PER_MM), title_px)
-  note_lines = _wrap_simple_px(notes, max(120.0, W - 2.0 * margin_mm * PX_PER_MM), note_px)
+  title_max_px = max(120.0, W - 2.0 * margin_mm * PX_PER_MM)
+  title_lines = tf_draw.wrap(title, title_px, title_max_px, bold=True) if str(title or "").strip() else []
+  note_lines = tf_draw.wrap(notes, note_px, title_max_px, bold=False) if str(notes or "").strip() else []
   title_h_mm = ((len(title_lines) * title_px * 1.26 + 6.0) / PX_PER_MM) if title_lines else 0.0
   note_h_mm = ((len(note_lines) * note_px * 1.28 + 8.0) / PX_PER_MM) if note_lines else 0.0
   total_h_mm = margin_mm * 2.0 + title_h_mm + body_h + note_h_mm
-  if total_h_mm > tf_core.MAX_PAGE_HEIGHT_MM + 45.0 and chosen_lay == "col" and req_w_mm is None:
+  _col_ar = chosen_w / max(total_h_mm, 1.0)
+  if chosen_lay == "col" and (
+    (total_h_mm > tf_core.MAX_PAGE_HEIGHT_MM + 45.0 and req_w_mm is None)
+    or (len(parsed) >= 3 and (total_h_mm > tf_core.MAX_PAGE_HEIGHT_MM + 45.0 or _col_ar < 0.58))
+  ):
     alt_lay = "grid" if len(parsed) >= 3 else "row"
     alt_w = _solve_mode_width(alt_lay, 6.20, max_land_w)
     c_alt = _eval_candidate(alt_lay, alt_w)
@@ -1774,8 +1780,9 @@ def compose_svgs(panel_specs, layout="auto", title="", notes="", page_mm=None, g
       title_pt, sub_pt, note_pt = round(10.8 * scale_f, 2), round(8.8 * scale_f, 2), round(7.0 * scale_f, 2)
       title_px, sub_px, note_px = title_pt * 96.0 / 72.0, sub_pt * 96.0 / 72.0, note_pt * 96.0 / 72.0
       W = chosen_w * PX_PER_MM
-      title_lines = _wrap_simple_px(title, max(120.0, W - 2.0 * margin_mm * PX_PER_MM), title_px)
-      note_lines = _wrap_simple_px(notes, max(120.0, W - 2.0 * margin_mm * PX_PER_MM), note_px)
+      title_max_px = max(120.0, W - 2.0 * margin_mm * PX_PER_MM)
+      title_lines = tf_draw.wrap(title, title_px, title_max_px, bold=True) if str(title or "").strip() else []
+      note_lines = tf_draw.wrap(notes, note_px, title_max_px, bold=False) if str(notes or "").strip() else []
       title_h_mm = ((len(title_lines) * title_px * 1.26 + 6.0) / PX_PER_MM) if title_lines else 0.0
       note_h_mm = ((len(note_lines) * note_px * 1.28 + 8.0) / PX_PER_MM) if note_lines else 0.0
       total_h_mm = margin_mm * 2.0 + title_h_mm + body_h + note_h_mm
@@ -1833,24 +1840,26 @@ def compose_svgs(panel_specs, layout="auto", title="", notes="", page_mm=None, g
       max_sub_ch = max(16, int((gw - pill_w - 22.0) / (sub_px * 0.55)))
       stxt = p["subtitle"] if len(p["subtitle"]) <= max_sub_ch else (p["subtitle"][:max_sub_ch - 3] + "...")
       label_layer.append('<text data-panel="%s" x="%.2f" y="%.2f" font-size="%.2f" font-weight="600" text-anchor="start" fill="#0f172a">%s</text>' % (
-        pid_s, gx + 13.0 + pill_w, gy + 3.0 + pill_h * 0.72, sub_px, escape(stxt)))
+        pid_s, gx + 13.0 + pill_w, gy + 3.0 + pill_h * 0.72, sub_px, tf_draw.rich_text(stxt)))
   out.append('</g>')
   label_layer.append('</g>')
   out.extend(label_layer)
   if title_lines:
     out.append('<g id="layer-title" inkscape:groupmode="layer" inkscape:label="title">')
     ty = px(margin_mm) + title_px * 0.95
-    for tl in title_lines:
+    tl_leads = tf_draw._crossline_species_leads(title_lines)
+    for t_idx, tl in enumerate(title_lines):
       out.append('<text x="%.2f" y="%.2f" font-size="%.2f" font-weight="700" text-anchor="middle" fill="#0f172a">%s</text>' % (
-        W * 0.5, ty, title_px, escape(tl)))
+        W * 0.5, ty, title_px, tf_draw.rich_text(tl, lead_species=tl_leads[t_idx])))
       ty += title_px * 1.26
     out.append('</g>')
   if note_lines:
     out.append('<g id="layer-notes" inkscape:groupmode="layer" inkscape:label="notes">')
     ny = px(y_off_mm + body_h) + note_px * 1.35 + 2.0
-    for nl in note_lines:
+    nl_leads = tf_draw._crossline_species_leads(note_lines)
+    for n_idx, nl in enumerate(note_lines):
       out.append('<text x="%.2f" y="%.2f" font-size="%.2f" text-anchor="start" fill="#475569">%s</text>' % (
-        px(margin_mm), ny, note_px, escape(nl)))
+        px(margin_mm), ny, note_px, tf_draw.rich_text(nl, lead_species=nl_leads[n_idx])))
       ny += note_px * 1.28
     out.append('</g>')
   out.append('</svg>')

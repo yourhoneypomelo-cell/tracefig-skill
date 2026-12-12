@@ -11,7 +11,7 @@ import re
 import time
 import unicodedata
 
-VERSION = "0.4.13"
+VERSION = "0.4.15"
 MIN_TEXT_PT = 6.0          # smallest text a delivered figure may show (gating, K3)
 MAX_PAGE_HEIGHT_MM = 297.0
 
