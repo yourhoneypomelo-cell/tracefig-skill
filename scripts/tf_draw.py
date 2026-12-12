@@ -44,7 +44,7 @@ _COMPARTMENT_PALETTES = {
 }
 
 DEFAULT_STYLE = {
-  "version": "0.4.11",
+  "version": "0.4.12",
   "pages": {"single": 85, "1.5col": 140, "double": 180, "slide": 254, "poster": 320},
   "max_height_mm": 240,
   "margin_mm": 4,
@@ -1901,7 +1901,7 @@ _ISO_RE = re.compile(
 _ISO_CTX_RE = re.compile(
   r"(?<![A-Za-z0-9])(1H|2H|3H|15N)(?=[\s\-]?(?:NMR|MAS|labeled|labelled|enriched|isotope|spectr))"
 )
-_SCI_CARET_RE = re.compile(r"(?<![A-Za-z0-9])(10)\^([-+]?\d+)(?![A-Za-z0-9])")
+_SCI_CARET_RE = re.compile(u"(?<![A-Za-z0-9])(10)\\^([-+\u2212]?\\d+)(?![A-Za-z0-9])")
 _R2_RE = re.compile(r"(?<![A-Za-z0-9_])(R)\^(2)(?![A-Za-z0-9])")
 _R2_PLAIN_RE = re.compile(r"(?<![A-Za-z0-9_])(R)(2)(?=\s*=)")
 _DDCT_RE = re.compile(u"(?<![A-Za-z0-9_])(2)\\^(-(?:\\u0394\\u0394|dd|DD)C[tT])(?![A-Za-z0-9])")
@@ -1926,6 +1926,9 @@ _VAR_SUB_RE = re.compile(
   u"|[A-Za-z\u0391-\u03a9\u03b1-\u03c9][\u0307\u0304\u0302]?"
   u")_([A-Za-z0-9\u03b1-\u03c9+-]{1,4})(?![_A-Za-z0-9])"
 )
+_WORD_SUB_RE = re.compile(
+  r"(?<![A-Za-z0-9_.])([A-Za-z][a-z]{1,11})_(max|min|set|opt|avg|tot|eff|eq|in|out|ref|rel|crit|init|final|sat|lim)(?![_A-Za-z0-9.])"
+)
 _GREEK_SUB_RE = re.compile(u"(?<![A-Za-z0-9_])([\u03b1-\u03c9\u0394\u039b\u03a6\u03a8\u03a9])([0-9]{1,2})(?![A-Za-z0-9_])")
 _GREEK_WORD_SUB_RE = re.compile(
   u"(?<![A-Za-z0-9_])([\u03bc\u00b5\u03b7\u03c4\u03bb\u03b8\u03c3\u03c9\u03b1\u03b2\u03b3\u03b4\u0394])"
@@ -1935,9 +1938,9 @@ _R0_SUB_RE = re.compile(u"(?<![A-Za-z0-9_\\-])(?:([RIVC])(0)(?=(?:[/=\\s,);]|$))
 _SUB_UNIT_SUP_RE = re.compile(
   u"(?<![A-Za-z0-9])(g|mol|kg|mg|L|mL)"
   u"_([A-Za-z]{1,4})"
-  u"(\\^?)(-[123]|\u207b[\u00b9\u00b2\u00b3])(?![A-Za-z0-9])"
+  u"(\\^?)([-\u2212][123]|\u207b[\u00b9\u00b2\u00b3])(?![A-Za-z0-9])"
 )
-_SUP_TO_ASCII = {ord(u"\u207b"): "-", ord(u"\u00b9"): "1", ord(u"\u00b2"): "2", ord(u"\u00b3"): "3"}
+_SUP_TO_ASCII = {ord(u"\u207b"): "-", ord(u"\u2212"): "-", ord(u"\u00b9"): "1", ord(u"\u00b2"): "2", ord(u"\u00b3"): "3"}
 _UNI_SUB = str.maketrans("0123456789+-", u"\u2080\u2081\u2082\u2083\u2084\u2085\u2086\u2087\u2088\u2089\u208a\u208b")
 _UNI_SUP = str.maketrans("0123456789+-\u2212", u"\u2070\u00b9\u00b2\u00b3\u2074\u2075\u2076\u2077\u2078\u2079\u207a\u207b\u207b")
 _UNI_SUB_RE = re.compile(u"[\u2080-\u208b]")
@@ -2005,6 +2008,13 @@ _NON_EPITHET_WORDS = frozenset((
   "intestine", "larvae", "larva", "adult", "embryo", "oocyte", "tissue", "organ", "brain", "liver",
   "lung", "heart", "kidney", "skin", "blood", "serum", "plasma", "membrane", "mitochondria",
   "ribosome", "enzyme", "kinase", "receptor", "pathway", "gene", "genes", "knockout", "screening",
+  "enterocyte", "enterocytes", "hepatocyte", "hepatocytes", "neuron", "neurons", "astrocyte",
+  "astrocytes", "fibroblast", "fibroblasts", "macrophage", "macrophages", "lymphocyte", "lymphocytes",
+  "epithelium", "epithelial", "endothelial", "muscle", "wing", "eye", "ovary", "testis", "pupae",
+  "pupa", "prepupa", "prepupae", "clone", "clones", "mitophagy", "autophagy", "apoptosis", "homolog",
+  "homologs", "ortholog", "orthologs", "paralog", "transcript", "transcripts", "isoform", "allele",
+  "alleles", "locus", "screen", "screens", "genetic", "genetics", "biology", "physiology",
+  "metabolism", "development", "signaling", "signalling", "stem", "progenitor", "somatic", "germline",
   "selection", "library", "stock", "plate", "flask", "tube", "vial", "column", "chip", "array",
   "data", "plot", "curve", "rate", "yield", "titer", "titre", "flux", "load", "dose", "level",
   "ratio", "index", "score", "value", "limit", "range", "size", "mass", "weight", "volume", "area",
@@ -2085,7 +2095,7 @@ _DRAW_IT_FAST = re.compile(
   re.I,
 )
 _UNIT_SUP_RE = re.compile(
-  u"(?<![A-Za-z0-9])(gBio|gSub|gCDW|gDCW|gDW|gcat|gPt|gcell|gprot|cm|mm|\u00b5m|\u03bcm|um|nm|mL|ml|\u00b5L|\u03bcL|uL|mg|\u00b5g|\u03bcg|ug|kg|mol|min|kJ|Pa|atm|bar|m|s|h|L|g|J|W|K)(\\^?)(-?[123])(?![A-Za-z0-9])"
+  u"(?<![A-Za-z0-9])(gBio|gSub|gCDW|gDCW|gDW|gcat|gPt|gcell|gprot|cm|mm|\u00b5m|\u03bcm|um|nm|mL|ml|\u00b5L|\u03bcL|uL|mg|\u00b5g|\u03bcg|ug|kg|mol|min|kJ|Pa|atm|bar|m|s|h|L|g|J|W|K)(\\^?)([-\u2212]?[123])(?![A-Za-z0-9])"
 )
 _SPACE_PCT_RE = re.compile(u"(?<=\\d)\\s+([%\u2030\u00b0])(?![A-Za-z])")
 _ASCII_MICRO_RE = re.compile(r"(?<=\d)(\s*)u(mol|m|L|g|M|A|V|W)(?![A-Za-z0-9_])")
@@ -2372,7 +2382,7 @@ def _format_var_subscripts(seg):
   if not seg or ("_" not in seg and not re.search(u"[0-9\u03b1-\u03c9\u00b5\u0394]", seg)):
     return escape(seg)
   hits = []
-  for pat in (_VAR_SUB_RE, _GREEK_SUB_RE, _GREEK_WORD_SUB_RE):
+  for pat in (_VAR_SUB_RE, _WORD_SUB_RE, _GREEK_SUB_RE, _GREEK_WORD_SUB_RE):
     for m in pat.finditer(seg):
       b_txt, s_txt = m.group(1), m.group(2)
       if pat is _GREEK_WORD_SUB_RE and b_txt == u"\u00b5":
@@ -2432,7 +2442,7 @@ def _format_units(seg, prev_char=" "):
       continue
     if not caret:
       allow_bare = (
-        exp.startswith("-")
+        exp[:1] in u"-\u2212"
         or unit in ("m", "cm", "mm")
         or (before == "/" and unit == "s" and exp == "2")
       )
@@ -4854,9 +4864,10 @@ def place_labels(figure, boxes, px, titles=None):
       out_pen = 5.0 if (x0 < fig_x0 - 8.0 or x1 > fig_x1 + 8.0) else 0.0
       wrap_pen = 1.8 if nl > 1 else 0.0
       border_pen = (25.0 if frame_hit else 0.0) + (20.0 if tick_frame else 0.0) + (28.0 if tick_cross else 0.0)
-      # Penalize cramped 3-sided pockets (tight against node box, own elbow bend, or neighboring line, D48)
+      # Penalize cramped 3-sided pockets (tight against node box, own elbow bend, neighboring line, or sibling edge pill, D48)
       cramp_pen = (max(0.0, 8.0 - d_box) * 2.2 + max(0.0, 7.0 - d_self_other) * 2.0
-                         + max(0.0, 8.5 - d_other) * 1.8 + max(0.0, 4.5 - d_own) * 2.2)
+                         + max(0.0, 8.5 - d_other) * 1.8 + max(0.0, 4.5 - d_own) * 2.2
+                         + max(0.0, 6.5 - min_placed_sep[ci]) * 2.5)
       vert_bonus = 4.5 if (vert and w_v >= 40.0) else (1.5 if vert else 0.0)
       # Clear visual ownership: neighboring lines farther than owning line, clear of group borders & non-crossing leader (D43/D46/D48)
       unambig = 1 if (not frame_hit and not tick_frame and not tick_cross
@@ -4878,7 +4889,7 @@ def place_labels(figure, boxes, px, titles=None):
       (0.1, 0.35, False, False, 0.0),
     ):
       tier_ok = []
-      placed_pad = max(2.0, box_pad)
+      placed_pad = max(4.0, box_pad + 1.5) if box_pad >= 0.8 else max(2.0, box_pad)
       for ci, (at, own_seg, vert, lines_v, w_v) in enumerate(candidates):
         if min_box_sep[ci] < box_pad or min_placed_sep[ci] < placed_pad:
           continue

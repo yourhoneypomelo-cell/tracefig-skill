@@ -379,6 +379,8 @@ _SIDE_STEM_RE = re.compile(
 )
 _EDITED_STEM_RE = re.compile(r"(?:^|[\-_])(?:before[\-_]?after|edited|patched|modified)$", re.IGNORECASE)
 _EXPLICIT_SVG_RE = re.compile(r"\b([\w.\-/]+\.svg)\b", re.IGNORECASE)
+_BRACE_SVG_RE = re.compile(r"\b([A-Za-z0-9][A-Za-z0-9._-]{1,78})\.\{[^}\s]*\bsvg\b[^}\s]*\}", re.IGNORECASE)
+_DRAFT_STEM_RE = re.compile(r"(?:^|[\-_])draft$", re.IGNORECASE)
 _TEXT_SIDE_DESC_RE = re.compile(
   r"\b(?:before[\s\-_]*after|changelog|change[\s\-_]*(?:log|table|report|summary|record)|"
   r"audit\s+report|review\s+report|compliance\s+report|manifest|metadata|result\.json)\b",
@@ -454,7 +456,7 @@ def _workorder_deliverables(units, supplied_svg=None):
         continue
       if _SIDE_EXT_RE.search(t.strip()) and not _EXPLICIT_SVG_RE.search(t):
         continue
-      for sm in _EXPLICIT_SVG_RE.findall(t):
+      for sm in _EXPLICIT_SVG_RE.findall(t) + [b + ".svg" for b in _BRACE_SVG_RE.findall(t)]:
         st = os.path.splitext(os.path.basename(sm))[0].lower()
         if st and not _SIDE_STEM_RE.search(st):
           g_svg_stems.append(st)
@@ -495,6 +497,22 @@ def _workorder_deliverables(units, supplied_svg=None):
         explicit_svg_stems.add(st)
         if st not in sup_stems and not _EDITED_STEM_RE.search(st):
           new_svg_stems.add(st)
+  seen_stems = set(os.path.splitext(os.path.basename(str(n)))[0].lower() for n in names if n)
+  for u in units.items:
+    if u["kind"] not in ("task", "case"):
+      continue
+    utxt = str(u.get("text") or "")
+    if not utxt or "svg" not in utxt.lower():
+      continue
+    cands = [b + ".svg" for b in _BRACE_SVG_RE.findall(utxt)] + list(_EXPLICIT_SVG_RE.findall(utxt))
+    for sm in cands:
+      bn = os.path.basename(sm.strip())
+      st = os.path.splitext(bn)[0]
+      low = st.lower()
+      if not st or low in seen_stems or low in sup_stems or _SIDE_STEM_RE.search(low) or _DRAFT_STEM_RE.search(low):
+        continue
+      seen_stems.add(low)
+      names.append(st + ".svg")
   if sup_list:
     n_sup = len(sup_list)
     total_slots = max(len(explicit_svg_stems), svg_or_typed_groups)
@@ -507,6 +525,49 @@ def _workorder_deliverables(units, supplied_svg=None):
   else:
     fig_count = svg_or_typed_groups + plain_fig_count
   return fig_count, names
+
+
+def _deliverable_stems(state, units=None):
+  """Ordered canonical figure deliverable stems from workorder/task/case/contract (excluding sidecars and input drafts)."""
+  sup_stems = set(os.path.splitext(os.path.basename(str(p)))[0].lower() for p in (state.get("supplied_svg") or ()) if p)
+  raw = list(state.get("deliverable_names") or ())
+  if not raw and units is not None:
+    _, raw = _workorder_deliverables(units, supplied_svg=state.get("supplied_svg"))
+  for f in (state.get("contract") or ()):
+    if isinstance(f, dict) and f.get("shape") == "path":
+      v = str(f.get("value") or "").strip()
+      if v and re.search(r"\.(?:svg|pdf|png)$", v, re.I):
+        raw.append(v)
+  stems, seen = [], set()
+  for item in raw:
+    bn = os.path.basename(str(item or "").strip())
+    if not bn or bn.lower() == "result.json":
+      continue
+    if _SIDE_EXT_RE.search(bn) and not bn.lower().endswith((".svg", ".pdf", ".png")):
+      continue
+    st = os.path.splitext(bn)[0] if re.search(r"\.(?:svg|pdf|png)$", bn, re.I) else bn
+    st = tf_edit.safe_name(st, default="")
+    low = st.lower()
+    if not st or low in seen or low in sup_stems or _SIDE_STEM_RE.search(low) or _DRAFT_STEM_RE.search(low):
+      continue
+    seen.add(low)
+    stems.append(st)
+  return stems
+
+
+def _canonicalize_deliverable_stem(stem, target_stems, used_names=()):
+  """If stem differs from a unique required deliverable stem only by -/_/whitespace/case, return (canonical, note)."""
+  if not stem or not target_stems or stem in target_stems:
+    return stem, None
+  norm_key = lambda s: re.sub(r"[\s_\-]+", "-", str(s).strip().lower()).strip("-")
+  sk = norm_key(stem)
+  if not sk:
+    return stem, None
+  used_l = set(str(u).lower() for u in (used_names or ()))
+  matches = [t for t in target_stems if norm_key(t) == sk and t.lower() not in used_l]
+  if len(matches) == 1 and matches[0] != stem:
+    return matches[0], "auto-canonicalized figure name %r -> %r to match deliverable contract" % (stem, matches[0])
+  return stem, None
 
 
 def _digest_task_keywords(units, non_ref_texts):
@@ -1031,6 +1092,8 @@ def cmd_start(paths, argv):
   wo_all = " ".join(u["text"] for u in units.items if u["kind"] in ("workorder", "task", "case"))
   num_tables = numeric_data_files(units)
   fig_deliv_count, deliverable_names = _workorder_deliverables(units, supplied_svg=info["supplied_svg"])
+  state["deliverable_names"] = deliverable_names
+  tf_core.save_state(paths, state)
   want_chart = bool(num_tables and CHART_TASK_RE.search(_strip_paths_for_mode(wo_all)))
   quantities, cues = [], []
   reading = sorted((u for u in units.sentences() if u["kind"] in ("material", "text", "pdf") and tf_core.section_rank(u) < 9), key=tf_core.section_rank)
@@ -1724,6 +1787,9 @@ def report(paths, state, units, ledger, result, gates, status, unknown, items, t
   rj_sz = os.path.getsize(rj_p) if os.path.isfile(rj_p) else None
   f_entries.append("result.json%s" % _fmt_sz(rj_sz))
   lines.append("FILES in %s: %s" % (out, ", ".join(f_entries)))
+  for item in items:
+    if item.get("canon_note"):
+      lines.append("INFO: %s" % item["canon_note"])
   if state.get("pending_generation"):
     lines.append("NOT PUBLISHED: %s The checks below describe the files still in the output folder." % (
       (result.get("runtime") or {}).get("publication_note") or "the new figure failed its checks."))
@@ -1997,7 +2063,9 @@ def patch_items(paths, state, ledger, units, stage):
     fig = next((f for f in ledger.figs() if f.get("edit") and os.path.basename(str(f["edit"])) == os.path.basename(name)), None)
     default_stem = tf_edit.safe_name(fig.get("id") if fig else None, "figure")
     raw_stem = fig.get("name") if fig and fig.get("name") else os.path.splitext(os.path.basename(name))[0] + "-edited"
-    out_name = _unique_name(tf_edit.safe_name(raw_stem, default=default_stem), used_names)
+    safe_stem = tf_edit.safe_name(raw_stem, default=default_stem)
+    canon_stem, canon_note = _canonicalize_deliverable_stem(safe_stem, _deliverable_stems(state, units), used_names)
+    out_name = _unique_name(canon_stem, used_names)
     staged = os.path.join(stage, out_name + ".svg")
     with open(staged, "wb") as handle:
       handle.write(new)
@@ -2021,7 +2089,8 @@ def patch_items(paths, state, ledger, units, stage):
     items.append({"fig": fig["id"] if fig else "P-" + out_name, "name": out_name, "source": "patch", "svg": staged,
             "page_mm": page, "labels": facts.get("texts", []), "dpi": parse_dpi((fig or {}).get("dpi", 300)),
             "layers": [], "legend": [], "version": 1, "overflow": None, "original": source, "patch_changes": changes,
-            "arrow_facts": after_arrows, "deterministic": deterministic, "smallest_text_pt": gate_pt})
+            "arrow_facts": after_arrows, "deterministic": deterministic, "smallest_text_pt": gate_pt,
+            "canon_note": canon_note})
   return items
 
 
@@ -2202,7 +2271,7 @@ def _render_compose_item(paths, state, ledger, fig, name, stage, items_by_id, it
   if len(chart_dmaps) == 1:
     merged_dmap = dict(chart_dmaps[0][1])
   elif len(chart_dmaps) > 1:
-    all_ser = [s for _, dm in chart_dmaps for s in (dm.get("series") or ())]
+    all_ser = [dict(s, source_file=s.get("source_file") or dm.get("source_file")) for _, dm in chart_dmaps for s in (dm.get("series") or ()) if isinstance(s, dict)]
     merged_dmap = {
       "source_file": ", ".join(dict.fromkeys(str(dm.get("source_file")) for _, dm in chart_dmaps if dm.get("source_file"))),
       "series": all_ser,
@@ -2274,18 +2343,24 @@ def cmd_build(paths, argv, started, note="", title="BUILD", undo_cursor=None):
   has_svgop = any(not r.get("_skip") for r in ledger.of_type("svgop"))
   items = []
   compose_figs = []
+  target_stems = _deliverable_stems(state, units)
+  raw_name_aliases = {}
   for fig in ledger.figs():
     default_stem = tf_edit.safe_name(fig.get("id"), "figure")
-    base_name = tf_edit.safe_name(fig.get("name") or fig["id"], default=default_stem)
-    if fig["id"] in patched_figs or base_name in patched_names or (fig.get("edit") and has_svgop):
+    raw_base = tf_edit.safe_name(fig.get("name") or fig["id"], default=default_stem)
+    base_name, canon_note = _canonicalize_deliverable_stem(raw_base, target_stems, used_names)
+    if fig["id"] in patched_figs or base_name in patched_names or raw_base in patched_names or (fig.get("edit") and has_svgop):
       continue
     if str(fig.get("kind") or "").lower() == "compose" or fig.get("panels"):
-      compose_figs.append((fig, base_name))
+      compose_figs.append((fig, base_name, canon_note))
       continue
     if str(fig.get("kind") or "").lower() == "chart" or fig.get("chart_type"):
       name = _unique_name(base_name, used_names)
       chart_item = _render_chart_item(paths, state, ledger, fig, name, stage)
       if chart_item:
+        if canon_note:
+          chart_item["canon_note"] = canon_note
+          raw_name_aliases[raw_base] = chart_item
         items.append(chart_item)
       continue
     nodes = [n for n in ledger.members(fig["id"], "node") if not n.get("_skip")]
@@ -2304,7 +2379,7 @@ def cmd_build(paths, argv, started, note="", title="BUILD", undo_cursor=None):
       det_note = "skipped under render budget guard (%.1fs > 1.2s)" % t_render
     path = os.path.join(stage, name + ".svg")
     tf_core.write_text(path, svg)
-    items.append({"fig": fig["id"], "name": name, "source": "engine", "svg": path, "page_mm": meta["page_mm"],
+    eng_item = {"fig": fig["id"], "name": name, "source": "engine", "svg": path, "page_mm": meta["page_mm"],
             "labels": meta["labels"], "layers": meta["layers"], "legend": meta["legend"],
             "content_box": meta["content_box"], "label_boxes": meta["label_boxes"], "overflow": meta["overflow"],
             "overflow_axis": meta.get("overflow_axis"),
@@ -2313,17 +2388,25 @@ def cmd_build(paths, argv, started, note="", title="BUILD", undo_cursor=None):
             "counts": meta["counts"], "reading_order_breaks": meta["reading_order_breaks"],
             "directions": meta.get("directions"), "drawn_ports": meta.get("drawn_ports"),
             "stage_groups": meta.get("stage_groups") or [],
-            "layout_choice": meta.get("layout_choice"), "detour_mm": meta["detour_mm"]})
+            "layout_choice": meta.get("layout_choice"), "detour_mm": meta["detour_mm"],
+            "canon_note": canon_note}
+    if canon_note:
+      raw_name_aliases[raw_base] = eng_item
+    items.append(eng_item)
   items += patched
   if compose_figs:
     by_id = dict((it["fig"], it) for it in items)
     by_name = dict((it["name"], it) for it in items)
+    for rk, rit in raw_name_aliases.items():
+      by_name.setdefault(rk, rit)
     contract_vals = " ".join(str(f.get("value") or "") for f in state.get("contract", [])).lower()
     prune_ids = set()
-    for cfig, cbase in compose_figs:
+    for cfig, cbase, cnote in compose_figs:
       cname = _unique_name(cbase, used_names)
       citem, consumed = _render_compose_item(paths, state, ledger, cfig, cname, stage, by_id, by_name, style)
       if citem:
+        if cnote:
+          citem["canon_note"] = cnote
         items.append(citem)
         by_id[citem["fig"]] = citem
         by_name[citem["name"]] = citem

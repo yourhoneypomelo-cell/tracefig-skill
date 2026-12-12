@@ -2022,6 +2022,97 @@ def test_lifecycle(data, root, report):
        "stage=%s/%s port=%s/%s dash=%s/%s budget=%s" % (
          _st411_a, _st411_b, _dup_port_suppressed, _uniq_port_kept, _head_solid, _shaft_dashed, _budget411,
        ))
+  # v0.4.12 guards: Unicode minus unit supers, word-modifier subscripts, pill clearance, chart k_SV + parity y=x, scorecard & dense split hint
+  _rt_cm = tf_draw.rich_text(u"0\u201315 \u00b5g cm\u22122 and 2 mg s\u22121")
+  _rt_aer = tf_draw.rich_text("aeration_max = 5 L min-1")
+  _rt_id_safe = tf_draw.rich_text("HOMO_sol and foo_bar_baz")
+  _sq_cm_ok = tf_core.squeeze(u"0\u201315 \u00b5g cm\u22122") == tf_core.squeeze(re.sub(r"<[^>]+>", "", _rt_cm.split(" and ")[0]))
+  _sq_aer_ok = tf_core.squeeze("aeration_max = 5 L min-1") == tf_core.squeeze(re.sub(r"<[^>]+>", "", _rt_aer))
+  _p412_dir = os.path.join(root, "v0412-chart")
+  os.makedirs(_p412_dir, exist_ok=True)
+  _csv412 = os.path.join(_p412_dir, "parity.csv")
+  tf_core.write_text(_csv412, "Measured_M,Predicted_M\n0.20,0.22\n0.55,0.52\n0.95,0.98\n1.40,1.35\n")
+  _fig412 = {"id": "FC412", "name": "parity_ksv", "kind": "chart", "chart_type": "scatter", "data": _csv412,
+             "x": "Measured_M", "y": "Predicted_M", "xlabel": "Measured k_SV (M-1)", "ylabel": "Predicted k_SV (M-1)",
+             "title": "GPR parity of k_SV (cm\u22122)"}
+  _svg412_mpl, _meta412_mpl = tf_chart.render_chart(_fig412, _p412_dir, _p412_dir)
+  _svg412_std, _meta412_std = tf_chart.render_chart(_fig412, _p412_dir, _p412_dir, tools={"modules": {"matplotlib": False}})
+  _ksv_tag = 'k<tspan baseline-shift="-20%" font-size="70%">SV</tspan>'
+  _ch412_ok = (
+    _ksv_tag in _svg412_std
+    and _ksv_tag in _svg412_mpl
+    and u"cm\u207b\u00b2" in _svg412_std
+    and 'id="ref-parity"' in _svg412_std
+    and ('id="tf-parity-line"' in _svg412_mpl or 'id="ref-parity"' in _svg412_mpl)
+    and _meta412_std.get("chart_mark_audit", {}).get("status") == "verified"
+    and _meta412_mpl.get("chart_mark_audit", {}).get("status") == "verified"
+  )
+  _md412_ok = (
+    "**Audit Scorecard**:" in _md410
+    and "K-gates" not in _md410  # K-gates count is inline on Status line
+    and "(1/1)" in _md410
+    and "Self-checks `1/1` pass" in _md410
+    and len(_md410.encode("utf-8")) <= 18000
+  )
+  _ch_rec412 = tf_out.change_records(
+    {"N01": {"t": "node", "label": "Old"}},
+    type("_L", (), {"records": [{"t": "node", "id": "N01", "label": "New"}], "get": lambda self, k: {"t": "node", "id": "N01", "label": "New"} if k == "N01" else None})(),
+    1, build_num=2,
+  )
+  _ch_sem_ok = bool(_ch_rec412) and "refined node (label) in build 2" in (_ch_rec412[0].get("reason") or "")
+  _sk412 = tf_core.read_text(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "SKILL.md"))
+  _sk412_ok = (
+    ">15 nodes: <=18/file" in _sk412
+    and "<= 25 records/file" in _sk412
+    and len(_sk412.encode("utf-8")) <= MAX_SKILL_RAW_BYTES
+    and "NEVER call `help`" not in _sk412
+  )
+  c412_ok = (
+    u"cm\u207b\u00b2" in _rt_cm and u"s\u207b\u00b9" in _rt_cm and _sq_cm_ok
+    and 'aeration<tspan baseline-shift="-20%" font-size="70%">max</tspan>' in _rt_aer and _sq_aer_ok
+    and "<tspan" not in _rt_id_safe
+    and _ch412_ok and _md412_ok and _ch_sem_ok and _sk412_ok
+  )
+  report.add("lifecycle", "v0.4.12 guards", c412_ok,
+       "uni_minus=%s aer_sub=%s id_safe=%s chart=%s md=%s chg=%s sk=%s(%dB)" % (
+         (u"cm\u207b\u00b2" in _rt_cm and _sq_cm_ok),
+         ('aeration<tspan' in _rt_aer and _sq_aer_ok),
+         ("<tspan" not in _rt_id_safe),
+         _ch412_ok, _md412_ok, _ch_sem_ok, _sk412_ok, len(_sk412.encode("utf-8")),
+       ))
+  # v0.4.12-r2 guards: task/brace deliverable canonicalizer, long-category vertical bar auto-wrap, species non-epithet, per-series CSV provenance
+  _u_cb = tf_core.Units()
+  _u_cb.add("task:p1", "task", "task.md", "Draw yb-singlebeam-mot-apparatus.{svg,png,pdf} from paper.")
+  _, _dnames_cb = _tf_mod._workorder_deliverables(_u_cb)
+  _stems_cb = _tf_mod._deliverable_stems({"deliverable_names": _dnames_cb, "supplied_svg": [], "contract": []}, _u_cb)
+  _cn_stem, _cn_note = _tf_mod._canonicalize_deliverable_stem("yb_singlebeam_mot_apparatus", _stems_cb, set())
+  _cn_amb, _ = _tf_mod._canonicalize_deliverable_stem("foo_bar", ["foo-bar", "foo_bar_extra"], set())
+  _cn_keep, _ = _tf_mod._canonicalize_deliverable_stem("unrelated_name", _stems_cb, set())
+  _canon_ok = (
+    "yb-singlebeam-mot-apparatus.svg" in _dnames_cb
+    and _cn_stem == "yb-singlebeam-mot-apparatus" and bool(_cn_note)
+    and _cn_amb == "foo-bar" and _cn_keep == "unrelated_name"
+  )
+  _csv_bar = os.path.join(_p412_dir, "vials.csv")
+  tf_core.write_text(_csv_bar, "Reactor,Permeability\nplastic centrifuge tube,3.02E-03\nglass voa vial,1.75E-03\ndouble-ended glass voa vial,9.44E-04\n")
+  _fig_bar = {"id": "FB412", "name": "vial_perm", "kind": "chart", "chart_type": "bar", "data": _csv_bar,
+              "x": "Reactor", "y": "Permeability", "page": "single", "title": "Oxygen permeability"}
+  _svg_bm, _meta_bm = tf_chart.render_chart(_fig_bar, _p412_dir, _p412_dir)
+  _svg_bs, _meta_bs = tf_chart.render_chart(_fig_bar, _p412_dir, _p412_dir, tools={"modules": {"matplotlib": False}})
+  _bar_wrap_ok = (
+    "<tspan" in _svg_bs and "double-ended" in _svg_bs and "glass voa vial" in _svg_bs
+    and "rotate(-28" not in _svg_bs
+    and _meta_bm.get("chart_mark_audit", {}).get("status") == "verified"
+    and _meta_bs.get("chart_mark_audit", {}).get("status") == "verified"
+  )
+  _rt_dro = tf_draw.rich_text("Mtch in Drosophila enterocyte mitophagy and Drosophila melanogaster")
+  _dro_ok = (
+    '<tspan font-style="italic">Drosophila</tspan> enterocyte' in _rt_dro
+    and '<tspan font-style="italic">Drosophila melanogaster</tspan>' in _rt_dro
+  )
+  c412r2_ok = _canon_ok and _bar_wrap_ok and _dro_ok
+  report.add("lifecycle", "v0.4.12-r2 guards", c412r2_ok,
+       "canon=%s(%s) bar_wrap=%s dro=%s" % (_canon_ok, _cn_stem, _bar_wrap_ok, _dro_ok))
 
 
 def test_contract_matrix():

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""TraceFig lean chart engine (v0.4.11). Stdlib + optional matplotlib; zero <polygon>/A-arc. Py3.8."""
+"""TraceFig lean chart engine (v0.4.12). Stdlib + optional matplotlib; zero <polygon>/A-arc. Py3.8."""
 import sys
 sys.dont_write_bytecode = True
 import argparse, csv, hashlib, importlib.util, io, json, math, os, re, subprocess, tempfile  # noqa: E402
@@ -9,7 +9,7 @@ from xml.sax.saxutils import escape as _E, quoteattr as _Q  # noqa: E402
 try: import tf_core  # noqa: E402
 except ImportError: tf_core = None
 
-VERSION = CHART_VERSION = "0.4.11"
+VERSION = CHART_VERSION = "0.4.12"
 PX_PER_MM, PX_PER_PT = 96. / 25.4, 96. / 72.
 CHART_TYPES = ("line", "bar", "grouped_bar", "stacked_bar", "barh", "scatter")
 PAGE_WIDTHS_MM = {"single": 85., "1.5col": 140., "double": 180., "slide": 254., "poster": 320.}
@@ -71,6 +71,10 @@ _R2_P = re.compile(r"(?<![A-Za-z0-9_])R2(?=\s*=)")
 _R0_R = re.compile(u"(?<![A-Za-z0-9_\\-])([RIV])0(?=(?:[/=\\s,);]|$))")
 _GSUB_R = re.compile(u"(?<![A-Za-z0-9_])([\u03b1-\u03c9\u0394\u039b\u03a6\u03a8\u03a9])([0-9]{1,2})(?![A-Za-z0-9_])")
 _VSUB_NUM = re.compile(u"(?<![A-Za-z0-9_.])((?:OD|IC|EC|LD|FE|Re|Pe|Bo|Dn|K|k|q|V|F|C|c|d|n|p|t|T|P|R|I|E|U|J|H|G|S|m|v|u|w|x|y|z|a|b|r|L|D|M|N|Q|A|B|W|Z|[\u0391-\u03a9\u03b1-\u03c9])[\u0307\u0304\u0302]?)_([0-9+-]{1,4})(?![_A-Za-z0-9])")
+_VSUB_ALPHA = re.compile(u"(?<![A-Za-z0-9_.])((?:OD|IC|EC|LD|FE|Re|Pe|Bo|Dn|Sh|Nu|Sc|Pr|Da|Ea|kB|pK|Ka|Kb|Km|Ki|Kd|Vm|mu)|[A-Za-z\u0391-\u03a9\u03b1-\u03c9][\u0307\u0304\u0302]?)_([A-Za-z][A-Za-z0-9+-]{0,3})(?![_A-Za-z0-9.])")
+_WORD_SUB_ALPHA = re.compile(r"(?<![A-Za-z0-9_.])([A-Za-z][a-z]{1,11})_(max|min|set|opt|avg|tot|eff|eq|in|out|ref|rel|crit|init|final|sat|lim)(?![_A-Za-z0-9.])")
+_PARITY_MEAS_RE = re.compile(u"(?:\\b(?:measured|experimental|observed|actual|true|reference|ground[\\s_-]?truth|exp\\.?)\\b|\u5b9e\u6d4b|\u5b9e\u9a8c)", re.I)
+_PARITY_PRED_RE = re.compile(u"(?:\\b(?:predicted|calculated|computed|estimated|model(?:ed|led)?|gpr|simulated|pred\\.?)\\b|\u9884\u6d4b|\u8ba1\u7b97|\u6a21\u62df)", re.I)
 _UNI_R = re.compile(u"(?<![A-Za-z0-9])(gBio|gCDW|gDW|gcat|gcell|molcat|mmol|\u00b5mol|\u03bcmol|umol|cm|mm|dm|nm|\u00b5m|\u03bcm|um|mL|ml|\u00b5L|\u03bcL|uL|mg|\u00b5g|\u03bcg|ug|kg|mol|min|kJ|MJ|MPa|kPa|Pa|atm|bar|m|s|h|d|L|g|J|W|K)(\\^?)([-\\u2212]?[123])(?![A-Za-z0-9])")
 FONT_STACK = "Arial, Helvetica, 'Liberation Sans', 'Noto Sans', 'Microsoft YaHei', 'Noto Sans CJK SC', 'SimHei', 'WenQuanYi Micro Hei', 'DejaVu Sans', sans-serif"
 CJK_FONTS = ["Microsoft YaHei", "Noto Sans CJK SC", "SimHei", "WenQuanYi Micro Hei", "Source Han Sans SC", "PingFang SC", "DejaVu Sans"]
@@ -169,29 +173,58 @@ def _format_rich_unicode(text, temp_ctx=False):
     o.append(st_ + _subu(b) + ch.translate(_SUP)); p = m.end()
   return "".join(o) + (_c(s[p:], s[p - 1] if p else " ") if p < len(s) else "")
 
+def _sub_alpha(c):
+  if not c or "_" not in c: return c
+  hits = []
+  for pt in (_VSUB_ALPHA, _WORD_SUB_ALPHA):
+    for m in pt.finditer(c):
+      hits.append((m.start(), m.end(), m.group(1), m.group(2)))
+  if not hits: return c
+  hits.sort(key=lambda x: (x[0], x[0] - x[1]))
+  o, p = [], 0
+  for st, en, base, sub in hits:
+    if st >= p:
+      o.append(c[p:st] + '%s<tspan baseline-shift="-20%%" font-size="70%%">%s</tspan>' % (base, sub))
+      p = en
+  return "".join(o) + c[p:]
+
 def _ital(c):
-  if not c or not _IT_F.search(c): return c
+  if not c: return c
+  if not _IT_F.search(c): return _sub_alpha(c)
   o, p = [], 0
   for st, en, tk in sorted(((m.start(), m.end(), m.group(1)) for pt in (_IT_L, _IT_B, _IT_G, _IT_S, _IT_O) for m in pt.finditer(c)), key=lambda x: (x[0], x[0] - x[1])):
-    if st >= p: o.append(c[p:st] + '<tspan font-style="italic">%s</tspan>' % tk); p = en
-  return "".join(o) + c[p:]
+    if st >= p: o.append(_sub_alpha(c[p:st]) + '<tspan font-style="italic">%s</tspan>' % tk); p = en
+  return "".join(o) + _sub_alpha(c[p:])
 _resc = lambda t: _ital(_E(str(t or "")))
 
 def _inject_mpl_italics(svg):
-  if not _IT_F.search(svg): return svg
+  if not (_IT_F.search(svg) or "_" in svg): return svg
   def _p(m):
     b = m.group(0)
-    if not _IT_F.search(b): return b
-    ps, it = re.split(r"(<!--.*?-->|<[^>]+>)", b, flags=re.S), 0
+    if not (_IT_F.search(b) or "_" in b): return b
+    ps, depth = re.split(r"(<!--.*?-->|<[^>]+>)", b, flags=re.S), 0
     for i, pt in enumerate(ps):
       if not pt or pt.startswith("<!--"): continue
       if pt[0] == "<":
         lo = pt.lower()
-        if lo.startswith("</tspan"): it = max(0, it - 1)
-        elif lo.startswith("<tspan") and ("italic" in lo or "oblique" in lo) and not lo.endswith("/>"): it += 1
-      elif it == 0: ps[i] = _ital(pt)
+        if lo.startswith("</tspan"): depth = max(0, depth - 1)
+        elif lo.startswith("<tspan") and not lo.endswith("/>"): depth += 1
+      elif depth == 0: ps[i] = _ital(pt)
     return "".join(ps)
   return re.sub(r"<text\b[^>]*>.*?</text>", _p, svg, flags=re.S)
+
+def _is_parity_axes(xl, yl, x_vals, series_list):
+  x_s, y_s = re.sub(r"\s+", " ", str(xl or "")), re.sub(r"\s+", " ", str(yl or ""))
+  if not x_s or not y_s: return False
+  xy_ok = (bool(_PARITY_MEAS_RE.search(x_s)) and bool(_PARITY_PRED_RE.search(y_s))) or (bool(_PARITY_PRED_RE.search(x_s)) and bool(_PARITY_MEAS_RE.search(y_s)))
+  if not xy_ok: return False
+  xs = [float(v) for v in (x_vals or ()) if v is not None]
+  ys = [float(v) for s in (series_list or ()) for v in (s.get("v") or ()) if v is not None]
+  if len(xs) < 2 or len(ys) < 2: return False
+  xlo, xhi, ylo, yhi = min(xs), max(xs), min(ys), max(ys)
+  ov = min(xhi, yhi) - max(xlo, ylo)
+  un = max(xhi, yhi) - min(xlo, ylo)
+  return un > 1e-12 and (ov / un) >= 0.30
 
 def _fmt_tick(v):
   if abs(v) < 1e-12: return "0"
@@ -960,7 +993,11 @@ else:
   if ok and ls: fn_(None if (lg_ and ls[0] is not None and ls[0]<=0) else ls[0],None if (lg_ and ls[1] is not None and ls[1]<=0) else ls[1])
  if stop is not None and stop>ax.get_ylim()[1]: ax.set_ylim(bottom=ax.get_ylim()[0],top=stop)
  if xn and p["nxt"]: ax.set_xticks(p["nxt"])
- elif not xn: ax.set_xticks(p["cxt"]);ax.set_xticklabels(p["cxl"],rotation=p["crot"],ha=("right" if p["crot"] else "center"),fontsize=7.)
+ elif not xn: ax.set_xticks(p["cxt"]);ax.set_xticklabels(p["cxl"],rotation=p["crot"],ha=("right" if p["crot"] else "center"),fontsize=7.,linespacing=1.12)
+if p.get("parity") and not bh and xn:
+ _px0,_px1=ax.get_xlim();_py0,_py1=ax.get_ylim();_plo,_phi=max(_px0,_py0),min(_px1,_py1)
+ if _phi>_plo:
+  _pl=ax.plot([_plo,_phi],[_plo,_phi],color="#94a3b8",ls="--",lw=.95,alpha=.85,zorder=1.2)[0];_pl.set_gid("tf-parity-line")
 if bar_nr:
  vl0,vl1=ax.get_xlim() if bh else ax.get_ylim()
  b0_=vl0 if lgv else max(vl0,min(vl1,0.))
@@ -1203,11 +1240,16 @@ def _render_stdlib_svg(p, fid, rd, sha, rt):
   rm = max(36., max([_tw(_fmt_tick(t), fk) for t in y2tks] or [20.]) + 25.) if (y2 and not bh) else (20. if (bh and (sb_l or sv)) else 14.)
   tbh = (len(tl) * (ft * 1.24) + 3.) if tl else 0.; tm = 8. + tbh + ((len(lrs) * (fk * 1.46) + 12.) if lrs else 3.)
   sxl = [xd[int(t)] for t in xtks] if (not xn and not bh and xtks) else []
-  rotx = (not xn) and (not bh) and sum(_tw(lb, fk) + 8. for lb in sxl) > max(60., W - lm - rm) * .88
+  _sxl_w = [max((_tw(seg, fk) for seg in lb.splitlines()), default=0.) for lb in sxl]
+  _sxl_ml = max((len(lb.splitlines()) for lb in sxl), default=1)
+  rotx_ang = int(p.get("crot") or 0)
+  if not rotx_ang and (not xn) and (not bh) and sxl and sum(w_ + 8. for w_ in _sxl_w) > max(60., W - lm - rm) * .88:
+    rotx_ang = 35
+  rotx = bool(rotx_ang)
   if rotx and nx > 0:
-    c28 = math.cos(math.radians(28.))
-    lm = max(lm, min(W * .42, max([lm] + [(8. + _tw(xd[int(ti)], fk) * c28 - ((float(ti) - xlo) / max(1e-12, xhi - xlo)) * (W - rm)) / max(.25, 1. - (float(ti) - xlo) / max(1e-12, xhi - xlo)) for ti in xtks[:3]])))
-  xth = min(84., H * .32, max([_tw(lb, fk) for lb in sxl] or [10.]) * math.sin(math.radians(28.)) + fk + 9.) if rotx else (fk + 8.)
+    c_ang = math.cos(math.radians(rotx_ang))
+    lm = max(lm, min(W * .42, max([lm] + [(8. + max((_tw(seg, fk) for seg in xd[int(ti)].splitlines()), default=0.) * c_ang - ((float(ti) - xlo) / max(1e-12, xhi - xlo)) * (W - rm)) / max(.25, 1. - (float(ti) - xlo) / max(1e-12, xhi - xlo)) for ti in xtks[:3]])))
+  xth = min(88., H * .34, max(_sxl_w or [10.]) * math.sin(math.radians(rotx_ang)) + _sxl_ml * fk * 1.15 + 9.) if rotx else (_sxl_ml * fk * 1.15 + 8.)
   bm = 9. + xth + (fa + 7. if p["xl"] else 3.) + ((len(nl) * (fn * 1.24) + 5.) if nl else 0.)
   px0, py0, pw, ph = lm, tm, max(40., W - lm - rm), max(40., H - tm - bm); px1, py1 = px0 + pw, py0 + ph
   if xn and not bh and len(xtks) >= 4:
@@ -1248,8 +1290,16 @@ def _render_stdlib_svg(p, fid, rd, sha, rt):
     if bh:
       if py0 - .5 <= q <= py1 + .5: ln(px0 - 3.6, q, px0, q); tx(px0 - 6., q + fk * .34, fk, "end", R(xd[int(t)]))
     elif px0 - .5 <= q <= px1 + .5:
-      ln(q, py1, q, py1 + 3.6); lx_ = E(_fmt_tick(t)) if xn else R(xd[int(t)])
-      tx(q, py1 + (7.5 if rotx else fk + 5.5), fk, "end" if rotx else "middle", lx_, _K0, ("rotate(-28 %s %s)" % (f(q), f(py1 + 7.5))) if rotx else "")
+      ln(q, py1, q, py1 + 3.6); raw_xl = None if xn else xd[int(t)]
+      if raw_xl and "\n" in raw_xl:
+        _xls = raw_xl.splitlines(); _ty0 = py1 + (7.5 if rotx else fk + 5.5)
+        _tr = (' transform="rotate(-%d %s %s)"' % (rotx_ang, f(q), f(_ty0))) if rotx else ""
+        A('<text x="%s" y="%s" font-size="%s" text-anchor="%s" fill="%s"%s>%s</text>' % (
+          f(q), f(_ty0), f(fk), "end" if rotx else "middle", _K0, _tr,
+          "".join('<tspan x="%s" dy="%s">%s</tspan>' % (f(q), "0" if li == 0 else f(fk * 1.15), R(ls_)) for li, ls_ in enumerate(_xls))))
+      else:
+        lx_ = E(_fmt_tick(t)) if xn else R(raw_xl)
+        tx(q, py1 + (7.5 if rotx else fk + 5.5), fk, "end" if rotx else "middle", lx_, _K0, ("rotate(-%d %s %s)" % (rotx_ang, f(q), f(py1 + 7.5))) if rotx else "")
   if not lgv and ylo < 0 < yhi:
     z0 = mv(0.); ln(*(z0, py0, z0, py1) if bh else (px0, z0, px1, z0), _K2, "0.8")
   if y2 and not bh:
@@ -1431,6 +1481,10 @@ def _render_stdlib_svg(p, fid, rd, sha, rt):
       xx = (svh if bh else sx)(float(rl["x"])); A('<g id="ref-x-%d">%s' % (ir, ct_)); ln(xx, py0, xx, py1, _K2, "0.95", "4 3")
       if rl.get("lb"): tx(xx + 3., py0 + fk + 1., fk, "start", R(rl["lb"]), _K3)
       A("</g>")
+  if p.get("parity") and not bh and xn:
+    _plo, _phi = max(xlo, ylo), min(xhi, yhi)
+    if _phi > _plo and (not lx or _plo > 0):
+      A('<g id="ref-parity">'); ln(sx(_plo), sy(_plo), sx(_phi), sy(_phi), "#94a3b8", "0.95", "4 3"); A("</g>")
   if nl:
     ny0 = H - 5. - (len(nl) - 1) * (fn * 1.24)
     for ni, n_ in enumerate(nl): tx(11., ny0 + ni * (fn * 1.24), fn, "start", R(n_), _K3)
@@ -1504,7 +1558,31 @@ def render_chart(fig, input_dir, work_dir, tools=None, timeout=30.0):
         if xlim is None or ((xlim[0] is None or ux[0] >= xlim[0] - 1e-9) and (xlim[1] is None or ux[-1] <= xlim[1] + 1e-9)):
           nxt = ux
   cxl = [cxa[i] for i in cxt]; fk_ = 7. * PX_PER_PT
-  crot = 28 if (not prep["x_is_numeric"] and prep["eff_type"] != "barh" and sum(_tw(lb, fk_) + 8. for lb in cxl) > max(90., (pmm[0] * PX_PER_MM - 64.) * .88)) else 0
+  if not prep["x_is_numeric"] and prep["eff_type"] != "barh" and cxl:
+    _est_pw = max(90., pmm[0] * PX_PER_MM - 64.)
+    _slot_w = _est_pw / max(1, len(cxl))
+    if any("\n" not in lb and " " in lb and _tw(lb, fk_) > max(_slot_w * 0.88, 52.) for lb in cxl):
+      _target_w = max(54., min(_slot_w * 0.88, 92.))
+      _wrapped = []
+      for lb in cxl:
+        if "\n" not in lb and " " in lb and _tw(lb, fk_) > _target_w:
+          wls = _wrap(lb, _target_w, fk_, balance=True)
+          if len(wls) > 3:
+            wls = _wrap(lb, _target_w * 1.35, fk_, balance=True)
+          _wrapped.append("\n".join(wls))
+        else:
+          _wrapped.append(lb)
+      cxl = _wrapped
+      for _ci, _idx in enumerate(cxt):
+        cxa[_idx] = cxl[_ci]
+    _max_lw = max((_tw(seg, fk_) for lb in cxl for seg in lb.splitlines()), default=0.)
+    _sum_lw = sum(max((_tw(seg, fk_) for seg in lb.splitlines()), default=0.) + 8. for lb in cxl)
+    if _sum_lw <= _est_pw * 0.90 and _max_lw <= _slot_w * 0.90:
+      crot = 0
+    else:
+      crot = 42 if _slot_w < 38. else 35
+  else:
+    crot = 0
   pack = lambda s: {"lb": _format_rich_unicode(s["label"], temp_ctx=chart_tctx), "v": s["values"], "e": s["errors"], "eg": s.get("explicit_gaps") or [v is None for v in s["values"]], "rl": s["raw_labels"], "rf": s["refs"], "rp": [[[rv, _rep_jitter_frac(s["key"], j, ri, len(rvl))] for ri, rv in enumerate(rvl)] for j, rvl in enumerate(s["replicates"])]}
   ds, dy2, drefs, svf = [pack(s) for s in prep["series"]], (pack(prep["y2"]) if prep["y2"] else None), [dict(r, lb=_format_rich_unicode(r["lb"], temp_ctx=chart_tctx)) for r in refs], bool(fig.get("show_values", False))
   gaps = []
@@ -1608,10 +1686,15 @@ def render_chart(fig, input_dir, work_dir, tools=None, timeout=30.0):
     return scols, slss, sdsh, smks
 
   _scols, _slss, _sdsh, _smks = _paired_family_style(ds, prep["eff_type"])
+  _p_opt = fig.get("parity_line") if "parity_line" in fig else fig.get("identity_line")
+  _parity = bool(
+    prep["eff_type"] == "scatter" and prep["x_is_numeric"] and (not dy2) and (prep["log_x"] == prep["log_y"])
+    and (_p_opt is True or (_p_opt is not False and _is_parity_axes(xl, yl, prep["x_vals"], ds)))
+  )
   wpx = pmm[0] * PX_PER_MM; tfs = 8.4 if pmm[0] < 110. else 9.2
   tl, nl = _wrap(td, max(60., wpx - 28.), tfs * PX_PER_PT * 1.24, balance=True), _wrap(nd, max(60., wpx - 22.), 6.5 * PX_PER_PT)
   atxt = " ".join([td, xld, yld, y2ld, nd] + xrd + [s["lb"] for s in ds] + ([dy2["lb"]] if dy2 else []) + [r["lb"] for r in drefs] + [b["lb"] for b in sb if b.get("lb")])
-  payload = {"pm": pmm, "ct": prep["eff_type"], "xr": xrd, "xv": prep["x_vals"], "xn": prep["x_is_numeric"], "ss": ds, "y2": dy2, "y2c": _y2c(PALETTE, len(ds)), "lx": prep["log_x"], "ly": prep["log_y"], "lxs": lxs, "lys": lys, "lyh": lyh, "bz": prep["baseline_zero"], "t": td, "tl": tl, "xl": xld, "yl": yld, "y2l": y2ld, "sv": svf, "rf": drefs, "ft": fp_, "fc": fc, "sb": sb, "st": stop, "nl": nl, "xlm": xlim, "ylm": ylim, "nxt": nxt, "cxt": cxt, "cxl": cxl, "cxa": cxa, "crot": crot, "spv": spv, "snv": snv, "spl": [_fmt_data_value(v) for v in spv], "snl": [_fmt_data_value(v) for v in snv], "gaps": gaps, "pal": PALETTE, "mks": MARKERS, "scols": _scols, "slss": _slss, "sdsh": _sdsh, "smks": _smks, "cf": CJK_FONTS, "cjk": _cjk(atxt)}
+  payload = {"pm": pmm, "ct": prep["eff_type"], "xr": xrd, "xv": prep["x_vals"], "xn": prep["x_is_numeric"], "ss": ds, "y2": dy2, "y2c": _y2c(PALETTE, len(ds)), "lx": prep["log_x"], "ly": prep["log_y"], "lxs": lxs, "lys": lys, "lyh": lyh, "bz": prep["baseline_zero"], "t": td, "tl": tl, "xl": xld, "yl": yld, "y2l": y2ld, "sv": svf, "rf": drefs, "ft": fp_, "fc": fc, "sb": sb, "st": stop, "nl": nl, "xlm": xlim, "ylm": ylim, "nxt": nxt, "cxt": cxt, "cxl": cxl, "cxa": cxa, "crot": crot, "spv": spv, "snv": snv, "spl": [_fmt_data_value(v) for v in spv], "snl": [_fmt_data_value(v) for v in snv], "gaps": gaps, "parity": _parity, "pal": PALETTE, "mks": MARKERS, "scols": _scols, "slss": _slss, "sdsh": _sdsh, "smks": _smks, "cf": CJK_FONTS, "cjk": _cjk(atxt)}
 
   allow = (os.environ.get("TRACEFIG_NO_MPL") != "1" and not (isinstance(tools, dict) and tools.get("modules", {}).get("matplotlib") is False) and importlib.util.find_spec("matplotlib") is not None)
   svg, rend = None, "stdlib_svg"

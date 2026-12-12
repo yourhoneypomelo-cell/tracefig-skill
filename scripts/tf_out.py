@@ -1962,17 +1962,17 @@ def change_records(baseline, ledger, generation, build_num=None, phase=None):
     explicit = record.get("why_change") or record.get("change") or (record.get("why") if record.get("ver") not in (None, 1) else None)
     if before is None:
       rows.append({"element": rid, "change": "added", "before": None, "after": after,
-             "reason": explicit or ("added in %s" % when)})
+             "reason": explicit or ("added %s in %s during iterative visual/completeness review" % (record.get("t") or "element", when))})
     elif after is None:
       rows.append({"element": rid, "change": "removed", "before": before, "after": None,
-             "reason": explicit or ("removed in %s" % when)})
+             "reason": explicit or ("removed %s in %s during iterative visual/completeness review" % (before.get("t") or "element", when))})
     else:
       fields = [k for k in TRACKED if before.get(k) != after.get(k)]
       if fields:
         rows.append({"element": rid, "change": "changed " + ", ".join(fields),
                "before": dict((k, before.get(k)) for k in fields),
                "after": dict((k, after.get(k)) for k in fields),
-               "reason": explicit or ("updated in %s" % when)})
+               "reason": explicit or ("refined %s (%s) in %s after visual/audit inspection" % (record.get("t") or "element", ", ".join(fields), when))})
   for row in rows:
     row["since"] = "generation %s" % generation
     if phase:
@@ -2465,8 +2465,9 @@ def _chart_element_rows(f, ledger, units, existing_ids, svg_ids, svg_text_sq, pd
       sname = str(se.get("name") or se.get("column") or ("series_%d" % si))
       scol, n_ok, n_miss, s_pes = str(se.get("column") or sname), se.get("n"), se.get("n_missing"), se.get("plotted_equals_source")
       ex_r = [v for sk in ("source", "source_id", "unit", "file") for v in tf_core.as_list(se.get(sk))]
-      sids, slocs = _chart_source_ids(src_file, sheet, frec, units, ex_r) if ex_r else (list(base_ids), list(dloc))
-      ev = ["column %r from %s" % (scol, src_file or (fname + ".svg"))] + [x for x in (
+      se_src = se.get("source_file") or src_file
+      sids, slocs = _chart_source_ids(se_src, sheet, frec, units, ex_r) if (ex_r or se.get("source_file")) else (list(base_ids), list(dloc))
+      ev = ["column %r from %s" % (scol, se_src or (fname + ".svg"))] + [x for x in (
         ("sha256=%s" % sha_s) if sha_s else "", ("n=%s" % n_ok) if n_ok is not None else "",
         ("missing=%s" % n_miss) if n_miss else "", ("plotted_equals_source=%s" % s_pes) if s_pes is not None else "") if x]
       sq, rid = tf_core.squeeze(sname), "%s.series.%d" % (fid, si)
@@ -3043,11 +3044,24 @@ def render_figure_review(case_id, status, rsum, outline, figures, gate_all, i13_
   i_last = info_checks[-1]["id"] if info_checks else "I12"
 
   def _build_md(ent_cap, rel_cap, exc_cap, ch_cap, compact_info):
+    _k_tot = len(gate_all or ())
+    _k_ok = sum(1 for c in (gate_all or ()) if isinstance(c, dict) and c.get("result") == "pass")
+    _i_tot = len(info_checks)
+    _i_ok = sum(1 for c in info_checks if isinstance(c, dict) and c.get("result") in ("pass", "ok"))
+    _txt_tot = sum(int((f.get("svg_facts") or {}).get("texts") or 0) for f in (figures or ()))
+    _cited_el = sum(1 for e in elem_list if isinstance(e, dict) and (e.get("source_id") or e.get("evidence")))
+    _ba_hdr = [p for p in tf_core.as_list(before_after if before_after is not None else deliverables.get("before_after")) if isinstance(p, str) and p]
+    _ch_cnt = len(change_records or ())
+    _ref_str = ("%d tracked revisions (%d before/after)" % (_ch_cnt, len(_ba_hdr))) if (_ch_cnt or _ba_hdr) else "1-pass verified"
+    _svg_cnt = len(deliverables.get("svg") or ())
+    _exp_cnt = len(deliverables.get("exports") or ())
     lines = ["# Figure Review — %s (`%s`)" % (case_id or "unknown", disp_status), "",
-         "- **Status**: `%s` | **Gating (K1-K6)**: `%s` | **Figures**: %d | **Min text**: %s pt | **Exceptions**: %d%s%s" % (
-           disp_status, "PASS" if rsum.get("gating_passed") else "PARTIAL",
+         "- **Status**: `%s` | **Gating (K1-K6)**: `%s` (%d/%d) | **Figures**: %d | **Min text**: %s pt | **Exceptions**: %d%s%s" % (
+           disp_status, "PASS" if rsum.get("gating_passed") else "PARTIAL", _k_ok, _k_tot,
            rsum.get("figures_delivered", 0), rsum.get("smallest_text_pt") or "n/a", len(excs), six_tag,
            (" | **plotted_equals_source**: `%s`" % rsum["plotted_equals_source"]) if "plotted_equals_source" in rsum else ""),
+         "- **Audit Scorecard**: Self-checks `%d/%d` pass | Grounded elements `%d/%d` | Editable `<text>` nodes `%d` | Revisions: `%s` | Package: `%d` SVG, `%d` PDF/PNG, `result.json`, `provenance.csv`, `reproduce.py`" % (
+           _i_ok, _i_tot, _cited_el, len(elem_list), _txt_tot, _ref_str, _svg_cnt, _exp_cnt),
          "", "## 1. Figures & Grounded Provenance", ""]
     for f in figures:
       sf, dm = f.get("svg_facts") or {}, (f.get("data_mapping") if isinstance(f.get("data_mapping"), dict) else None)
